@@ -1,0 +1,14 @@
+node_modules/
+.turbo/
+.next/
+dist/
+apps/web/out/
+.env.production.local
+.data/
+*.log
+.DS_Store
+.env
+.env.local
+apps/miniprogram/miniprogram/miniprogram_npm/
+apps/miniprogram/miniprogram/shared/
+coverage/

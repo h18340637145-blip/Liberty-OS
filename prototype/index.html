@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>LIBERTY OS 产品交互原型总览</title>
+  <link rel="stylesheet" href="./assets/tokens.css" />
+  <style>
+    .hub-shell {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 36px 24px 64px;
+    }
+
+    .hub-hero {
+      background: linear-gradient(135deg, #ffffff 0%, #f1f6f3 100%);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-xl);
+      padding: 32px 34px;
+      box-shadow: var(--shadow-sm);
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 24px;
+      align-items: center;
+    }
+
+    .brand-eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--brand);
+      background: var(--brand-soft);
+      border: 1px solid var(--brand-border);
+      padding: 4px 12px;
+      border-radius: var(--radius-full);
+      margin-bottom: 14px;
+    }
+
+    .hub-hero h1 {
+      margin: 0 0 8px;
+      font-size: clamp(24px, 3vw, 34px);
+      letter-spacing: -0.02em;
+      line-height: 1.2;
+    }
+
+    .hub-hero p {
+      margin: 0;
+      color: var(--ink-secondary);
+      font-size: 14px;
+      max-width: 68ch;
+    }
+
+    .hero-pillars {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 16px;
+    }
+
+    .hero-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-width: 220px;
+    }
+
+    .hero-actions .btn {
+      padding: 11px 18px;
+      font-size: 14px;
+      justify-content: space-between;
+    }
+
+    .hub-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 22px;
+      margin-top: 26px;
+    }
+
+    .surface-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-xl);
+      padding: 24px;
+      box-shadow: var(--shadow-xs);
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .surface-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .surface-head h2 {
+      margin: 6px 0 4px;
+      font-size: 20px;
+    }
+
+    .surface-head p {
+      margin: 0;
+      font-size: 13px;
+      color: var(--ink-secondary);
+    }
+
+    .constraints-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .module-list {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+
+    .module-link {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 9px 11px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-canvas);
+      text-decoration: none;
+      color: var(--ink-primary);
+      font-size: 12.5px;
+      transition: border-color 0.15s ease, background-color 0.15s ease, transform 0.12s ease;
+    }
+
+    .module-link:hover {
+      border-color: var(--brand);
+      background: var(--brand-soft);
+      color: var(--brand);
+      transform: translateY(-1px);
+    }
+
+    .module-num {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--ink-tertiary);
+      margin-right: 4px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .surface-foot {
+      margin-top: auto;
+      padding-top: 12px;
+      border-top: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .stages-card {
+      margin-top: 24px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-xl);
+      padding: 22px 24px;
+    }
+
+    .stages-card h3 {
+      margin: 0 0 14px;
+      font-size: 16px;
+    }
+
+    .table-wrapper {
+      overflow: auto;
+      max-inline-size: 100%;
+      container-type: inline-size;
+    }
+
+    table.stage-table {
+      width: 100%;
+      border-collapse: separate;
+      border-spacing: 0;
+      font-size: 13px;
+    }
+
+    .stage-table th,
+    .stage-table td {
+      text-align: left;
+      padding: 11px 12px;
+      border-bottom: 1px solid var(--border-subtle);
+      vertical-align: top;
+    }
+
+    .stage-table thead th {
+      background: var(--bg-subtle);
+      font-weight: 600;
+      color: var(--ink-secondary);
+      position: sticky;
+      inset-block-start: 0;
+    }
+
+    .stage-table tbody th {
+      font-weight: 600;
+      white-space: nowrap;
+      color: var(--brand);
+    }
+
+    @media (max-width: 900px) {
+      .hub-hero {
+        grid-template-columns: 1fr;
+      }
+      .hub-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (max-width: 560px) {
+      .module-list {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="hub-shell">
+    <section class="hub-hero" aria-label="产品概述">
+      <div>
+        <div class="brand-eyebrow">LIBERTY OS · 交互原型 v2.0</div>
+        <h1>Design Your Life, Own Your Time.</h1>
+        <p>规划人生 · 管理资源 · 建立安全感 · 获得自由。基于最新修订版《LIBERTY OS 产品需求文档》，本原型完整呈现<strong>微信小程序单端（C 端用户产品）</strong>与<strong>Web 端后台管理系统（B 端数据与运维平台）</strong>两大形态及全部 17 节业务页面。</p>
+        <div class="hero-pillars">
+          <span class="badge badge-brand">C 端仅做微信小程序</span>
+          <span class="badge badge-brand">微信原生登录（无手机号/短信）</span>
+          <span class="badge badge-amber">零微信支付 · 纯账本记录边界</span>
+          <span class="badge badge-blue">Web 后台 · 环境变量固定账号</span>
+          <span class="badge badge-purple">无多管理员/RBAC · 全量审计留痕</span>
+        </div>
+      </div>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="./miniprogram.html">
+          <span>进入微信小程序端原型</span>
+          <span aria-hidden="true">→</span>
+        </a>
+        <a class="btn btn-soft" href="./admin.html">
+          <span>进入 Web 后台管理原型</span>
+          <span aria-hidden="true">→</span>
+        </a>
+      </div>
+    </section>
+
+    <section class="hub-grid" aria-label="端形态入口">
+      <article class="surface-card">
+        <div class="surface-head">
+          <div>
+            <span class="badge badge-brand">C 端用户产品 · PRD 第 1–10 节</span>
+            <h2>微信小程序端原型</h2>
+            <p>390×844 竖屏真机框架 + 视角／阶段控制台，支持 5 大预算桶双向反算、语音跨模块拆卡、月度补录防重、情景模拟器、家庭审批归档与 AI 7 天门槛复盘。</p>
+          </div>
+        </div>
+        <div class="constraints-strip">
+          <span class="badge badge-muted">微信一键登录建账</span>
+          <span class="badge badge-muted">不接入微信支付</span>
+          <span class="badge badge-muted">微信会话导入 CSV/XLSX</span>
+          <span class="badge badge-muted">方案 A 5 大预算桶</span>
+        </div>
+        <ul class="module-list">
+          <li><a class="module-link" href="./miniprogram.html#plan"><span><span class="module-num">01</span>登录、详情与个人计划</span><span>→</span></a></li>
+          <li><a class="module-link" href="./miniprogram.html#console"><span><span class="module-num">02</span>人生控制台</span><span>→</span></a></li>
+          <li><a class="module-link" href="./miniprogram.html#goals"><span><span class="module-num">03</span>人生规划中心</span><span>→</span></a></li>
+          <li><a class="module-link" href="./miniprogram.html#finance"><span><span class="module-num">04</span>财务管理中心</span><span>→</span></a></li>
+          <li><a class="module-link" href="./miniprogram.html#simulator"><span><span class="module-num">05</span>未来资产情景模拟器</span><span>→</span></a></li>
+          <li><a class="module-link" href="./miniprogram.html#family"><span><span class="module-num">06</span>家庭共同规划</span><span>→</span></a></li>
+          <li><a class="module-link" href="./miniprogram.html#career"><span><span class="module-num">07</span>职业与个人事业中心</span><span>→</span></a></li>
+          <li><a class="module-link" href="./miniprogram.html#time"><span><span class="module-num">08</span>健康与时间管理</span><span>→</span></a></li>
+          <li><a class="module-link" href="./miniprogram.html#ai"><span><span class="module-num">09</span>Liberty AI 人生助手</span><span>→</span></a></li>
+          <li><a class="module-link" href="./miniprogram.html#notifications"><span><span class="module-num">10</span>主动预警与通知中心</span><span>→</span></a></li>
+        </ul>
+        <div class="surface-foot">
+          <span style="font-size:12px;color:var(--ink-tertiary);">内置可交互计算、语音拆卡抽屉与 CSV 导出</span>
+          <a class="btn btn-primary btn-sm" href="./miniprogram.html">打开小程序原型</a>
+        </div>
+      </article>
+
+      <article class="surface-card">
+        <div class="surface-head">
+          <div>
+            <span class="badge badge-blue">B 端数据与运维平台 · PRD 第 11–17 节</span>
+            <h2>Web 端后台管理系统原型</h2>
+            <p>桌面端数据运维工作台，内置环境变量固定管理员登录演示、核心监控总览、脱敏用户与家庭诊断、离线账单解析模板热更新、只读对账与受控重算及不可篡改审计日志。</p>
+          </div>
+        </div>
+        <div class="constraints-strip">
+          <span class="badge badge-muted">环境变量固定账号</span>
+          <span class="badge badge-muted">无多管理员/RBAC</span>
+          <span class="badge badge-muted">默认脱敏/禁改原始金额</span>
+          <span class="badge badge-muted">操作实时写审计日志</span>
+        </div>
+        <ul class="module-list">
+          <li><a class="module-link" href="./admin.html#overview"><span><span class="module-num">11</span>登录与后台数据总览</span><span>→</span></a></li>
+          <li><a class="module-link" href="./admin.html#users"><span><span class="module-num">12</span>用户、账本与家庭管理</span><span>→</span></a></li>
+          <li><a class="module-link" href="./admin.html#reconcile"><span><span class="module-num">13</span>账务核对与账单导入</span><span>→</span></a></li>
+          <li><a class="module-link" href="./admin.html#configs"><span><span class="module-num">14</span>预算桶、字典与参数</span><span>→</span></a></li>
+          <li><a class="module-link" href="./admin.html#ai"><span><span class="module-num">15</span>AI、语音与归类规则</span><span>→</span></a></li>
+          <li><a class="module-link" href="./admin.html#jobs"><span><span class="module-num">16</span>预警任务、推送与公告</span><span>→</span></a></li>
+          <li><a class="module-link" href="./admin.html#audit"><span><span class="module-num">17</span>操作审计日志</span><span>→</span></a></li>
+          <li><a class="module-link" href="./admin.html#login"><span><span class="module-num">🔐</span>内置固定账号登录屏</span><span>→</span></a></li>
+        </ul>
+        <div class="surface-foot">
+          <span style="font-size:12px;color:var(--ink-tertiary);">所有重算、冻结、发布操作均动态写入审计表</span>
+          <a class="btn btn-soft btn-sm" href="./admin.html">打开 Web 后台原型</a>
+        </div>
+      </article>
+    </section>
+
+    <section class="stages-card" aria-labelledby="stages-heading">
+      <h3 id="stages-heading">三阶段交付范围对照（对齐 PRD 产品概述）</h3>
+      <div class="table-wrapper" tabindex="0" role="region" aria-labelledby="stages-heading">
+        <table class="stage-table">
+          <caption class="visually-hidden">LIBERTY OS 三阶段交付范围对照表</caption>
+          <thead>
+            <tr>
+              <th>交付阶段</th>
+              <th>微信小程序端（用户侧）</th>
+              <th>Web 端后台管理系统（数据与运维侧）</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th>第一阶段 · 个人记账</th>
+              <td>微信一键登录建默认账本、5 大预算桶双向计算、储蓄卡/现金与余额校准、语音拆卡与 AI 分类、月度补录防重、微信会话导入离线 CSV/XLSX、全量导出与账本重置。</td>
+              <td>环境变量固定账号登录、数据总览、用户与账本脱敏管理、预算桶/分类字典与全局参数、离线账单解析模板热更新、一致性校验与受控重算、AI/ASR 监控、操作审计日志。</td>
+            </tr>
+            <tr>
+              <th>第二阶段 · 人生与家庭</th>
+              <td>四层目标拆解与双口径储蓄进度、微信邀请组家、家庭房租预算、共同账单小程序审批、内部转账双侧确认与退出只读归档、跨月退款与垫付报销、情景模拟器、7 天门槛 AI 月度复盘。</td>
+              <td>家庭关系与归档查询、审批卡单与在途转账只读诊断及受控解锁、跨月退款与垫付报销一致性核对、AI 月度复盘 7 天硬门控与脱敏合规审计。</td>
+            </tr>
+            <tr>
+              <th>第三阶段 · 事业与健康</th>
+              <td>职业路线、技能树与五栏项目看板（成本/收入/工时联动、WIP=2、30 天停滞提示）、工作日/休息日作息模板与 168h 分布、连续两周核对、主动预警与微信订阅消息。</td>
+              <td>项目聚合对账与重算、每日预警定时任务看板与幂等补偿执行、微信订阅消息投递排查、小程序系统公告定时上下线、COS 24h 清理与数据库备份巡检。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

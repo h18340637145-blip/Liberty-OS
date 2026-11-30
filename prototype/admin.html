@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>LIBERTY Admin · Web 端后台管理系统原型</title>
+  <link rel="stylesheet" href="./assets/tokens.css" />
+  <link rel="stylesheet" href="./assets/admin.css" />
+</head>
+<body>
+  <!-- 独立内置固定管理员登录屏 -->
+  <main id="admin-login-view" class="admin-login-screen" hidden>
+    <section class="admin-login-card" aria-labelledby="login-heading">
+      <div>
+        <span class="badge badge-blue">LIBERTY Admin · B 端运维后台</span>
+        <h1 id="login-heading" style="margin:8px 0 4px;font-size:22px;">内置固定管理员登录</h1>
+        <p style="margin:0;font-size:12.5px;color:var(--ink-secondary);">与微信小程序 C 端认证完全隔离，凭证由服务端环境变量（<code>ADMIN_USERNAME</code> / <code>ADMIN_PASSWORD_HASH</code>）读取。</p>
+      </div>
+
+      <div class="callout callout-brand" style="font-size:12px;">
+        <strong>极简管理端约定：</strong>暂不引入多管理员账号、RBAC 角色权限或外部管理员管理系统；无开放注册与找回密码入口，修改凭证请直接更新服务端环境变量。
+      </div>
+
+      <form id="admin-login-form" style="display:flex;flex-direction:column;gap:12px;">
+        <div class="field">
+          <label for="adm-user">内置管理员账号</label>
+          <input id="adm-user" class="input" autocomplete="username" value="admin" required />
+        </div>
+        <div class="field">
+          <label for="adm-pass">管理员密码（演示口令：<code>liberty-admin</code>）</label>
+          <input id="adm-pass" type="password" class="input" autocomplete="current-password" value="liberty-admin" required />
+        </div>
+        <div id="login-feedback"></div>
+        <button type="submit" class="btn btn-primary" style="width:100%;padding:10px;">安全登录后台</button>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="btn btn-sm" id="btn-test-wrong-pass" style="flex:1;">测试输错密码冷却（5 次锁 15 分钟）</button>
+          <a class="btn btn-sm" href="./index.html">返回总览</a>
+        </div>
+      </form>
+    </section>
+  </main>
+
+  <!-- 后台管理主框架 -->
+  <div id="admin-shell-view" class="admin-shell">
+    <aside class="admin-sidebar" aria-label="后台导航菜单">
+      <div class="admin-logo">
+        <strong>LIBERTY ADMIN</strong>
+        <span>Web 端后台管理系统（PRD §11–17）</span>
+      </div>
+
+      <nav class="admin-nav" id="admin-nav" aria-label="业务治理模块"></nav>
+
+      <div class="admin-side-foot">
+        <div>当前账号：<strong style="color:#fff;">admin</strong>（环境变量固定）</div>
+        <div>模式：无多管理员 / 无 RBAC</div>
+        <div style="display:flex;gap:6px;margin-top:4px;">
+          <a class="btn btn-sm" href="./index.html" style="flex:1;background:#24312d;color:#fff;border-color:#354640;">原型总览</a>
+          <a class="btn btn-sm" href="./miniprogram.html" style="flex:1;background:#24312d;color:#fff;border-color:#354640;">小程序端</a>
+        </div>
+      </div>
+    </aside>
+
+    <div class="admin-main">
+      <header class="admin-topbar">
+        <div class="admin-topbar-left">
+          <h1 class="admin-topbar-title" id="admin-page-title">后台数据总览</h1>
+          <span class="badge badge-brand">生产环境 · CloudBase PG</span>
+        </div>
+        <div class="admin-topbar-right">
+          <span class="badge badge-amber" id="admin-alert-pill">待处理告警 3</span>
+          <span class="badge badge-muted">内置管理员 · 空闲 30 分钟登出</span>
+          <button type="button" class="btn btn-sm" id="btn-admin-logout">退出登录</button>
+        </div>
+      </header>
+
+      <main class="admin-content" id="admin-content" aria-live="polite"></main>
+    </div>
+  </div>
+
+  <!-- 后台通用详情抽屉 / 高危二次确认 / Diff 对比原生模态框 -->
+  <dialog id="admin-modal" class="app-dialog dialog-wide" closedby="any" aria-labelledby="admin-modal-title">
+    <div class="dialog-head">
+      <h1 id="admin-modal-title" class="dialog-title">操作确认</h1>
+      <button type="button" class="dialog-close" data-close-dialog aria-label="关闭">×</button>
+    </div>
+    <div class="dialog-body" id="admin-modal-body"></div>
+    <div class="dialog-foot" id="admin-modal-foot"></div>
+  </dialog>
+
+  <script defer src="./assets/common.js"></script>
+  <script defer src="./assets/data.js"></script>
+  <script defer src="./assets/admin.js"></script>
+</body>
+</html>
