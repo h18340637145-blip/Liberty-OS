@@ -1,0 +1,18 @@
+<view class="login-wrap">
+  <view class="brand-hero">
+    <text class="brand-badge">LIBERTY OS · 个人规划与记账</text>
+    <text class="brand-title">从容掌控每一笔现金流与安全边际</text>
+    <text class="brand-sub">纯粹微信小程序体验 · 温暖留白 · 数据自主可控</text>
+  </view>
+
+  <view class="card compliance-card">
+    <view class="card-title">隐私与边界承诺</view>
+    <view class="promise-item">1. 纯微信原生身份登录，无需绑定手机号或接收短信验证码。</view>
+    <view class="promise-item">2. 零微信支付与零资金划扣，支持从「文件传输助手」离线导入微信/支付宝账单。</view>
+    <view class="promise-item">3. 首次登录自动初始化唯一「个人默认账本」，随时支持全量 CSV 导出。</view>
+  </view>
+
+  <view class="btn-primary login-btn" bindtap="onWeChatLogin">
+    {{loading ? '正在连接微信身份...' : '微信一键登录并进入控制台'}}
+  </view>
+</view>

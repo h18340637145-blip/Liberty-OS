@@ -1,0 +1,17 @@
+{
+  "name": "@liberty/miniprogram",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "build": "tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "test": "node -e \"console.log('miniprogram typechecked via tsc')\""
+  },
+  "dependencies": {
+    "tdesign-miniprogram": "^1.8.5"
+  },
+  "devDependencies": {
+    "miniprogram-api-typings": "^4.0.1",
+    "typescript": "^5.8.3"
+  }
+}

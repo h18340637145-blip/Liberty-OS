@@ -1,0 +1,88 @@
+<view class="page-shell">
+  <view wx:if="{{announcementTitle}}" class="ann-bar">
+    <text class="pill pill-sage">公告</text>
+    <text class="ann-text">{{announcementTitle}}</text>
+  </view>
+
+  <view class="header-bar">
+    <view>
+      <view class="greeting">人生控制台 · {{currentMonth}}</view>
+      <view class="sub-greeting">清晰看见储蓄厚度、当月结余与经济安全边际</view>
+    </view>
+    <view class="voice-fab" bindtap="onOpenVoice">语音录入</view>
+  </view>
+
+  <view class="quick-grid">
+    <view class="quick-card" bindtap="onGoPlan">
+      <view class="quick-title">设定月薪与预算</view>
+      <view class="quick-desc">5大桶双向分配</view>
+    </view>
+    <view class="quick-card" bindtap="onGoFinanceAccounts">
+      <view class="quick-title">资金账户与校准</view>
+      <view class="quick-desc">储蓄卡 / 现金</view>
+    </view>
+    <view class="quick-card" bindtap="onGoFinanceImport">
+      <view class="quick-title">离线账单导入</view>
+      <view class="quick-desc">微信 / 支付宝</view>
+    </view>
+  </view>
+
+  <view class="card kpi-hero">
+    <view class="kpi-head">
+      <text class="kpi-label">当前已确认储蓄汇总</text>
+      <text wx:if="{{pendingInitialCount > 0}}" class="pill pill-warn" bindtap="onGoFinanceAccounts">
+        {{pendingInitialCount}} 个账户待补期初
+      </text>
+    </view>
+    <view class="kpi-value tabular-num">¥ {{totalSavingsYuan}}</view>
+    <view class="kpi-foot">仅计入已完成期初或直接校准的储蓄账户，不含待补期初账户</view>
+  </view>
+
+  <view class="kpi-row">
+    <view class="card kpi-half">
+      <view class="kpi-label">预计月剩余</view>
+      <view wx:if="{{surplusPendingReason}}" class="kpi-pending" bindtap="onGoPlan">
+        {{surplusPendingReason}}
+      </view>
+      <view wx:else class="kpi-mid tabular-num">¥ {{estimatedSurplusYuan}}</view>
+      <view class="kpi-foot tabular-num">
+        月薪 ¥{{salaryYuan}} - 预算支出 ¥{{estimatedExpenseYuan}}
+      </view>
+    </view>
+
+    <view class="card kpi-half" bindtap="onToggleRunwayModal">
+      <view class="kpi-label">经济安全周期</view>
+      <view wx:if="{{runwayStatus === 'ready'}}" class="kpi-mid tabular-num">
+        {{runwayMonths}} 个月
+      </view>
+      <view wx:else class="kpi-pending">待补充（点击查看缺项）</view>
+      <view class="kpi-foot">点击查看储备与摊销统计依据</view>
+    </view>
+  </view>
+
+  <view wx:if="{{showRunwayModal}}" class="modal-mask" bindtap="onToggleRunwayModal">
+    <view class="card modal-box" catchtap="noop">
+      <view class="card-title">经济安全周期 · 统计依据与缺项</view>
+      <view class="basis-line tabular-num">可用应急储备：¥ {{availableReserveYuan}}</view>
+      <view class="basis-line tabular-num">周期订阅折算建议（如年缴保费÷12）：¥ {{suggestedNecessaryYuan}} / 月</view>
+      <view class="basis-line tabular-num">已确认月必要生活成本：¥ {{confirmedNecessaryYuan}} / 月</view>
+
+      <view wx:if="{{missingItems.length > 0}}" class="missing-box">
+        <view class="missing-title">当前待补充项：</view>
+        <view wx:for="{{missingItems}}" wx:key="*this" class="missing-item">· {{item}}</view>
+      </view>
+
+      <view class="modal-actions">
+        <view class="btn-outline" bindtap="onToggleRunwayModal">我知道了</view>
+        <view class="btn-primary" bindtap="onGoPlan">去完善必要成本</view>
+      </view>
+    </view>
+  </view>
+
+  <voice-drawer
+    visible="{{voiceVisible}}"
+    entryModule="console"
+    bind:close="onCloseVoice"
+    bind:saved="onVoiceSaved"
+  />
+</view>

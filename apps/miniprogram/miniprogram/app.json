@@ -1,0 +1,38 @@
+{
+  "pages": [
+    "pages/console/index",
+    "pages/finance/index",
+    "pages/plan/index",
+    "pages/login/index"
+  ],
+  "window": {
+    "navigationBarBackgroundColor": "#F5F4EF",
+    "navigationBarTextStyle": "black",
+    "navigationBarTitleText": "LIBERTY OS",
+    "backgroundColor": "#F5F4EF",
+    "backgroundTextStyle": "dark"
+  },
+  "tabBar": {
+    "custom": true,
+    "color": "#646A64",
+    "selectedColor": "#1D6B52",
+    "backgroundColor": "#FDFCF9",
+    "list": [
+      {
+        "pagePath": "pages/console/index",
+        "text": "人生控制台"
+      },
+      {
+        "pagePath": "pages/finance/index",
+        "text": "财务中心"
+      },
+      {
+        "pagePath": "pages/plan/index",
+        "text": "个人计划"
+      }
+    ]
+  },
+  "style": "v2",
+  "sitemapLocation": "sitemap.json",
+  "lazyCodeLoading": "requiredComponents"
+}

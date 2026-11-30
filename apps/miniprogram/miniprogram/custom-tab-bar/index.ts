@@ -1,0 +1,17 @@
+Component({
+  data: {
+    selected: 0,
+    list: [
+      { pagePath: '/pages/console/index', text: '人生控制台' },
+      { pagePath: '/pages/finance/index', text: '财务中心' },
+      { pagePath: '/pages/plan/index', text: '个人计划' },
+    ],
+  },
+  methods: {
+    switchTab(e: WechatMiniprogram.BaseEvent) {
+      const dataset = e.currentTarget.dataset as { path?: string; index?: number };
+      if (!dataset.path) return;
+      wx.switchTab({ url: dataset.path });
+    },
+  },
+});

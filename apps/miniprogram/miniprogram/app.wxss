@@ -1,0 +1,112 @@
+page {
+  --bg-canvas: #f5f4ef;
+  --bg-card: #fdfcf9;
+  --bg-subtle: #eeece4;
+  --ink-primary: #1c221e;
+  --ink-secondary: #5a625c;
+  --ink-muted: #88908a;
+  --brand-sage: #1d6b52;
+  --brand-sage-soft: #e4f0eb;
+  --accent-amber: #b85d3b;
+  --accent-amber-soft: #faeae3;
+  --border-hairline: #e2dfd5;
+
+  background-color: var(--bg-canvas);
+  color: var(--ink-primary);
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", sans-serif;
+  font-size: 28rpx;
+  line-height: 1.5;
+  box-sizing: border-box;
+}
+
+.page-shell {
+  padding: 24rpx 28rpx 180rpx;
+}
+
+.card {
+  background-color: var(--bg-card);
+  border: 1rpx solid var(--border-hairline);
+  border-radius: 24rpx;
+  padding: 28rpx;
+  margin-bottom: 24rpx;
+  box-shadow: 0 4rpx 16rpx rgba(28, 34, 30, 0.03);
+}
+
+.card-title {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: var(--ink-primary);
+  margin-bottom: 16rpx;
+}
+
+.tabular-num {
+  font-variant-numeric: tabular-nums;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4rpx 16rpx;
+  border-radius: 999rpx;
+  font-size: 22rpx;
+  font-weight: 500;
+}
+
+.pill-sage {
+  background-color: var(--brand-sage-soft);
+  color: var(--brand-sage);
+}
+
+.pill-warn {
+  background-color: var(--accent-amber-soft);
+  color: var(--accent-amber);
+}
+
+.btn-primary {
+  background-color: var(--brand-sage);
+  color: #ffffff;
+  border-radius: 16rpx;
+  font-size: 28rpx;
+  font-weight: 600;
+  padding: 20rpx 28rpx;
+  text-align: center;
+}
+
+.btn-outline {
+  background-color: transparent;
+  color: var(--brand-sage);
+  border: 1rpx solid var(--brand-sage);
+  border-radius: 16rpx;
+  font-size: 26rpx;
+  font-weight: 500;
+  padding: 18rpx 24rpx;
+  text-align: center;
+}
+
+.btn-danger {
+  background-color: var(--accent-amber);
+  color: #ffffff;
+  border-radius: 16rpx;
+  font-size: 26rpx;
+  font-weight: 600;
+  padding: 18rpx 24rpx;
+  text-align: center;
+}
+
+.field-row {
+  margin-bottom: 20rpx;
+}
+
+.field-label {
+  font-size: 24rpx;
+  color: var(--ink-secondary);
+  margin-bottom: 8rpx;
+}
+
+.field-input {
+  background-color: var(--bg-subtle);
+  border-radius: 14rpx;
+  padding: 18rpx 20rpx;
+  font-size: 28rpx;
+  color: var(--ink-primary);
+}

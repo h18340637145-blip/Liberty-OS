@@ -1,0 +1,32 @@
+{
+  "name": "@liberty/api",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsup src/server.ts --format esm --dts --clean",
+    "dev": "tsx watch src/server.ts",
+    "start": "node dist/server.js",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "admin:hash-password": "tsx scripts/hash-admin-password.ts"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.3.4",
+    "@hono/node-server": "^1.14.4",
+    "@hono/zod-validator": "^0.7.0",
+    "@liberty/shared": "workspace:*",
+    "exceljs": "^4.4.0",
+    "hono": "^4.8.3",
+    "iconv-lite": "^0.6.3",
+    "pino": "^9.7.0",
+    "zod": "^3.25.67"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.29",
+    "tsup": "^8.5.0",
+    "tsx": "^4.20.3",
+    "typescript": "^5.8.3",
+    "vitest": "^3.2.4"
+  }
+}

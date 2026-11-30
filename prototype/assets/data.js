@@ -67,6 +67,12 @@
     { code: 'learning', name: '个人提升', bucket: 'growth', optional: false, active: true, subs: ['课程', '知识付费', '学习工具'], example: '技能课程、知识社群、学习工具订阅' },
   ];
 
+  const IMPORT_SAMPLE = [
+    { externalId: 'WX-DEMO-001', title: '盒马鲜生', amount: 126, date: '2026-11-25', type: 'expense', category: 'dining', sub: '食材', accountId: 'acc-1', settled: true },
+    { externalId: 'WX-DEMO-002', title: '秋冬跑鞋', amount: 500, date: '2026-11-22', type: 'expense', category: 'lifestyle', sub: '衣鞋', accountId: 'acc-1', settled: true },
+    { externalId: 'WX-DEMO-003', title: '某未付款测试订单', amount: 88, date: '2026-11-21', type: 'expense', category: 'dining', sub: '日常用餐', accountId: 'acc-1', settled: false },
+  ];
+
   const INITIAL_MP_STATE = {
     loggedIn: true,
     stage: 3, // 1 | 2 | 3
@@ -102,14 +108,12 @@
     ],
     monthlyLumpSum: {
       month: '2026-11',
-      totalInput: 3000,
-      itemizedSum: 1966,
       residual: 1034,
     },
     transactions: [
       { id: 'TX-1001', date: '2026-11-26', budgetMonth: '2026-11', type: 'expense', amount: 28, category: 'dining', sub: '日常用餐', bucket: 'essential', accountId: 'acc-1', title: '工作日午饭', source: '语音记账', scope: 'personal', tags: [], projectId: null },
       { id: 'TX-1002', date: '2026-11-24', budgetMonth: '2026-11', type: 'expense', amount: 140, category: 'startup', sub: 'SaaS 与工具', bucket: 'growth', accountId: 'acc-1', title: 'GPT Plus 月度订阅', source: '手动记账', scope: 'personal', tags: ['订阅·月付'], subscription: { cycle: '月付', nextDate: '2026-12-24', status: '订阅中' }, projectId: 'PRJ-01' },
-      { id: 'TX-1003', date: '2026-11-22', budgetMonth: '2026-11', type: 'expense', amount: 500, category: 'lifestyle', sub: '衣鞋', bucket: 'flexible', accountId: 'acc-1', title: '秋冬跑鞋', source: '离线账单导入', scope: 'personal', tags: [], projectId: null },
+      { id: 'TX-1003', date: '2026-11-22', budgetMonth: '2026-11', type: 'expense', amount: 500, category: 'lifestyle', sub: '衣鞋', bucket: 'flexible', accountId: 'acc-1', title: '秋冬跑鞋', source: '离线账单导入', sourceKey: 'wechat_offline:WX-DEMO-002', scope: 'personal', tags: [], projectId: null },
       { id: 'TX-1004', date: '2026-11-18', budgetMonth: '2026-11', type: 'expense', amount: 1200, category: 'insurance', sub: '本人', bucket: 'protection', accountId: 'acc-1', title: '百万医疗险年缴保费', source: '手动记账', scope: 'personal', tags: ['年付', '保障对象:本人'], projectId: null },
       { id: 'TX-1005', date: '2026-11-15', budgetMonth: '2026-11', type: 'expense', amount: 98, category: 'lifestyle', sub: '游戏', bucket: 'flexible', accountId: 'acc-1', title: 'Steam 独立游戏购买', source: '离线账单导入', scope: 'personal', tags: ['游戏子类'], projectId: null },
       { id: 'TX-1006', date: '2026-11-10', budgetMonth: '2026-11', type: 'income', amount: 11000, category: 'salary', sub: '月度工资', bucket: 'income', accountId: 'acc-1', title: '11 月实发到手工资', source: '手动记账', scope: 'personal', tags: ['工资'], projectId: null },
@@ -220,6 +224,7 @@
       ],
     },
     timeHealth: {
+      records: [],
       templateMode: 'workday',
       templates: {
         workday: [
@@ -272,7 +277,7 @@
   };
 
   const INITIAL_ADMIN_STATE = {
-    authenticated: true,
+    authenticated: false,
     adminAccountLabel: 'admin（环境变量 ADMIN_USERNAME 读取）',
     loginTime: '2026-11-30 10:15:22',
     loginIp: '10.16.4.28',
@@ -385,6 +390,7 @@
   window.LibertyData = {
     BUDGET_BUCKETS,
     EXPENSE_CATEGORIES,
+    IMPORT_SAMPLE,
     INITIAL_MP_STATE,
     INITIAL_ADMIN_STATE,
   };

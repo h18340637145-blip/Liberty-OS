@@ -30,6 +30,39 @@
     { id: 'audit', num: '17', title: '操作审计日志' },
   ];
 
+  const PARSER_SAMPLES = {
+    wechat_offline: {
+      encoding: 'UTF-8(BOM)',
+      headers: ['交易时间', '交易类型', '交易对方', '商品', '收/支', '金额(元)', '支付方式', '当前状态', '交易单号'],
+      statuses: ['支付成功', '已关闭', '未付款'],
+      validRows: 1,
+    },
+    alipay_offline: {
+      encoding: 'GBK',
+      headers: ['交易时间', '交易分类', '交易对方', '商品说明', '收/支', '金额', '收/付款方式', '交易状态', '交易订单号'],
+      statuses: ['交易成功', '交易关闭', '等待付款'],
+      validRows: 1,
+    },
+  };
+
+  function checkParserSample(sample, draft) {
+    const splitFields = (value) => value.split(/[,，\n]/).map((field) => field.trim()).filter(Boolean);
+    const headers = splitFields(draft.headerMatch);
+    const missing = sample.headers.filter((field) => !headers.includes(field));
+    const unmatched = headers.filter((field) => !sample.headers.includes(field));
+    const issues = [];
+    if (missing.length) issues.push('缺少样本列：' + missing.join('、'));
+    if (unmatched.length) issues.push('样本中找不到列：' + unmatched.join('、'));
+    if (new Set(headers).size !== headers.length) issues.push('映射中存在重复列');
+    const encodings = splitFields(draft.encodingPriority).map((encoding) => encoding.toUpperCase());
+    if (!encodings.includes(sample.encoding)) issues.push('编码探测列表未包含 ' + sample.encoding);
+    const ignoredStatuses = splitFields(draft.ignoredStatuses);
+    const invalidStatuses = sample.statuses.slice(sample.validRows);
+    if (invalidStatuses.some((status) => !ignoredStatuses.includes(status))) issues.push('部分未完成交易未被过滤');
+    if (sample.statuses.slice(0, sample.validRows).some((status) => ignoredStatuses.includes(status))) issues.push('已完成交易被误过滤');
+    return issues;
+  }
+
   function appendAudit(moduleName, action, target, reason, beforeObj, afterObj) {
     const nextNum = 310 + state.auditLogs.length;
     state.auditLogs.unshift({
@@ -507,7 +540,7 @@
                <div class="panel-head">
                  <div>
                    <h2 class="panel-title">微信／支付宝离线账单解析模板热更新</h2>
-                   <p class="panel-sub">应对第三方导出表头变更，样本测试通过后即可热发布生效，无需小程序提审发版</p>
+                   <p class="panel-sub">使用内置脱敏样本核对表头、编码和交易状态，测试通过后可演示发布新版本。</p>
                  </div>
                  <div style="display:flex;gap:6px;">
                    <button type="button" class="btn btn-sm ${ui.selectedTemplate === 'wechat_offline' ? 'btn-primary' : ''}" data-pick-tpl="wechat_offline">微信离线模板 (${state.parserTemplates.wechat_offline.version})</button>
@@ -530,9 +563,9 @@
                </div>
                <div style="display:flex;gap:10px;flex-wrap:wrap;">
                  <button type="button" class="btn btn-soft" id="btn-test-tpl">🧪 使用脱敏样本在线回归测试</button>
-                 <button type="button" class="btn btn-primary" id="btn-publish-tpl">🚀 热发布新版本模板</button>
+                 <button type="button" class="btn btn-primary" id="btn-publish-tpl" disabled>🚀 热发布新版本模板</button>
                </div>
-               <div id="tpl-test-out"></div>
+               <div id="tpl-test-out" role="status"></div>
              </section>`
           : ''
       }
@@ -637,22 +670,41 @@
         renderAll();
       });
     });
+    const templateOutput = document.getElementById('tpl-test-out');
+    const publishTemplate = document.getElementById('btn-publish-tpl');
+    const templateFields = {
+      encodingPriority: document.getElementById('tpl-enc'),
+      ignoredStatuses: document.getElementById('tpl-ign'),
+      headerMatch: document.getElementById('tpl-head'),
+    };
+    let testedTemplate = null;
+    Object.values(templateFields).forEach((field) => field?.addEventListener('input', () => {
+      testedTemplate = null;
+      publishTemplate.disabled = true;
+      templateOutput.textContent = '模板已修改，请重新测试。';
+    }));
     document.getElementById('btn-test-tpl')?.addEventListener('click', () => {
-      const out = document.getElementById('tpl-test-out');
-      out.innerHTML = `<div class="callout callout-brand"><strong>脱敏样本回归测试通过（100% 匹配）：</strong>共解析 20 行测试记录，自动跳过 2 行「已关闭」交易，字段映射与防重交易单号提取均无误。</div>`;
+      const sample = PARSER_SAMPLES[ui.selectedTemplate];
+      const draft = Object.fromEntries(Object.entries(templateFields).map(([key, field]) => [key, field.value.trim()]));
+      const issues = checkParserSample(sample, draft);
+      testedTemplate = issues.length ? null : draft;
+      publishTemplate.disabled = !testedTemplate;
+      templateOutput.innerHTML = issues.length
+        ? `<div class="callout callout-danger"><strong>样本测试未通过</strong><ul>${issues.map((issue) => `<li>${U.escapeHtml(issue)}</li>`).join('')}</ul></div>`
+        : `<div class="callout callout-brand"><strong>样本测试通过</strong> · ${sample.headers.length} 列匹配，${sample.validRows} 笔可导入，${sample.statuses.length - sample.validRows} 笔无效交易已跳过。</div>`;
     });
-    document.getElementById('btn-publish-tpl')?.addEventListener('click', () => {
+    publishTemplate?.addEventListener('click', () => {
+      if (!testedTemplate) return;
+      const validatedDraft = testedTemplate;
       const tpl = state.parserTemplates[ui.selectedTemplate];
       const oldVer = tpl.version;
       const num = (Number(oldVer.replace('v', '')) + 0.1).toFixed(1);
       const nextVer = 'v' + num;
       openHighRiskConfirm(
         `热发布 ${tpl.name} ${nextVer}`,
-        `<div class="callout callout-blue">新版本将立即对微信小程序端离线账单解析生效，无需重新发布小程序。</div>`,
+        `<div class="callout callout-blue">将发布刚通过样本测试的配置，并记录版本变更。</div>`,
         (reason) => {
-          tpl.encodingPriority = document.getElementById('tpl-enc').value;
-          tpl.ignoredStatuses = document.getElementById('tpl-ign').value;
-          tpl.headerMatch = document.getElementById('tpl-head').value;
+          Object.assign(tpl, validatedDraft);
           tpl.version = nextVer;
           tpl.updatedAt = U.nowTimestamp().slice(0, 16);
           appendAudit('账单导入', '热发布模板', `${ui.selectedTemplate}:${nextVer}`, reason, { version: oldVer }, { version: nextVer });
@@ -1275,6 +1327,7 @@
       state.lockedUntil = null;
       document.getElementById('login-feedback').innerHTML = '';
       renderAuthSwitch();
+      document.getElementById('adm-user').focus();
       U.showToast('已安全退出管理会话', 'success');
     });
 
@@ -1294,7 +1347,7 @@
         appendAudit('认证会话', '登录成功', 'ENV:ADMIN_USERNAME', '环境变量内置固定账号登录验证通过', { session: 'none' }, { session: 'active' });
         fb.innerHTML = '';
         U.showToast('内置固定管理员登录成功', 'success');
-        navigate('overview');
+        navigate(ui.page);
       } else {
         state.failedAttempts++;
         appendAudit('认证会话', '登录失败', 'ENV:ADMIN_USERNAME', `密码比对失败（第 ${state.failedAttempts} 次）`, {}, { failedAttempts: state.failedAttempts });

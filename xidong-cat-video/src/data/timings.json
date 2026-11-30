@@ -1,0 +1,162 @@
+{
+  "fps": 30,
+  "transitionFrames": 15,
+  "totalFrames": 1890,
+  "totalDurationSec": 63.0,
+  "voice": "zh-CN-XiaoxiaoNeural",
+  "scenes": [
+    {
+      "id": "scene1",
+      "audioFile": "audio/vo_scene1.mp3",
+      "voiceDurationSec": 6.984,
+      "leadInSec": 0.4,
+      "durationFrames": 242,
+      "durationSec": 8.067,
+      "subtitles": [
+        {
+          "text": "元旦出门玩，家里毛孩子没人照看？",
+          "relStartSec": 0.095,
+          "relEndSec": 3.176
+        },
+        {
+          "text": "别担心，无锡锡东夫妻双人组来啦！",
+          "relStartSec": 3.534,
+          "relEndSec": 6.826
+        }
+      ],
+      "globalStartFrame": 0,
+      "globalStartSec": 0.0,
+      "voiceGlobalStartSec": 0.4
+    },
+    {
+      "id": "scene2",
+      "audioFile": "audio/vo_scene2.mp3",
+      "voiceDurationSec": 6.36,
+      "leadInSec": 0.4,
+      "durationFrames": 223,
+      "durationSec": 7.433,
+      "subtitles": [
+        {
+          "text": "我们定居锡东，自养狸花猫和英短，",
+          "relStartSec": 0.095,
+          "relEndSec": 2.88
+        },
+        {
+          "text": "已有六年养猫经验，懂猫咪的小脾气。",
+          "relStartSec": 2.993,
+          "relEndSec": 6.205
+        }
+      ],
+      "globalStartFrame": 227,
+      "globalStartSec": 7.567,
+      "voiceGlobalStartSec": 7.967
+    },
+    {
+      "id": "scene3",
+      "audioFile": "audio/vo_scene3.mp3",
+      "voiceDurationSec": 16.08,
+      "leadInSec": 0.4,
+      "durationFrames": 522,
+      "durationSec": 17.4,
+      "subtitles": [
+        {
+          "text": "玖里映月及周边一公里内，15元一只、25元两只；",
+          "relStartSec": 0.095,
+          "relEndSec": 4.608
+        },
+        {
+          "text": "周边三公里内，30元一只、50元两只。",
+          "relStartSec": 4.789,
+          "relEndSec": 8.342
+        },
+        {
+          "text": "三公里外报销路费可接，主接无锡锡山区，",
+          "relStartSec": 8.693,
+          "relEndSec": 12.387
+        },
+        {
+          "text": "梁溪、滨湖地铁沿线也可以私信商量。",
+          "relStartSec": 12.5,
+          "relEndSec": 15.917
+        }
+      ],
+      "globalStartFrame": 435,
+      "globalStartSec": 14.5,
+      "voiceGlobalStartSec": 14.9
+    },
+    {
+      "id": "scene4",
+      "audioFile": "audio/vo_scene4.mp3",
+      "voiceDurationSec": 7.608,
+      "leadInSec": 0.4,
+      "durationFrames": 260,
+      "durationSec": 8.667,
+      "subtitles": [
+        {
+          "text": "可提供上门实时拍摄，在外随时看看毛孩子；",
+          "relStartSec": 0.095,
+          "relEndSec": 3.88
+        },
+        {
+          "text": "如需额外较长时间陪玩，提前说明哦。",
+          "relStartSec": 4.095,
+          "relEndSec": 7.455
+        }
+      ],
+      "globalStartFrame": 942,
+      "globalStartSec": 31.4,
+      "voiceGlobalStartSec": 31.8
+    },
+    {
+      "id": "scene5",
+      "audioFile": "audio/vo_scene5.mp3",
+      "voiceDurationSec": 9.072,
+      "leadInSec": 0.4,
+      "durationFrames": 304,
+      "durationSec": 10.133,
+      "subtitles": [
+        {
+          "text": "请自备猫粮、猫碗、猫砂和零食等基础用品，",
+          "relStartSec": 0.095,
+          "relEndSec": 3.994
+        },
+        {
+          "text": "提前发猫咪照片，告知性格习惯及是否需自备鞋套。",
+          "relStartSec": 4.118,
+          "relEndSec": 8.894
+        }
+      ],
+      "globalStartFrame": 1187,
+      "globalStartSec": 39.567,
+      "voiceGlobalStartSec": 39.967
+    },
+    {
+      "id": "scene6",
+      "audioFile": "audio/vo_scene6.mp3",
+      "voiceDurationSec": 12.072,
+      "leadInSec": 0.4,
+      "durationFrames": 414,
+      "durationSec": 13.8,
+      "subtitles": [
+        {
+          "text": "认真对待每一次上门，尊重每只小猫的性格与习惯，",
+          "relStartSec": 0.095,
+          "relEndSec": 4.005
+        },
+        {
+          "text": "让你少一份牵挂，让小猫多一份安心。",
+          "relStartSec": 4.13,
+          "relEndSec": 7.119
+        },
+        {
+          "text": "无锡锡东附近的铲屎官，元旦档期欢迎私信约单！",
+          "relStartSec": 7.466,
+          "relEndSec": 11.894
+        }
+      ],
+      "globalStartFrame": 1476,
+      "globalStartSec": 49.2,
+      "voiceGlobalStartSec": 49.6
+    }
+  ]
+}

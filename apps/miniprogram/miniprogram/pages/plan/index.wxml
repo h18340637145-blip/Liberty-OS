@@ -1,0 +1,126 @@
+<view class="page-shell">
+  <view class="card">
+    <view class="card-title">个人档案与月薪生效期</view>
+
+    <view class="field-row">
+      <view class="field-label">昵称 / 称呼</view>
+      <input class="field-input" value="{{displayName}}" bindinput="onNameInput" placeholder="例如：林知夏" />
+    </view>
+
+    <view class="row-2">
+      <view class="field-row half">
+        <view class="field-label">出生日期 {{ageText ? '（' + ageText + '）' : ''}}</view>
+        <picker mode="date" value="{{birthday}}" bindchange="onBirthdayChange">
+          <view class="field-input">{{birthday || '选择出生日期'}}</view>
+        </picker>
+      </view>
+      <view class="field-row half">
+        <view class="field-label">职业岗位</view>
+        <input class="field-input" value="{{roleTitle}}" bindinput="onRoleInput" placeholder="例如：高级前端" />
+      </view>
+    </view>
+
+    <view class="row-2">
+      <view class="field-row half">
+        <view class="field-label">税后到手月薪（元）</view>
+        <input class="field-input tabular-num" type="digit" value="{{netSalaryYuan}}" bindinput="onSalaryInput" placeholder="11000" />
+      </view>
+      <view class="field-row half">
+        <view class="field-label">月薪生效起始月</view>
+        <picker mode="date" fields="month" value="{{salaryEffectiveMonth}}" bindchange="onSalaryMonthChange">
+          <view class="field-input tabular-num">{{salaryEffectiveMonth}}</view>
+        </picker>
+      </view>
+    </view>
+
+    <view class="field-row">
+      <view class="field-label">确认月必要生活成本（元，用于经济安全周期）</view>
+      <input class="field-input tabular-num" type="digit" value="{{confirmedNecessaryYuan}}" bindinput="onNecessaryInput" placeholder="4200" />
+    </view>
+
+    <view class="switch-row">
+      <view>
+        <view class="switch-title">开启「养猫」生活场景分类</view>
+        <view class="switch-desc">开启后手动记账与语音分类自动激活「养猫」细分类</view>
+      </view>
+      <switch checked="{{catSceneEnabled}}" color="#1D6B52" bindchange="onCatSwitchChange" />
+    </view>
+
+    <view class="btn-primary" bindtap="onSaveProfile">保存个人档案与生效月薪</view>
+  </view>
+
+  <view class="card">
+    <view class="bucket-head">
+      <view class="card-title">{{budgetYear}} 年度 · 5 大预算桶双向计算器</view>
+      <view class="pill {{isOverAllocated ? 'pill-warn' : 'pill-sage'}} tabular-num">
+        合计 {{totalPercentText}}%
+      </view>
+    </view>
+
+    <view class="summary-strip tabular-num">
+      <text>支出预算 ¥{{expenseBudgetYuan}}</text>
+      <text>储蓄目标 ¥{{savingsTargetYuan}}</text>
+      <text>未分配 ¥{{unallocatedYuan}}</text>
+    </view>
+
+    <view wx:for="{{buckets}}" wx:key="code" class="bucket-item">
+      <view class="bucket-title-row">
+        <text class="bucket-name">{{item.name}}</text>
+        <text wx:if="{{item.code === 'protection'}}" class="bucket-rollover tabular-num">
+          全年滚存 ¥{{item.annualRolloverYuan}}
+        </text>
+      </view>
+      <view class="row-2">
+        <view class="half">
+          <view class="field-label">比例 (%)</view>
+          <input
+            class="field-input tabular-num"
+            type="digit"
+            value="{{item.percentInput}}"
+            data-code="{{item.code}}"
+            bindinput="onBucketPercentInput"
+          />
+        </view>
+        <view class="half">
+          <view class="field-label">目标月金额 (元，直接输入反算比例)</view>
+          <input
+            class="field-input tabular-num"
+            type="digit"
+            value="{{item.amountInput}}"
+            data-code="{{item.code}}"
+            bindinput="onBucketAmountInput"
+          />
+        </view>
+      </view>
+    </view>
+
+    <view wx:if="{{isOverAllocated}}" class="over-alert">
+      当前 5 大预算桶比例合计超过 100%，请下调后再保存或使用下方剩余分配按钮。
+    </view>
+
+    <view class="btn-outline mb-16" bindtap="onAllocateRemainderToSavings">
+      一键将剩余比例配给「储蓄与自由金」
+    </view>
+
+    <view class="overwrite-row" bindtap="onToggleOverwriteHistory">
+      <checkbox checked="{{overwriteHistory}}" color="#1D6B52" />
+      <text class="overwrite-label">应用到全年时一并覆盖本年历史月份（默认仅更新本月及后续月份）</text>
+    </view>
+
+    <view class="btn-primary" bindtap="onSaveAndApplyAnnualBudget">
+      保存年度比例并应用到 {{budgetYear}} 年
+    </view>
+  </view>
+
+  <view wx:if="{{confirmOverwriteModal}}" class="modal-mask">
+    <view class="card modal-box">
+      <view class="card-title">确认覆盖历史月份预算比例？</view>
+      <view class="confirm-desc">{{overwritePromptText}}</view>
+      <view class="confirm-months">受影响月份：{{affectedMonthsText}}</view>
+      <view class="modal-actions">
+        <view class="btn-outline" bindtap="onCancelOverwriteModal">取消</view>
+        <view class="btn-danger" bindtap="onConfirmOverwriteApply">确认覆盖并应用</view>
+      </view>
+    </view>
+  </view>
+</view>

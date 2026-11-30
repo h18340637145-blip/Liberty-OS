@@ -1,0 +1,23 @@
+{
+  "name": "xidong-cat-video",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "studio": "remotion studio src/index.ts",
+    "typecheck": "tsc --noEmit",
+    "render:voiced": "remotion render src/index.ts CatSittingVoiced out/xidong_cat_sitting_final.mp4",
+    "render:bgm": "remotion render src/index.ts CatSittingBgmOnly out/xidong_cat_sitting_bgm_only.mp4",
+    "render:cover": "remotion still src/index.ts XiaohongshuCover out/cover_xiaohongshu_3x4.png"
+  },
+  "dependencies": {
+    "@remotion/cli": "latest",
+    "@remotion/transitions": "latest",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "remotion": "latest"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.1",
+    "typescript": "^5.7.3"
+  }
+}

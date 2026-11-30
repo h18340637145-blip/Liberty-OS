@@ -1,0 +1,284 @@
+<view class="page-shell">
+  <view class="top-strip">
+    <picker mode="date" fields="month" value="{{selectedMonth}}" bindchange="onMonthChange">
+      <view class="month-pill tabular-num">{{selectedMonth}} ▾</view>
+    </picker>
+    <view class="voice-chip" bindtap="onOpenVoice">语音记账</view>
+  </view>
+
+  <view class="sub-tabs">
+    <view class="sub-tab {{activeTab === 'entry' ? 'sub-tab-on' : ''}}" data-tab="entry" bindtap="onSwitchSubTab">记账流水</view>
+    <view class="sub-tab {{activeTab === 'accounts' ? 'sub-tab-on' : ''}}" data-tab="accounts" bindtap="onSwitchSubTab">账户校准</view>
+    <view class="sub-tab {{activeTab === 'budgets' ? 'sub-tab-on' : ''}}" data-tab="budgets" bindtap="onSwitchSubTab">预算补录</view>
+    <view class="sub-tab {{activeTab === 'import' ? 'sub-tab-on' : ''}}" data-tab="import" bindtap="onSwitchSubTab">导入导出</view>
+  </view>
+
+  <!-- TAB 1: Manual Entry & Transactions -->
+  <view wx:if="{{activeTab === 'entry'}}">
+    <view class="card">
+      <view class="card-title">手动记账 · AI 实时分类辅助</view>
+
+      <view class="dir-row">
+        <view class="dir-chip {{direction === 'expense' ? 'dir-on' : ''}}" data-dir="expense" bindtap="onDirectionTap">支出</view>
+        <view class="dir-chip {{direction === 'income' ? 'dir-on' : ''}}" data-dir="income" bindtap="onDirectionTap">收入</view>
+        <view class="dir-chip {{direction === 'self_transfer' ? 'dir-on' : ''}}" data-dir="self_transfer" bindtap="onDirectionTap">本人互转</view>
+      </view>
+
+      <view class="row-2">
+        <view class="field-row half">
+          <view class="field-label">金额（元）</view>
+          <input class="field-input tabular-num" type="digit" value="{{amountYuan}}" bindinput="onAmountInput" placeholder="0.00" />
+        </view>
+        <view class="field-row half">
+          <view class="field-label">发生日期</view>
+          <picker mode="date" value="{{occurredOn}}" bindchange="onDateChange">
+            <view class="field-input tabular-num">{{occurredOn}}</view>
+          </picker>
+        </view>
+      </view>
+
+      <view class="field-row">
+        <view class="field-label">消费 / 收入说明</view>
+        <input class="field-input" value="{{titleInput}}" bindinput="onTitleInput" placeholder="例如：猫保险续费 380 / 盒马买菜" />
+      </view>
+
+      <view wx:if="{{aiAdviceReason}}" class="ai-bar {{aiAdviceStatus === 'conflict' ? 'ai-bar-conflict' : ''}}">
+        <view class="ai-bar-text">
+          <text class="ai-tag">{{aiAdviceStatus === 'conflict' ? '分类冲突纠错' : 'AI 建议'}}</text>
+          <text>{{aiAdviceReason}}</text>
+        </view>
+        <view class="ai-apply" bindtap="onApplyAiSuggestion">采纳 {{aiSuggestedCat}}·{{aiSuggestedSub}}</view>
+      </view>
+
+      <view class="row-2">
+        <view class="field-row half">
+          <view class="field-label">主分类</view>
+          <picker range="{{categoryOptions}}" range-key="name" value="{{selectedCatIdx}}" bindchange="onCategoryChange">
+            <view class="field-input">{{categoryOptions[selectedCatIdx].name || '选择分类'}}</view>
+          </picker>
+        </view>
+        <view class="field-row half">
+          <view class="field-label">细分类</view>
+          <picker range="{{subCategoryOptions}}" value="{{selectedSubIdx}}" bindchange="onSubCategoryChange">
+            <view class="field-input">{{subCategoryOptions[selectedSubIdx] || '选择子类'}}</view>
+          </picker>
+        </view>
+      </view>
+
+      <view wx:if="{{direction === 'income' && currentCategoryCode === 'bonus'}}" class="field-row">
+        <view class="field-label">奖金归属期（计入对应季度与年度收入，不虚增当月常规工资预算）</view>
+        <picker range="{{bonusPeriodOptions}}" value="{{selectedBonusIdx}}" bindchange="onBonusPeriodChange">
+          <view class="field-input tabular-num">{{bonusPeriodOptions[selectedBonusIdx]}}</view>
+        </picker>
+      </view>
+
+      <view class="row-2">
+        <view class="field-row half">
+          <view class="field-label">{{direction === 'self_transfer' ? '转出账户' : '资金账户'}}</view>
+          <picker range="{{accounts}}" range-key="name" value="{{selectedAccIdx}}" bindchange="onAccountChange">
+            <view class="field-input">{{accounts[selectedAccIdx].name || '请先添加账户'}}</view>
+          </picker>
+        </view>
+        <view wx:if="{{direction === 'self_transfer'}}" class="field-row half">
+          <view class="field-label">转入账户</view>
+          <picker range="{{accounts}}" range-key="name" value="{{counterpartyAccIdx}}" bindchange="onCounterpartyChange">
+            <view class="field-input">{{accounts[counterpartyAccIdx].name || '选择转入账户'}}</view>
+          </picker>
+        </view>
+      </view>
+
+      <view wx:if="{{direction === 'expense'}}" class="sub-toggle-row">
+        <view class="sub-check" bindtap="onToggleSubscription">
+          <checkbox checked="{{isSubscription}}" color="#1D6B52" />
+          <text>设为周期续费项（自动折算月必要生活成本）</text>
+        </view>
+        <picker wx:if="{{isSubscription}}" range="{{cycleLabels}}" value="{{selectedCycleIdx}}" bindchange="onCycleChange">
+          <view class="pill pill-sage">{{cycleLabels[selectedCycleIdx]}} ▾</view>
+        </picker>
+      </view>
+
+      <view class="btn-primary" bindtap="onPreSubmitTransaction">确认记入个人账本</view>
+    </view>
+
+    <view class="card">
+      <view class="card-title">{{selectedMonth}} 已入账流水（{{transactions.length}} 笔）</view>
+      <view wx:if="{{transactions.length === 0}}" class="empty-hint">本月暂无流水，可手动录入、语音快记或离线导入。</view>
+      <view wx:for="{{transactions}}" wx:key="id" class="tx-row">
+        <view>
+          <view class="tx-title">{{item.title}} · {{item.sub_category_name}}</view>
+          <view class="tx-meta tabular-num">{{item.occurredOnText}} · {{item.source}}</view>
+        </view>
+        <view class="tx-right">
+          <text class="tx-amt tabular-num {{item.direction === 'income' ? 'amt-inc' : ''}}">
+            {{item.direction === 'income' ? '+' : '-'}}¥{{item.amountYuan}}
+          </text>
+          <text class="tx-del" data-id="{{item.id}}" bindtap="onDeleteTx">删除</text>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <!-- TAB 2: Accounts & Calibration -->
+  <view wx:if="{{activeTab === 'accounts'}}">
+    <view class="card">
+      <view class="card-title">我的储蓄与现金账户</view>
+      <view wx:for="{{accounts}}" wx:key="id" class="acc-item">
+        <view>
+          <view class="acc-name">{{item.name}}</view>
+          <view class="acc-sub">{{item.accountType === 'cash' ? '现金账户' : '银行储蓄卡'}}</view>
+        </view>
+        <view class="acc-right">
+          <view wx:if="{{item.pendingInitial}}" class="pill pill-warn">待补期初（暂不入总储蓄）</view>
+          <view wx:else class="acc-bal tabular-num">¥ {{item.balanceYuan}}</view>
+          <view class="cal-link" data-id="{{item.id}}" data-name="{{item.name}}" bindtap="onOpenCalibrate">直接校准余额</view>
+        </view>
+      </view>
+    </view>
+
+    <view class="card">
+      <view class="card-title">新增资金账户</view>
+      <view class="field-row">
+        <view class="field-label">账户名称</view>
+        <input class="field-input" value="{{newAccName}}" bindinput="onNewAccName" placeholder="例如：招商银行储蓄卡 / 日常备用现金" />
+      </view>
+      <view class="row-2">
+        <view class="field-row half">
+          <view class="field-label">账户类型</view>
+          <picker range="{{accTypeLabels}}" value="{{newAccTypeIdx}}" bindchange="onNewAccType">
+            <view class="field-input">{{accTypeLabels[newAccTypeIdx]}}</view>
+          </picker>
+        </view>
+        <view class="field-row half">
+          <view class="field-label">期初余额（留空则标为待补期初）</view>
+          <input class="field-input tabular-num" type="digit" value="{{newAccInitialYuan}}" bindinput="onNewAccInitial" placeholder="留空待补" />
+        </view>
+      </view>
+      <view class="btn-primary" bindtap="onCreateAccount">添加资金账户</view>
+    </view>
+  </view>
+
+  <!-- TAB 3: 5-Bucket Progress & Monthly Lump Sum -->
+  <view wx:if="{{activeTab === 'budgets'}}">
+    <view class="card">
+      <view class="card-title">{{selectedMonth}} 月度报表与奖金归属</view>
+      <view class="report-line tabular-num">已逐笔记账：¥{{itemizedExpenseYuan}} ＋ 月度补录余款：¥{{lumpResidualYuan}} ＝ 月报总支出 ¥{{reportTotalYuan}}</view>
+      <view class="report-line tabular-num">当月现金流入账：¥{{monthCashflowIncomeYuan}} ｜ 本年累计收入：¥{{annualIncomeYuan}}</view>
+      <view wx:if="{{gameBudgetText}}" class="report-line tabular-num">{{gameBudgetText}}</view>
+    </view>
+
+    <view class="card">
+      <view class="card-title">5 大预算桶执行进度</view>
+      <view wx:for="{{bucketProgress}}" wx:key="code" class="prog-item">
+        <view class="prog-top">
+          <text class="prog-name">{{item.name}}</text>
+          <text class="pill {{item.overspent ? 'pill-warn' : 'pill-sage'}}">
+            {{item.isAnnualRollover ? '按全年滚存考核' : (item.overspent ? '当月超支' : '进度正常')}}
+          </text>
+        </view>
+        <view class="prog-nums tabular-num">
+          {{item.isAnnualRollover ? ('本年已用 ¥' + item.yearSpentYuan + ' / 全年滚存 ¥' + item.annualRolloverYuan) : ('当月已用 ¥' + item.monthSpentYuan + ' / 月额度 ¥' + item.monthBudgetYuan)}}
+        </view>
+      </view>
+    </view>
+
+    <view class="card">
+      <view class="card-title">月度总额补录（防漏记兜底）</view>
+      <view class="field-label">输入 {{selectedMonth}} 实际总支出（元），系统自动计算未逐笔归类差额，不自动倒扣银行卡（补录后建议核对校准卡余额）</view>
+      <view class="row-2 mt-12">
+        <input class="field-input half tabular-num" type="digit" value="{{lumpTotalInputYuan}}" bindinput="onLumpInput" placeholder="例如：3000" />
+        <view class="btn-primary half" bindtap="onSaveLumpSum">保存月度补录</view>
+      </view>
+    </view>
+  </view>
+
+  <!-- TAB 4: Offline Import, CSV Export & Safe Reset -->
+  <view wx:if="{{activeTab === 'import'}}">
+    <view class="card">
+      <view class="card-title">微信会话选择离线账单导入（零支付直连）</view>
+      <view class="guide-banner">
+        标准操作指引：请先将解压后的账单文件发送至微信『文件传输助手』，再点击选择文件。微信/支付宝导出的加密 .zip 压缩包请先在手机本机解压为 .csv 或 .xlsx 后发送。
+      </view>
+
+      <view class="row-2">
+        <view class="field-row half">
+          <view class="field-label">账单来源</view>
+          <picker range="{{importSourceLabels}}" value="{{importSourceIdx}}" bindchange="onImportSourceChange">
+            <view class="field-input">{{importSourceLabels[importSourceIdx]}}</view>
+          </picker>
+        </view>
+        <view class="field-row half">
+          <view class="field-label">编码模式（乱码可切换重试）</view>
+          <picker range="{{encodingOptions}}" value="{{encodingIdx}}" bindchange="onEncodingChange">
+            <view class="field-input">{{encodingOptions[encodingIdx]}}</view>
+          </picker>
+        </view>
+      </view>
+
+      <view class="row-2">
+        <view class="btn-primary half" bindtap="onChooseBillFile">从微信会话选择账单</view>
+        <view wx:if="{{lastSelectedBase64}}" class="btn-outline half" bindtap="onRetryParseCachedFile">切换编码重新解析</view>
+      </view>
+
+      <view wx:if="{{importJobId}}" class="import-preview">
+        <view class="preview-head tabular-num">
+          探测编码：{{importDetectedEncoding}} ｜ 可入账 {{importReadyCount}} 笔 · 重复跳过 {{importDupCount}} 笔
+        </view>
+        <view class="btn-primary mt-12" bindtap="onConfirmImport">确认导入 {{importReadyCount}} 笔有效记录</view>
+      </view>
+    </view>
+
+    <view class="card">
+      <view class="card-title">数据自主导出与个人账本安全重置</view>
+      <view class="btn-outline mb-16" bindtap="onExportCsv">导出本人全量流水 CSV 并转发『文件传输助手』</view>
+      <view class="btn-danger" bindtap="onOpenResetPreview">重置个人默认账本（二次确认）</view>
+    </view>
+  </view>
+
+  <!-- Lump-Sum 3-Way Dedupe Modal -->
+  <view wx:if="{{showLumpDedupeModal}}" class="modal-mask">
+    <view class="card modal-box">
+      <view class="card-title">当月存在月度补录余款（¥{{lumpResidualYuan}}）</view>
+      <view class="modal-desc">请选择本笔支出与当月补录总额的关系，防止重复统计：</view>
+      <view class="btn-primary mb-12" bindtap="onSubmitWithLumpDeduction">1. 已包含在月度补录里（自动冲减补录余款）</view>
+      <view class="btn-outline mb-12" bindtap="onSubmitIndependentExpense">2. 未包含在补录里（作为新增独立支出）</view>
+      <view class="btn-outline" bindtap="onCancelLumpModal">3. 放弃本次录入</view>
+    </view>
+  </view>
+
+  <!-- Account Calibration Modal -->
+  <view wx:if="{{calibratingAccId}}" class="modal-mask">
+    <view class="card modal-box">
+      <view class="card-title">直接校准余额 · {{calibratingAccName}}</view>
+      <view class="field-row">
+        <view class="field-label">当前真实余额（元）</view>
+        <input class="field-input tabular-num" type="digit" value="{{calibrateActualYuan}}" bindinput="onCalibrateActualInput" placeholder="输入银行卡/现金真实余额" />
+      </view>
+      <view class="modal-actions">
+        <view class="btn-outline" bindtap="onCloseCalibrate">取消</view>
+        <view class="btn-primary" bindtap="onConfirmCalibrate">确认校准基准</view>
+      </view>
+    </view>
+  </view>
+
+  <!-- Safe Ledger Reset Modal -->
+  <view wx:if="{{showResetModal}}" class="modal-mask">
+    <view class="card modal-box">
+      <view class="card-title">二次确认 · 重置个人默认账本</view>
+      <view class="modal-desc tabular-num">
+        将清空个人私密流水 {{resetPrivCount}} 笔、余额校准记录 {{resetCalCount}} 条；家庭共同记录（{{resetFamilyPreservedCount}} 笔）严格保留不受影响。建议重置前先导出 CSV 备份。
+      </view>
+      <view class="modal-actions">
+        <view class="btn-outline" bindtap="onCloseResetModal">取消</view>
+        <view class="btn-danger" bindtap="onConfirmLedgerReset">确认清空个人账本</view>
+      </view>
+    </view>
+  </view>
+
+  <voice-drawer
+    visible="{{voiceVisible}}"
+    entryModule="finance"
+    defaultAccountId="{{accounts[0].id || ''}}"
+    bind:close="onCloseVoice"
+    bind:saved="onReloadAll"
+  />
+</view>

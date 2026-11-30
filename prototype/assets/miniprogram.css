@@ -227,6 +227,10 @@
   overscroll-behavior: contain;
 }
 
+.mp-viewport > .tabs-bar {
+  flex-shrink: 0;
+}
+
 .mp-tabbar {
   height: 60px;
   background: var(--bg-surface);

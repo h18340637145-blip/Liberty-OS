@@ -95,6 +95,10 @@ textarea:focus-visible,
   font-family: var(--font-mono);
 }
 
+[hidden] {
+  display: none !important;
+}
+
 .visually-hidden {
   position: absolute !important;
   clip-path: inset(50%) !important;
