@@ -163,7 +163,7 @@ sequenceDiagram
   - `transactions.ts`：手动记账（实时返回 AI 分类建议／澄清／冲突纠错）、季度奖与年终奖归属期入账、语音草稿逐卡／全部确认（`idempotency_key` 锁卡防重）、月度补录差额保存与新增流水重复三选一（「已包含在月度补录里」自动扣减补录余款）、订阅状态与续费日推进、个人流水改删与关联余额／预算重算、全量流水 CSV 导出、个人账本重置预览与二次确认幂等重置（严格保留共同记录扩展位）。
   - `imports.ts`：生成临时上传凭证（COS 24h 私有桶／本地安全临时区）、读取最新已发布 `import_parser_templates` 解析 `.csv`（`iconv-lite` 自动探测 UTF-8 BOM／GBK，失败保留原文件允许指定编码重试）与 `.xlsx`（`exceljs`），执行交易单号防重、手记／语音相似候选提示、同人划转双账户关联、勾选确认入账及已覆盖月度补录自动冲减。
   - `console.ts`：人生控制台核心指标聚合（当前储蓄、预计月到手工资、预计月花销、预计月剩余、经济安全周期、待补期初账户提示与缺项明细）。
-  - `ai.ts`：小程序音频转写（腾讯云 ASR + 同步后台热词表）、本地关键词与纠错规则匹配 + 智谱 `glm-4-flash` JSON Schema 拆卡／分类（`6s` 超时熔断或后台开启紧急降级时立即返回已有转写供前端无缝手填），记录脱敏 `ai_usage_logs`。
+  - `ai.ts`：小程序音频转写（Gemini 3.5 Transcribe 与后台热词）、本地关键词与纠错规则匹配 + 智谱 `glm-4-flash` JSON Schema 拆卡／分类（`6s` 超时熔断或后台开启紧急降级时立即返回已有转写供前端无缝手填），记录脱敏 `ai_usage_logs`。
 - **B 端第一阶段治理路由 (`apps/api/src/admin/`)**：
   - `auth.ts`、`overview.ts`、`users.ts`、`imports.ts`、`reconcile.ts`（一期激活 4 项账务只读校验 + 受控汇总重算 + 脱敏聚合 CSV 导出）、`configs.ts`、`ai.ts`、`jobs.ts`（一期含 COS 24h 滞留清理巡检与手动触发）、`announcements.ts`（一期轻量公告发布／撤回）、`audit.ts`。
 
