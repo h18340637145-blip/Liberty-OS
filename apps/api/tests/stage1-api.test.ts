@@ -1,5 +1,5 @@
 import iconv from 'iconv-lite';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app';
 import { type DbAdapter, createPgliteAdapter } from '../src/db/client';
 
@@ -38,6 +38,333 @@ describe('LIBERTY OS Stage 1 API Integration Suite (C-01 ~ C-08)', () => {
     return (await res.json()) as LoginResponse;
   }
 
+  it('录音转写后自动拆出中文金额的支出和收入，智谱额度不足时可切换腾讯云', async () => {
+    const session = await loginMp('oWxVoiceIncomeExpense');
+    const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${session.accessToken}` };
+    const post = (path: string, data: Record<string, unknown>) => app.request('/api/v1/' + path, {
+      method: 'POST', headers, body: JSON.stringify(data),
+    });
+    vi.stubEnv('ZHIPU_ASR_MODEL', 'glm-asr-2512');
+    vi.stubEnv('ZHIPU_API_KEY', 'test-zhipu');
+    vi.stubEnv('TENCENT_SECRET_ID', 'test-tencent');
+    vi.stubEnv('TENCENT_SECRET_KEY', 'test-key');
+    vi.stubEnv('LIBERTY_FORCE_LOCAL_STORAGE', '1');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    try {
+      const transcript = '午饭花了三十八块五，工资到账八千元。';
+      const audioBase64 = Buffer.from('ID3-test-mp3').toString('base64');
+      const categories = [
+        { code: 'dining', name: '餐饮', direction: 'expense', subCategories: ['日常用餐'] },
+        { code: 'salary', name: '工资薪金', direction: 'income', subCategories: ['工资收入'] },
+      ];
+      const upload = await post('voice/upload', { audioBase64 });
+      const { url } = await upload.json() as { url: string };
+      expect(url).toMatch(/\.mp3$/);
+      fetchSpy.mockResolvedValueOnce(Response.json({ text: transcript }));
+      const result = await post('voice/parse', { voiceUrl: url, categories, transcribeOnly: true });
+      expect(await result.json()).toMatchObject({ transcript, model: 'glm-asr-2512' });
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      const form = fetchSpy.mock.calls[0]?.[1]?.body as FormData;
+      expect((form.get('file') as File).type).toBe('audio/mpeg');
+      fetchSpy.mockRejectedValueOnce(new Error('分类服务暂时不可用'));
+      const parsed = await post('ai/voice-parse', { transcript, categories, entryModule: 'plan' });
+      expect((await parsed.json() as { items: unknown[] }).items).toMatchObject([
+        { direction: 'expense', categoryCode: 'dining', amountCents: 3850 },
+        { direction: 'income', categoryCode: 'salary', amountCents: 800000 },
+      ]);
+      fetchSpy.mockResolvedValueOnce(Response.json({ error: { message: '余额不足' } }, { status: 429 }))
+        .mockResolvedValueOnce(Response.json({ Response: { Result: transcript } }));
+      const backup = await post('ai/voice-transcribe', { audioBase64, audioFormat: 'mp3' });
+      expect(await backup.json()).toMatchObject({ transcript, model: 'tencent-asr-16k_zh' });
+    } finally {
+      fetchSpy.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('上传 .m4a 至 CloudBase voice 存储桶，并通过腾讯云语音识别与智谱按客户端分类解析多条记账明细', async () => {
+    const session = await loginMp('oWxVoiceUploadAndParse');
+    // 构造带标准 MP4/M4A ftyp 魔数头的测试 .m4a 音频
+    const m4aBuffer = Buffer.concat([
+      Buffer.from([0x00, 0x00, 0x00, 0x18]),
+      Buffer.from('ftypM4A ', 'ascii'),
+      Buffer.from('test-voice-audio-payload'),
+    ]);
+    const audioBase64 = m4aBuffer.toString('base64');
+    const authHeaders = {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${session.accessToken}`,
+    };
+
+    vi.stubEnv('CLOUDBASE_ENV_ID', 'test-env-voice');
+    vi.stubEnv('CLOUDBASE_API_KEY', 'test-service-role-key');
+    vi.stubEnv('TENCENT_SECRET_ID', 'AKIDTestTencentSecretId');
+    vi.stubEnv('TENCENT_SECRET_KEY', 'TestTencentSecretKey123456');
+    vi.stubEnv('ZHIPU_API_KEY', 'test-zhipu-api-key');
+    vi.stubEnv('ZHIPU_BASE_URL', 'https://open.bigmodel.cn/api/paas/v4');
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+    try {
+      // 未登录请求被拦截
+      const unauthRes = await app.request('/api/v1/voice/upload', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fileName: 'test.m4a', audioBase64 }),
+      });
+      expect(unauthRes.status).toBe(401);
+
+      // 1. 测试 POST /api/v1/voice/upload 存入 voice 桶并返回签名 URL（同时覆盖 multipart/form-data 上传）
+      const signedVoiceUrl =
+        'https://test-env-voice.api.tcloudbasegateway.com/v1/storages/object/sign/voice/u_1/20261201/voice_1.m4a?token=sig123';
+      fetchSpy
+        .mockResolvedValueOnce(Response.json({ Id: 'obj_1', Key: 'voice/u_1/20261201/voice_1.m4a' }))
+        .mockResolvedValueOnce(Response.json({ fullSignedURL: signedVoiceUrl }));
+
+      const formData = new FormData();
+      const m4aBytes = new Uint8Array(m4aBuffer.byteLength);
+      m4aBytes.set(m4aBuffer);
+      formData.append('file', new File([m4aBytes], 'record_demo.m4a', { type: 'audio/m4a' }));
+
+      const uploadRes = await app.request('/api/v1/voice/upload', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${session.accessToken}` },
+        body: formData,
+      });
+      expect(uploadRes.status).toBe(200);
+      const uploadJson = (await uploadRes.json()) as {
+        bucket: string;
+        objectKey: string;
+        url: string;
+        expiresIn: number;
+      };
+      expect(uploadJson.bucket).toBe('voice');
+      expect(uploadJson.objectKey.endsWith('.m4a')).toBe(true);
+      expect(uploadJson.url).toBe(signedVoiceUrl);
+
+      expect(String(fetchSpy.mock.calls[0]?.[0])).toContain(
+        'https://test-env-voice.api.tcloudbasegateway.com/v1/storages/object/voice/'
+      );
+      expect(String(fetchSpy.mock.calls[1]?.[0])).toContain(
+        'https://test-env-voice.api.tcloudbasegateway.com/v1/storages/object/sign/voice/'
+      );
+
+      // 拦截非 voice 存储桶的任意外部 SSRF URL
+      const ssrfRes = await app.request('/api/v1/voice/parse', {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          voiceUrl: 'https://evil.example.com/malicious.m4a',
+          categories: [{ code: 'dining', name: '餐饮', direction: 'expense', subCategories: ['日常用餐'] }],
+        }),
+      });
+      expect(ssrfRes.status).toBe(400);
+
+      // 2. 测试 POST /api/v1/voice/parse 接收 voiceUrl + 客户端分类数据，返回多条金额/标题/分类 JSON 数组
+      const clientCategories = [
+        { code: 'dining', name: '餐饮', direction: 'expense', subCategories: ['日常用餐', '食材'] },
+        { code: 'transport', name: '交通', direction: 'expense', subCategories: ['公共交通', '打车'] },
+      ];
+
+      const m4aArrayBuf = m4aBytes.buffer.slice(0);
+      fetchSpy
+        // 校验并探测音频文件头魔数
+        .mockResolvedValueOnce(new Response(m4aArrayBuf, { status: 200, headers: { 'Content-Type': 'audio/m4a' } }))
+        // 腾讯云一句话识别 SentenceRecognition (SourceType=0, Url=signedVoiceUrl)
+        .mockResolvedValueOnce(
+          Response.json({
+            Response: {
+              Result: '午饭花了38块5，打车回家26元。',
+              AudioDuration: 4200,
+              RequestId: 'req_tc_asr_001',
+            },
+          })
+        )
+        // 智谱 AI 按客户端传入的分类列表拆分为 2 条明细
+        .mockResolvedValueOnce(
+          Response.json({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    cards: [
+                      {
+                        targetModule: 'finance',
+                        recordType: 'expense',
+                        title: '午饭',
+                        amountYuan: 38.5,
+                        categoryCode: 'dining',
+                        subCategory: '日常用餐',
+                        occurredOn: '2026-12-01',
+                        categoryNeedsConfirm: false,
+                        reason: '匹配客户端餐饮分类',
+                      },
+                      {
+                        targetModule: 'finance',
+                        recordType: 'expense',
+                        title: '打车回家',
+                        amountYuan: 26,
+                        categoryCode: 'transport',
+                        subCategory: '打车',
+                        occurredOn: '2026-12-01',
+                        categoryNeedsConfirm: false,
+                        reason: '匹配客户端交通分类',
+                      },
+                    ],
+                  }),
+                },
+              },
+            ],
+            usage: { prompt_tokens: 160, completion_tokens: 95 },
+          })
+        );
+
+      const parseRes = await app.request('/api/v1/voice/parse', {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          voiceUrl: uploadJson.url,
+          categories: clientCategories,
+          entryModule: 'console',
+        }),
+      });
+      expect(parseRes.status).toBe(200);
+      const parsedBody = (await parseRes.json()) as {
+        transcript: string;
+        model: string;
+        items: Array<{
+          amount: number;
+          amountCents: number;
+          title: string;
+          category: string;
+          categoryCode: string;
+          subCategory: string;
+        }>;
+      };
+      expect(parsedBody.transcript).toBe('午饭花了38块5，打车回家26元。');
+      expect(parsedBody.model).toBe('tencent-asr-16k_zh');
+      expect(parsedBody.items).toEqual([
+        {
+          amount: 38.5,
+          amountCents: 3850,
+          title: '午饭',
+          category: '餐饮',
+          categoryCode: 'dining',
+          subCategory: '日常用餐',
+          direction: 'expense',
+          occurredOn: '2026-12-01',
+        },
+        {
+          amount: 26,
+          amountCents: 2600,
+          title: '打车回家',
+          category: '交通',
+          categoryCode: 'transport',
+          subCategory: '打车',
+          direction: 'expense',
+          occurredOn: '2026-12-01',
+        },
+      ]);
+
+      const asrCall = fetchSpy.mock.calls[3]!;
+      expect(asrCall[0]).toBe('https://asr.tencentcloudapi.com/');
+      expect(new Headers(asrCall[1]?.headers).get('X-TC-Action')).toBe('SentenceRecognition');
+      const asrPayload = JSON.parse(String(asrCall[1]?.body)) as {
+        SourceType: number;
+        Url: string;
+        VoiceFormat: string;
+        HotwordList: string;
+      };
+      expect(asrPayload.SourceType).toBe(0);
+      expect(asrPayload.Url).toBe(signedVoiceUrl);
+      expect(asrPayload.VoiceFormat).toBe('m4a');
+      expect(asrPayload.HotwordList).toContain('百万医疗险|10');
+
+      // 3. 校验 CAM 权限未开通时返回清晰指引（503），空语音返回 422
+      fetchSpy
+        .mockResolvedValueOnce(new Response(m4aArrayBuf, { status: 200 }))
+        .mockResolvedValueOnce(
+          Response.json({
+            Response: {
+              Error: {
+                Code: 'AuthFailure.UnauthorizedOperation',
+                Message: 'not authorized',
+              },
+            },
+          })
+        );
+      const unauthAsr = await app.request('/api/v1/voice/parse', {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ voiceUrl: uploadJson.url, categories: clientCategories }),
+      });
+      expect(unauthAsr.status).toBe(503);
+
+      fetchSpy
+        .mockResolvedValueOnce(new Response(m4aArrayBuf, { status: 200 }))
+        .mockResolvedValueOnce(Response.json({ Response: { Result: '' } }));
+      const emptyAsr = await app.request('/api/v1/voice/parse', {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ voiceUrl: uploadJson.url, categories: clientCategories }),
+      });
+      expect(emptyAsr.status).toBe(422);
+
+      // 4. Plan 模块文本拆卡在智谱超时时平滑回退本地规则
+      fetchSpy.mockRejectedValueOnce(new Error('TimeoutError'));
+      const planVoice = await app.request('/api/v1/ai/voice-parse', {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          transcript: '我叫林知夏，岗位高级前端，2026年7月起月薪12000元',
+          entryModule: 'plan',
+        }),
+      });
+      expect(planVoice.status).toBe(200);
+      const planJson = (await planVoice.json()) as {
+        degraded: boolean;
+        cards: Array<{
+          recordType: string;
+          amountCents: number;
+          profileDraft?: { displayName?: string; salaryEffectiveMonth?: string };
+        }>;
+      };
+      expect(planJson.degraded).toBe(true);
+      expect(planJson.cards[0]?.recordType).toBe('profile_draft');
+      expect(planJson.cards[0]?.amountCents).toBe(1_200_000);
+      expect(planJson.cards[0]?.profileDraft?.displayName).toBe('林知夏');
+      expect(planJson.cards[0]?.profileDraft?.salaryEffectiveMonth).toBe('2026-07');
+
+      // 5. 验证「今天花 5 块钱买了两根油条」与中文数词「我今天早上花了五块钱买了两根油条」均精准归入 餐饮 · 5 元
+      for (const sample of ['今天花 5 块钱买了两根油条', '我今天早上花了五块钱买了两根油条。']) {
+        fetchSpy.mockRejectedValueOnce(new Error('TimeoutError'));
+        const youtiaoRes = await app.request('/api/v1/ai/voice-parse', {
+          method: 'POST',
+          headers: authHeaders,
+          body: JSON.stringify({
+            transcript: sample,
+            categories: clientCategories,
+            entryModule: 'console',
+          }),
+        });
+        expect(youtiaoRes.status).toBe(200);
+        const youtiaoJson = (await youtiaoRes.json()) as {
+          items: Array<{ amount: number; amountCents: number; category: string; categoryCode: string; subCategory: string }>;
+          cards: Array<{ amountCents: number; categoryCode: string; subCategory: string; isComplete: boolean }>;
+        };
+        expect(youtiaoJson.items[0]?.category).toBe('餐饮');
+        expect(youtiaoJson.items[0]?.categoryCode).toBe('dining');
+        expect(youtiaoJson.items[0]?.subCategory).toBe('日常用餐');
+        expect(youtiaoJson.items[0]?.amount).toBe(5);
+        expect(youtiaoJson.items[0]?.amountCents).toBe(500);
+        expect(youtiaoJson.cards[0]?.isComplete).toBe(true);
+      }
+    } finally {
+      fetchSpy.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('handles concurrent WeChat first-login idempotently with a single personal_default ledger', async () => {
     const results = await Promise.all([
       loginMp('oWxConcurrent_001'),
@@ -63,7 +390,8 @@ describe('LIBERTY OS Stage 1 API Integration Suite (C-01 ~ C-08)', () => {
     };
     expect(bootJson.configVersion).toBe('v1.0');
     expect(bootJson.buckets).toHaveLength(5);
-    expect(bootJson.categories.length).toBeGreaterThanOrEqual(11);
+    expect(bootJson.categories).toHaveLength(10);
+    expect(bootJson.categories.some((c) => c.code === 'cat')).toBe(false);
   });
 
   it('C-01 & C-02: enforces 5-bucket allocation/over-100% guard and isolates salary effective months on annual apply', async () => {
@@ -84,7 +412,6 @@ describe('LIBERTY OS Stage 1 API Integration Suite (C-01 ~ C-08)', () => {
         roleTitle: '产品研发',
         netSalaryCents: 1_000_000,
         salaryEffectiveMonth: '2026-01',
-        catSceneEnabled: true,
       }),
     });
     expect(salJan.status).toBe(200);
@@ -303,23 +630,53 @@ describe('LIBERTY OS Stage 1 API Integration Suite (C-01 ~ C-08)', () => {
       }),
     });
 
-    // Month-end lump sum total ¥3,000
+    // Month-end diff supplement mode: itemized ¥500 + diff ¥2,500 -> report ¥3,000
+    const diffRes = await app.request('/api/v1/transactions/lump-sum', {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({ yearMonth: '2026-03', mode: 'diff', amountCents: 250_000 }),
+    });
+    expect(diffRes.status).toBe(200);
+    const diffJson = (await diffRes.json()) as { mode: string; residualCents: number; reportTotalCents: number };
+    expect(diffJson.mode).toBe('diff');
+    expect(diffJson.residualCents).toBe(250_000);
+    expect(diffJson.reportTotalCents).toBe(300_000);
+
+    // Month-end full supplement mode: full total ¥3,000 over itemized ¥500 -> residual ¥2,500, report ¥3,000
     const lumpRes = await app.request('/api/v1/transactions/lump-sum', {
       method: 'POST',
       headers: authHeader,
-      body: JSON.stringify({ yearMonth: '2026-03', inputTotalCents: 300_000 }),
+      body: JSON.stringify({ yearMonth: '2026-03', mode: 'full', amountCents: 300_000 }),
     });
     expect(lumpRes.status).toBe(200);
-    const lumpJson = (await lumpRes.json()) as { residualCents: number; reportTotalCents: number };
+    const lumpJson = (await lumpRes.json()) as { mode: string; residualCents: number; reportTotalCents: number };
+    expect(lumpJson.mode).toBe('full');
     expect(lumpJson.residualCents).toBe(250_000); // ¥2,500
     expect(lumpJson.reportTotalCents).toBe(300_000); // ¥3,000
 
-    // Bank card balance before calibration is ¥9,500
+    // Bank card balance before calibration is ¥9,500, and lumpSumCalibrationPending is TRUE
     const accList1 = await app.request('/api/v1/accounts', { headers: authHeader });
     const accJson1 = (await accList1.json()) as { totalSavingsCents: number };
     expect(accJson1.totalSavingsCents).toBe(950_000);
 
-    // Calibrate bank card at 2026-03-28 to actual balance ¥7,000
+    const consolePending = await app.request('/api/v1/console?month=2026-03', { headers: authHeader });
+    const cpJson = (await consolePending.json()) as { lumpSumCalibrationPending: boolean; lumpSumResidualCents: number };
+    expect(cpJson.lumpSumCalibrationPending).toBe(true);
+    expect(cpJson.lumpSumResidualCents).toBe(250_000);
+
+    // Attempting to include negative calibration diff in uncategorized expenses while lump sum exists triggers 409 anti-double-count gate
+    const conflictCalRes = await app.request(`/api/v1/accounts/${acc.id}/calibrate`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({
+        actualBalanceCents: 700_000,
+        calibratedAt: '2026-03-28T23:59:59.000Z',
+        includeDiffInUncategorized: true,
+      }),
+    });
+    expect(conflictCalRes.status).toBe(409);
+
+    // Calibrate bank card at 2026-03-28 to actual balance ¥7,000 -> clears lumpSumCalibrationPending
     const calRes = await app.request(`/api/v1/accounts/${acc.id}/calibrate`, {
       method: 'POST',
       headers: authHeader,
@@ -329,6 +686,10 @@ describe('LIBERTY OS Stage 1 API Integration Suite (C-01 ~ C-08)', () => {
       }),
     });
     expect(calRes.status).toBe(200);
+
+    const consoleCalibrated = await app.request('/api/v1/console?month=2026-03', { headers: authHeader });
+    const ccJson = (await consoleCalibrated.json()) as { lumpSumCalibrationPending: boolean };
+    expect(ccJson.lumpSumCalibrationPending).toBe(false);
 
     // Backfill pre-calibration meal on 2026-03-15 of ¥100 with deductFromLumpSum: true
     const mealRes = await app.request('/api/v1/transactions', {
@@ -475,6 +836,20 @@ describe('LIBERTY OS Stage 1 API Integration Suite (C-01 ~ C-08)', () => {
     expect(consoleJson.runway.status).toBe('ready');
     expect(consoleJson.runway.suggestedMonthlyNecessaryCents).toBe(10_000); // ¥1,200 / 12 = ¥100/mo amortized
     expect(consoleJson.runway.runwayMonths).toBe(21.4); // 90000 / 4200 = 21.4 months
+
+    // Clear manual confirmedNecessaryCostCents -> verify automatic derivation from essential budget (¥3,960) + periodic (¥100) = ¥4,060
+    await app.request('/api/v1/profile', {
+      method: 'PUT',
+      headers: authHeader,
+      body: JSON.stringify({ confirmedNecessaryCostCents: null }),
+    });
+    const autoConsoleRes = await app.request('/api/v1/console?month=2026-11', { headers: authHeader });
+    const autoConsoleJson = (await autoConsoleRes.json()) as {
+      runway: { status: string; confirmedMonthlyNecessaryCents: number; runwayMonths: number };
+    };
+    expect(autoConsoleJson.runway.status).toBe('ready');
+    expect(autoConsoleJson.runway.confirmedMonthlyNecessaryCents).toBe(406_000);
+    expect(autoConsoleJson.runway.runwayMonths).toBe(22.2);
   });
 
   it('supports offline WeChat/Alipay CSV (UTF-8 & GBK) import with duplicate guard, CSV export, and safe ledger reset', async () => {
@@ -587,7 +962,7 @@ describe('LIBERTY OS Stage 1 API Integration Suite (C-01 ~ C-08)', () => {
     expect(remaining[0]?.scope).toBe('family');
   });
 
-  it('C-07: detects AI category conflict ("猫保险续费 380" -> insurance/猫) and degrades cleanly on 6s voice timeout with idempotent save', async () => {
+  it('C-07: detects AI category conflict ("父母百万医疗险续费 380" -> insurance/长辈) and degrades cleanly on 6s voice timeout with idempotent save', async () => {
     const session = await loginMp('oWxUser_C07');
     const authHeader = {
       'Content-Type': 'application/json',
@@ -601,14 +976,14 @@ describe('LIBERTY OS Stage 1 API Integration Suite (C-01 ~ C-08)', () => {
     });
     const acc = (await accRes.json()) as { id: string };
 
-    // Conflict check: user selected 'cat' (就诊) for "猫保险续费 380" -> conflict suggesting 'insurance' / '猫'
+    // Conflict check: user selected 'medical' (门诊检查) for "父母百万医疗险续费 380" -> conflict suggesting 'insurance' / '长辈'
     const clsRes = await app.request('/api/v1/ai/classify', {
       method: 'POST',
       headers: authHeader,
       body: JSON.stringify({
-        title: '猫保险续费 380，手机号13812345678',
-        selectedCategoryCode: 'cat',
-        selectedSubCategory: '就诊',
+        title: '父母百万医疗险续费 380，手机号13812345678',
+        selectedCategoryCode: 'medical',
+        selectedSubCategory: '门诊检查',
       }),
     });
     expect(clsRes.status).toBe(200);
@@ -619,7 +994,7 @@ describe('LIBERTY OS Stage 1 API Integration Suite (C-01 ~ C-08)', () => {
     };
     expect(clsJson.status).toBe('conflict');
     expect(clsJson.suggestedCategoryCode).toBe('insurance');
-    expect(clsJson.suggestedSubCategory).toBe('猫');
+    expect(clsJson.suggestedSubCategory).toBe('长辈');
 
     // Simulate 6s voice timeout -> preserves sanitized transcript & returns degraded draft card
     const voiceTimeoutRes = await app.request('/api/v1/ai/voice-parse', {
@@ -838,5 +1213,198 @@ describe('LIBERTY OS Stage 1 API Integration Suite (C-01 ~ C-08)', () => {
     await expect(db.exec("UPDATE public.admin_audit_logs SET reason = 'tampered'")).rejects.toThrow(
       /ADMIN_AUDIT_LOGS_IMMUTABLE/
     );
+  });
+
+  it('verifies db.transaction rollback atomicity, full config snapshot rollback, lump-sum delete reversal, temp storage cleanup, and Stage 2/3 extensible tables', async () => {
+    vi.stubEnv('ZHIPU_API_KEY', 'test-zhipu-key');
+    vi.stubEnv('ZHIPU_ASR_MODEL', 'glm-asr-2512');
+    vi.stubEnv('TENCENT_SECRET_ID', 'AKID_TEST');
+    vi.stubEnv('TENCENT_SECRET_KEY', 'SECRET_TEST');
+
+    try {
+      const mpSession = await loginMp('oWxExtensible_001');
+      const mpHeader = {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${mpSession.accessToken}`,
+      };
+
+      await db.exec("UPDATE public.admin_login_attempts SET failed_count = 0, locked_until = NULL WHERE key = 'builtin_admin'");
+      const adminLoginRes = await app.request('/api/admin/v1/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: 'admin', password: 'liberty-admin-dev' }),
+      });
+      expect(adminLoginRes.status).toBe(200);
+      const { token: adminToken } = (await adminLoginRes.json()) as { token: string };
+      const adminHeader = {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      };
+
+      // 1) db.transaction rollback atomicity: failure on second statement rolls back first write
+      await expect(
+        db.transaction(async (tx) => {
+          await tx.exec(
+            "INSERT INTO public.system_announcements (id, title, announcement_type, position, status) VALUES ('ann_rollback_probe', '不应留存的公告', 'notice', 'top_bar', 'active')"
+          );
+          await tx.exec('INSERT INTO public.non_existent_table_xyz VALUES (1)');
+        })
+      ).rejects.toThrow();
+
+      const probeRows = await db.query<{ id: string }>(
+        "SELECT id FROM public.system_announcements WHERE id = 'ann_rollback_probe'"
+      );
+      expect(probeRows).toHaveLength(0);
+
+      // 2) Full config publish + snapshot rollback restores bucket ratios, category active flags, and system_params
+      const pubRes = await app.request('/api/admin/v1/configs/publish', {
+        method: 'POST',
+        headers: adminHeader,
+        body: JSON.stringify({
+          buckets: [
+            { code: 'essential', ratioBp: 4000 },
+            { code: 'flexible', ratioBp: 1300 },
+            { code: 'protection', ratioBp: 400 },
+            { code: 'growth', ratioBp: 350 },
+            { code: 'savings', ratioBp: 3950 },
+          ],
+          disabledCategoryCodes: ['travel'],
+          systemParams: {
+            simMaxSalaryCents: 5_000_000,
+            simMaxExpenseCents: 3_500_000,
+            simMaxYears: 15,
+            projectWipLimit: 4,
+            projectStaleDays: 45,
+            aiMinRecordedDays: 10,
+            sleepAlertHours: 7,
+            renewalAdvanceDays: 9,
+          },
+          reason: '工单 #CFG-01 调整默认比例并临时停用旅行分类',
+        }),
+      });
+      expect(pubRes.status).toBe(200);
+
+      const bootAfterPub = (await (await app.request('/api/v1/config/bootstrap')).json()) as {
+        configVersion: string;
+        categories: Array<{ code: string }>;
+        buckets: Array<{ code: string; default_ratio_bp: number }>;
+      };
+      expect(bootAfterPub.categories.some((c) => c.code === 'travel')).toBe(false);
+      expect(bootAfterPub.buckets.find((b) => b.code === 'essential')?.default_ratio_bp).toBe(4000);
+
+      const rbRes = await app.request('/api/admin/v1/configs/rollback', {
+        method: 'POST',
+        headers: adminHeader,
+        body: JSON.stringify({
+          targetVersion: 'v1.0',
+          reason: '工单 #CFG-02 回滚至 v1.0 恢复默认基线',
+        }),
+      });
+      expect(rbRes.status).toBe(200);
+
+      const bootAfterRb = (await (await app.request('/api/v1/config/bootstrap')).json()) as {
+        configVersion: string;
+        categories: Array<{ code: string }>;
+        buckets: Array<{ code: string; default_ratio_bp: number }>;
+        systemParams: { renewal_advance_days: number };
+      };
+      expect(bootAfterRb.configVersion).toBe('v1.0');
+      expect(bootAfterRb.categories.some((c) => c.code === 'travel')).toBe(true);
+      expect(bootAfterRb.buckets.find((b) => b.code === 'essential')?.default_ratio_bp).toBe(3600);
+      expect(Number(bootAfterRb.systemParams.renewal_advance_days)).toBe(3);
+
+      // 3) Admin AI settings accurately reflect configured primary & fallback ASR providers
+      const aiSetRes = await app.request('/api/admin/v1/ai/settings', { headers: adminHeader });
+      expect(aiSetRes.status).toBe(200);
+      const aiSetJson = (await aiSetRes.json()) as {
+        asrModel: string;
+        asrPrimaryModel: string;
+        asrFallbackModel: string;
+        activeAsrSummary: string;
+      };
+      expect(aiSetJson.asrPrimaryModel).toBe('glm-asr-2512');
+      expect(aiSetJson.asrFallbackModel).toBe('tencent-asr-16k_zh');
+      expect(aiSetJson.activeAsrSummary).toContain('glm-asr-2512');
+
+      // 4) Deleting a transaction that deducted monthly lump-sum residual restores residual_cents atomically
+      const accRes = await app.request('/api/v1/accounts', {
+        method: 'POST',
+        headers: mpHeader,
+        body: JSON.stringify({ name: '储蓄卡A', accountType: 'debit_card', initialBalanceCents: 100_000 }),
+      });
+      const acc = (await accRes.json()) as { id: string };
+
+      await app.request('/api/v1/transactions/lump-sum', {
+        method: 'POST',
+        headers: mpHeader,
+        body: JSON.stringify({ yearMonth: '2026-08', mode: 'diff', amountCents: 50_000 }),
+      });
+
+      const deductTxRes = await app.request('/api/v1/transactions', {
+        method: 'POST',
+        headers: mpHeader,
+        body: JSON.stringify({
+          idempotencyKey: 'ext_deduct_tx_1',
+          direction: 'expense',
+          amountCents: 12_000,
+          categoryCode: 'dining',
+          subCategoryName: '日常用餐',
+          occurredOn: '2026-08-10',
+          accountId: acc.id,
+          title: '补记聚餐',
+          deductFromLumpSum: true,
+        }),
+      });
+      expect(deductTxRes.status).toBe(201);
+      const deductTx = (await deductTxRes.json()) as { id: string };
+
+      const sumMid = (await (await app.request('/api/v1/finance/summary?month=2026-08', { headers: mpHeader })).json()) as {
+        monthlyExpenseReport: { lumpSumResidualCents: number };
+      };
+      expect(sumMid.monthlyExpenseReport.lumpSumResidualCents).toBe(38_000);
+
+      const delTxRes = await app.request(`/api/v1/transactions/${deductTx.id}`, {
+        method: 'DELETE',
+        headers: mpHeader,
+      });
+      expect(delTxRes.status).toBe(200);
+
+      const sumAfterDel = (await (await app.request('/api/v1/finance/summary?month=2026-08', { headers: mpHeader })).json()) as {
+        monthlyExpenseReport: { lumpSumResidualCents: number };
+      };
+      expect(sumAfterDel.monthlyExpenseReport.lumpSumResidualCents).toBe(50_000);
+
+      // 5) Local voice upload registers storage_objects and /jobs/cleanup-temp cleans it
+      const mp3Stub = Buffer.from([0xff, 0xf3, 0x68, 0xc4, 0x00, 0x01, 0x02, 0x03]).toString('base64');
+      const vUp = await app.request('/api/v1/voice/upload', {
+        method: 'POST',
+        headers: mpHeader,
+        body: JSON.stringify({ fileName: 'probe.mp3', audioBase64: mp3Stub }),
+      });
+      expect(vUp.status).toBe(200);
+
+      const cleanRes = await app.request('/api/admin/v1/jobs/cleanup-temp', {
+        method: 'POST',
+        headers: adminHeader,
+        body: JSON.stringify({ reason: '工单 #OPS-01 验证临时语音对象物理清理' }),
+      });
+      expect(cleanRes.status).toBe(200);
+      const cleanJson = (await cleanRes.json()) as { cleanedStorageObjectsCount: number };
+      expect(cleanJson.cleanedStorageObjectsCount).toBeGreaterThanOrEqual(1);
+
+      // 6) Stage 2 & Stage 3 extensible tables and family diagnostics endpoint are live and schema-ready
+      const famRes = await app.request('/api/admin/v1/families', { headers: adminHeader });
+      expect(famRes.status).toBe(200);
+      const famJson = (await famRes.json()) as { schemaReady: boolean; spaces: unknown[] };
+      expect(famJson.schemaReady).toBe(true);
+
+      const ovRes = await app.request('/api/admin/v1/overview', { headers: adminHeader });
+      expect(ovRes.status).toBe(200);
+      const ovJson = (await ovRes.json()) as { runtime: { dbDriver: string; totalSchemaTables: number } };
+      expect(ovJson.runtime.dbDriver).toBe('pglite');
+      expect(ovJson.runtime.totalSchemaTables).toBeGreaterThanOrEqual(38);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

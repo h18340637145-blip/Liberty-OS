@@ -11,7 +11,8 @@
     "dev": "turbo run dev --parallel",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
-    "lint": "turbo run typecheck"
+    "lint": "turbo run typecheck",
+    "db:migrate": "pnpm --filter @liberty/api db:migrate"
   },
   "devDependencies": {
     "turbo": "^2.5.4",

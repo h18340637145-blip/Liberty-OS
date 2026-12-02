@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_BUDGET_BUCKETS,
+  DEFAULT_EXPENSE_CATEGORIES,
   allocateRemainingToSavings,
   bpToPercent,
   computeAccountCurrentBalanceCents,
   computeAmortizedNecessaryMonthlyCents,
   computeBudgetAllocation,
+  computeMonthEndSupplement,
   computeMonthlyLumpSumResidual,
   computeRunway,
   computeTotalSavingsCents,
@@ -16,6 +18,11 @@ import {
 } from '../src/index';
 
 describe('Stage 1 PRD Pure Calculators (C-01 ~ C-06)', () => {
+  it('defines exact 10 standard expense categories without cat scene', () => {
+    expect(DEFAULT_EXPENSE_CATEGORIES).toHaveLength(10);
+    expect(DEFAULT_EXPENSE_CATEGORIES.some((c) => c.code === 'cat')).toBe(false);
+    expect(DEFAULT_EXPENSE_CATEGORIES.find((c) => c.code === 'insurance')?.subCategories).toEqual(['本人', '长辈']);
+  });
   it('C-01: computes ¥11,000 5-bucket allocation and 2-decimal reverse ratio', () => {
     const summary = computeBudgetAllocation(
       1_100_000, // ¥11,000 in cents
@@ -148,5 +155,47 @@ describe('Stage 1 PRD Pure Calculators (C-01 ~ C-06)', () => {
         yearRolloverBudgetCents: 528_000,
       })
     ).toBe(false);
+
+    // Auto-derives necessary living baseline from essential monthly budget + periodic subscriptions without manual input
+    const autoRunway = computeRunway({
+      accounts: [
+        { id: 'a1', pendingInitial: false, includeInSavings: true, includeInRunway: true, baselineBalanceCents: 9_000_000, baselineAt: '2026-11-01', currentBalanceCents: 9_000_000 },
+      ],
+      periodicNecessaryItems: [{ amountCents: 120_000, cycle: 'yearly' }], // +¥100/mo
+      confirmedMonthlyNecessaryCents: null,
+      essentialMonthlyBudgetCents: 396_000, // ¥3,960/mo -> effective ¥4,060/mo
+    });
+    expect(autoRunway.status).toBe('ready');
+    expect(autoRunway.confirmedMonthlyNecessaryCents).toBe(406_000);
+    expect(autoRunway.runwayMonths).toBe(22.2);
+  });
+
+  it('C-04b: supports equivalent full (¥3,000) and diff (¥1,000) month-end budget supplements over ¥2,000 itemized', () => {
+    const fullMode = computeMonthEndSupplement({
+      mode: 'full',
+      amountCents: 300_000,
+      itemizedExpenseCents: 200_000,
+    });
+    expect(fullMode.residualCents).toBe(100_000);
+    expect(fullMode.reportTotalCents).toBe(300_000);
+    expect(fullMode.needsCalibrationHint).toBe(true);
+
+    const diffMode = computeMonthEndSupplement({
+      mode: 'diff',
+      amountCents: 100_000,
+      itemizedExpenseCents: 200_000,
+    });
+    expect(diffMode.residualCents).toBe(100_000);
+    expect(diffMode.reportTotalCents).toBe(300_000);
+    expect(diffMode.inputTotalCents).toBe(300_000);
+    expect(diffMode.needsCalibrationHint).toBe(true);
+
+    expect(() =>
+      computeMonthEndSupplement({
+        mode: 'full',
+        amountCents: 180_000,
+        itemizedExpenseCents: 200_000,
+      })
+    ).toThrow('LUMP_SUM_BELOW_ITEMIZED');
   });
 });

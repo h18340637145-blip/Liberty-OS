@@ -128,8 +128,12 @@
       });
       if (typeof tab.scrollIntoView === 'function') {
         try {
-          tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-        } catch (_) {}
+          tab.scrollIntoView({ block: 'nearest', inline: 'nearest', container: 'nearest' });
+        } catch (_) {
+          try {
+            tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+          } catch (_) {}
+        }
       }
       if (onSelect) onSelect(tab.dataset.tab, tab);
     }

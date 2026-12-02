@@ -71,3 +71,18 @@ export function downloadCsvText(filename: string, csvContent: string): void {
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
 }
+
+export function formatAdminDateTime(raw: string | null | undefined): string {
+  if (!raw) return '--';
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return String(raw);
+  return d.toLocaleString('zh-CN', {
+    hour12: false,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+}

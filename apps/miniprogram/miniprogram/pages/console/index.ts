@@ -4,6 +4,8 @@ interface ConsoleApiPayload {
   currentMonth: string;
   totalSavingsCents: number;
   pendingInitialAccountCount: number;
+  lumpSumCalibrationPending?: boolean;
+  lumpSumResidualCents?: number;
   salaryCents: number | null;
   estimatedExpenseCents: number | null;
   estimatedSurplusCents: number | null;
@@ -25,6 +27,8 @@ Page({
     announcementTitle: '',
     totalSavingsYuan: '0.00',
     pendingInitialCount: 0,
+    lumpSumCalibrationPending: false,
+    lumpSumResidualYuan: '0.00',
     salaryYuan: '--',
     estimatedExpenseYuan: '--',
     estimatedSurplusYuan: '--',
@@ -40,8 +44,10 @@ Page({
   },
 
   onShow() {
-    const tabBar = this.getTabBar?.() as { setData?: (d: { selected: number }) => void } | undefined;
-    tabBar?.setData?.({ selected: 0 });
+    const tabBar = this.getTabBar?.() as
+      | { setData?: (d: { selected: number; hidden?: boolean }) => void }
+      | undefined;
+    tabBar?.setData?.({ selected: 0, hidden: Boolean(this.data.voiceVisible) });
     void this.ensureAuthAndLoad();
   },
 
@@ -60,6 +66,8 @@ Page({
         announcementTitle: data.announcement?.title ?? '',
         totalSavingsYuan: centsToYuanText(data.totalSavingsCents),
         pendingInitialCount: data.pendingInitialAccountCount,
+        lumpSumCalibrationPending: Boolean(data.lumpSumCalibrationPending),
+        lumpSumResidualYuan: centsToYuanText(data.lumpSumResidualCents ?? 0),
         salaryYuan: centsToYuanText(data.salaryCents),
         estimatedExpenseYuan: centsToYuanText(data.estimatedExpenseCents),
         estimatedSurplusYuan: centsToYuanText(data.estimatedSurplusCents),

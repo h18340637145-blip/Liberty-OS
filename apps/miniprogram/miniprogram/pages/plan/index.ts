@@ -41,8 +41,6 @@ Page({
     roleTitle: '',
     netSalaryYuan: '11000',
     salaryEffectiveMonth: new Date().toISOString().slice(0, 7),
-    confirmedNecessaryYuan: '4200',
-    catSceneEnabled: false,
     budgetYear: new Date().getFullYear(),
     buckets: [] as BucketViewItem[],
     totalPercentText: '100.00',
@@ -54,11 +52,24 @@ Page({
     confirmOverwriteModal: false,
     overwritePromptText: '',
     affectedMonthsText: '',
+    voiceVisible: false,
+  },
+
+  onOpenVoice() {
+    this.setData({ voiceVisible: true });
+  },
+  onCloseVoice() {
+    this.setData({ voiceVisible: false });
+  },
+  onVoiceSaved() {
+    void this.loadProfile();
   },
 
   onShow() {
-    const tabBar = this.getTabBar?.() as { setData?: (d: { selected: number }) => void } | undefined;
-    tabBar?.setData?.({ selected: 2 });
+    const tabBar = this.getTabBar?.() as
+      | { setData?: (d: { selected: number; hidden?: boolean }) => void }
+      | undefined;
+    tabBar?.setData?.({ selected: 2, hidden: Boolean(this.data.voiceVisible) });
     void this.loadProfile();
   },
 
@@ -114,12 +125,6 @@ Page({
         ageText: calculateAgeFromBirthday(bday),
         roleTitle: res.profile?.role_title ?? '',
         netSalaryYuan: (effSal / 100).toFixed(0),
-        confirmedNecessaryYuan:
-          res.profile?.confirmed_necessary_cost_cents !== null &&
-          res.profile?.confirmed_necessary_cost_cents !== undefined
-            ? (Number(res.profile.confirmed_necessary_cost_cents) / 100).toFixed(0)
-            : '',
-        catSceneEnabled: res.catSceneEnabled,
       });
       this.recomputeBucketsView(effSal, inputs);
     } catch {
@@ -147,12 +152,6 @@ Page({
   },
   onSalaryMonthChange(e: WechatMiniprogram.PickerChange) {
     this.setData({ salaryEffectiveMonth: String(e.detail.value) });
-  },
-  onNecessaryInput(e: WechatMiniprogram.Input) {
-    this.setData({ confirmedNecessaryYuan: e.detail.value });
-  },
-  onCatSwitchChange(e: WechatMiniprogram.SwitchChange) {
-    this.setData({ catSceneEnabled: Boolean(e.detail.value) });
   },
 
   onBucketPercentInput(e: WechatMiniprogram.Input) {
@@ -200,10 +199,6 @@ Page({
           roleTitle: this.data.roleTitle,
           netSalaryCents: yuanInputToCents(this.data.netSalaryYuan),
           salaryEffectiveMonth: this.data.salaryEffectiveMonth,
-          confirmedNecessaryCostCents: this.data.confirmedNecessaryYuan
-            ? yuanInputToCents(this.data.confirmedNecessaryYuan)
-            : null,
-          catSceneEnabled: this.data.catSceneEnabled,
         },
       });
       wx.showToast({ title: '档案与月薪已保存', icon: 'success' });

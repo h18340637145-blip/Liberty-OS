@@ -3,7 +3,15 @@
     <picker mode="date" fields="month" value="{{selectedMonth}}" bindchange="onMonthChange">
       <view class="month-pill tabular-num">{{selectedMonth}} ▾</view>
     </picker>
-    <view class="voice-chip" bindtap="onOpenVoice">语音记账</view>
+    <view class="voice-chip" bindtap="onOpenVoice">
+      <image class="voice-btn-icon" src="/assets/voice/yuyin.png" mode="aspectFit" />
+      <text>语音记账</text>
+    </view>
+  </view>
+
+  <view wx:if="{{lumpSumCalibrationPending}}" class="lump-remind-banner" bindtap="onJumpToCalibrateFromLump">
+    <text class="pill pill-warn">待校准</text>
+    <text class="lump-remind-text tabular-num">月度补录差额 ¥{{lumpResidualYuan}} 已入月报，点击核对并校准账户余额 →</text>
   </view>
 
   <view class="sub-tabs">
@@ -16,7 +24,7 @@
   <!-- TAB 1: Manual Entry & Transactions -->
   <view wx:if="{{activeTab === 'entry'}}">
     <view class="card">
-      <view class="card-title">手动记账 · AI 实时分类辅助</view>
+      <view class="card-title">手动记账 · 智谱 AI 实时分类辅助</view>
 
       <view class="dir-row">
         <view class="dir-chip {{direction === 'expense' ? 'dir-on' : ''}}" data-dir="expense" bindtap="onDirectionTap">支出</view>
@@ -39,7 +47,7 @@
 
       <view class="field-row">
         <view class="field-label">消费 / 收入说明</view>
-        <input class="field-input" value="{{titleInput}}" bindinput="onTitleInput" placeholder="例如：猫保险续费 380 / 盒马买菜" />
+        <input class="field-input" value="{{titleInput}}" bindinput="onTitleInput" placeholder="例如：父母百万医疗险续费 380 / 盒马买菜" />
       </view>
 
       <view wx:if="{{aiAdviceReason}}" class="ai-bar {{aiAdviceStatus === 'conflict' ? 'ai-bar-conflict' : ''}}">
@@ -122,6 +130,7 @@
   <view wx:if="{{activeTab === 'accounts'}}">
     <view class="card">
       <view class="card-title">我的储蓄与现金账户</view>
+      <view wx:if="{{accounts.length === 0}}" class="empty-hint">尚未创建资金账户，请在下方添加银行储蓄卡或现金账户。</view>
       <view wx:for="{{accounts}}" wx:key="id" class="acc-item">
         <view>
           <view class="acc-name">{{item.name}}</view>
@@ -130,7 +139,15 @@
         <view class="acc-right">
           <view wx:if="{{item.pendingInitial}}" class="pill pill-warn">待补期初（暂不入总储蓄）</view>
           <view wx:else class="acc-bal tabular-num">¥ {{item.balanceYuan}}</view>
-          <view class="cal-link" data-id="{{item.id}}" data-name="{{item.name}}" bindtap="onOpenCalibrate">直接校准余额</view>
+          <view
+            class="cal-link"
+            data-id="{{item.id}}"
+            data-name="{{item.name}}"
+            data-book="{{item.balanceYuan}}"
+            bindtap="onOpenCalibrate"
+          >
+            余额校准
+          </view>
         </view>
       </view>
     </view>
@@ -182,11 +199,42 @@
     </view>
 
     <view class="card">
-      <view class="card-title">月度总额补录（防漏记兜底）</view>
-      <view class="field-label">输入 {{selectedMonth}} 实际总支出（元），系统自动计算未逐笔归类差额，不自动倒扣银行卡（补录后建议核对校准卡余额）</view>
+      <view class="card-title">月底预算补录（全额补录 / 差额补录 → 引导账户校准）</view>
+      <view class="lump-mode-tabs">
+        <view
+          class="lump-mode-tab {{lumpMode === 'full' ? 'lump-mode-tab-on' : ''}}"
+          data-mode="full"
+          bindtap="onSwitchLumpMode"
+        >
+          月度全额补录
+        </view>
+        <view
+          class="lump-mode-tab {{lumpMode === 'diff' ? 'lump-mode-tab-on' : ''}}"
+          data-mode="diff"
+          bindtap="onSwitchLumpMode"
+        >
+          差额补录
+        </view>
+      </view>
+      <view class="field-label">
+        {{lumpMode === 'full'
+          ? '月度全额补录：输入本月自己核算的全额花销（例如实际花销 3000、已记 2000，填 3000 即自动折算未记差额 1000，月报总额仍为 3000 不重复累加）。'
+          : '差额补录：直接输入未逐笔记录的差额花销（例如实际花销 3000、已记 2000，直接填 1000 即可，与已记合计月报 3000）。'}}
+      </view>
+      <view class="lump-preview-strip tabular-num">
+        <text>已逐笔 ¥{{itemizedExpenseYuan}}</text>
+        <text>{{lumpMode === 'full' ? '折算未记' : '补录差额'}} ¥{{lumpPreviewDiffYuan}}</text>
+        <text>保存后月报 ¥{{lumpPreviewReportYuan}}</text>
+      </view>
       <view class="row-2 mt-12">
-        <input class="field-input half tabular-num" type="digit" value="{{lumpTotalInputYuan}}" bindinput="onLumpInput" placeholder="例如：3000" />
-        <view class="btn-primary half" bindtap="onSaveLumpSum">保存月度补录</view>
+        <input
+          class="field-input half tabular-num"
+          type="digit"
+          value="{{lumpTotalInputYuan}}"
+          bindinput="onLumpInput"
+          placeholder="{{lumpMode === 'full' ? '全额花销，例如：3000' : '未记差额，例如：1000'}}"
+        />
+        <view class="btn-primary half" bindtap="onSaveLumpSum">保存月底补录</view>
       </view>
     </view>
   </view>
@@ -234,28 +282,49 @@
     </view>
   </view>
 
-  <!-- Lump-Sum 3-Way Dedupe Modal -->
+  <!-- Step 2 Prompt Modal: Monthly Lump-Sum Saved -> Prompt Account Calibration -->
+  <view wx:if="{{showLumpCalibratePromptModal}}" class="modal-mask">
+    <view class="card modal-box">
+      <view class="card-title">月度补录已生效 → 请核对并校准账户余额</view>
+      <view class="modal-desc tabular-num">
+        本次补录差额 ¥{{lastSavedLumpResidualYuan}} 已计入 {{selectedMonth}} 支出月报。由于系统不自动扣减具体银行卡或现金余额，请核对常用资金账户真实余额，确保储蓄汇总与经济安全周期精准。
+      </view>
+      <view class="modal-actions">
+        <view class="btn-outline" bindtap="onDeferLumpCalibration">稍后处理</view>
+        <view class="btn-primary" bindtap="onJumpToCalibrateFromLump">立即去校准账户</view>
+      </view>
+    </view>
+  </view>
+
+  <!-- Lump-Sum 3-Way Dedupe Modal (PRD exact 3 options) -->
   <view wx:if="{{showLumpDedupeModal}}" class="modal-mask">
     <view class="card modal-box">
       <view class="card-title">当月存在月度补录余款（¥{{lumpResidualYuan}}）</view>
-      <view class="modal-desc">请选择本笔支出与当月补录总额的关系，防止重复统计：</view>
+      <view class="modal-desc">请确认本笔支出是否重复，系统将按所选口径处理：</view>
       <view class="btn-primary mb-12" bindtap="onSubmitWithLumpDeduction">1. 已包含在月度补录里（自动冲减补录余款）</view>
-      <view class="btn-outline mb-12" bindtap="onSubmitIndependentExpense">2. 未包含在补录里（作为新增独立支出）</view>
-      <view class="btn-outline" bindtap="onCancelLumpModal">3. 放弃本次录入</view>
+      <view class="btn-outline mb-12" bindtap="onAlreadyRecordedViewList">2. 已逐笔记录（不重复入账，查看现有流水）</view>
+      <view class="btn-outline" bindtap="onSubmitIndependentExpense">3. 这是一笔新流水（作为独立新增支出入账）</view>
     </view>
   </view>
 
   <!-- Account Calibration Modal -->
   <view wx:if="{{calibratingAccId}}" class="modal-mask">
     <view class="card modal-box">
-      <view class="card-title">直接校准余额 · {{calibratingAccName}}</view>
+      <view class="card-title">账户余额校准 · {{calibratingAccName}}</view>
+      <view class="cal-summary tabular-num">
+        当前账面值：¥{{calibratingBookYuan}} ｜ 校准差额：{{calibratingDiffYuan}} 元
+      </view>
       <view class="field-row">
         <view class="field-label">当前真实余额（元）</view>
         <input class="field-input tabular-num" type="digit" value="{{calibrateActualYuan}}" bindinput="onCalibrateActualInput" placeholder="输入银行卡/现金真实余额" />
       </view>
+      <view class="cal-check-row" bindtap="onToggleCalibrateUncategorized">
+        <checkbox checked="{{calibrateIncludeInUncategorized}}" color="#1D6B52" />
+        <text class="cal-check-label">将差额计入当月未分类收支（默认关闭，已做月度补录请保持不勾选防重）</text>
+      </view>
       <view class="modal-actions">
         <view class="btn-outline" bindtap="onCloseCalibrate">取消</view>
-        <view class="btn-primary" bindtap="onConfirmCalibrate">确认校准基准</view>
+        <view class="btn-primary" bindtap="onConfirmCalibrate">确认校准新基准</view>
       </view>
     </view>
   </view>

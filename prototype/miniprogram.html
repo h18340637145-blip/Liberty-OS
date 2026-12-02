@@ -16,7 +16,7 @@
       </div>
 
       <div class="callout callout-brand" style="font-size:11.5px;">
-        <strong>C 端边界：</strong>仅制作微信小程序，仅保留微信原生登录（无手机号/短信），<strong>不引入微信支付</strong>；离线账单仅通过微信会话导入。
+        <strong>C 端边界：</strong>仅制作微信小程序，仅保留微信原生登录（无手机号/短信），<strong>不引入微信支付</strong>；语音识别采用 <strong>Gemini</strong>，拆卡与纠错采用<strong>智谱 GLM</strong>。
       </div>
 
       <div>
@@ -44,8 +44,12 @@
       <div>
         <p class="wb-section-title">核心交互快捷演示</p>
         <div class="wb-quick-actions">
-          <button type="button" class="btn btn-primary btn-sm" id="btn-demo-voice">🎙️ 体验全模块语音拆卡</button>
-          <button type="button" class="btn btn-soft btn-sm" id="btn-demo-login">🔐 演示首次微信一键登录</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-demo-voice">
+            <img src="../images/voice/yuyin.png" alt="" width="14" height="14" style="filter:brightness(0) invert(1);" />
+            <span>体验 Gemini 语音拆卡</span>
+          </button>
+          <button type="button" class="btn btn-soft btn-sm" id="btn-demo-supplement">⚖️ 演示月底全额／差额补录闭环</button>
+          <button type="button" class="btn btn-sm" id="btn-demo-login">🔐 演示首次微信一键登录</button>
           <a class="btn btn-sm" href="./admin.html">🖥️ 切换至 Web 后台管理系统</a>
         </div>
       </div>
@@ -93,7 +97,7 @@
         • <strong>不强制绑定手机号</strong>，无需短信验证码<br />
         • <strong>不接入微信支付</strong>及任何在线收费／扣款能力
       </div>
-      <button type="button" class="btn btn-primary" id="btn-confirm-wx-login" style="width:100%;padding:11px;">微信授权登录并打开默认账本</button>
+      <button type="button" class="btn btn-primary" id="btn-confirm-wx-login" style="width:100%;padding:11px;" autofocus>微信授权登录并打开默认账本</button>
       <p style="margin:0;font-size:11px;color:var(--ink-tertiary);text-align:center;">并发首次登录通过数据库唯一约束确保仅创建一本默认个人账本</p>
     </div>
   </dialog>
@@ -101,13 +105,13 @@
   <!-- 全模块语音录入与跨模块拆卡抽屉弹窗 -->
   <dialog id="mp-voice-dialog" class="app-dialog" closedby="any" aria-labelledby="mp-voice-title">
     <div class="dialog-head">
-      <h1 id="mp-voice-title" class="dialog-title">语音录入与跨模块拆卡</h1>
+      <h1 id="mp-voice-title" class="dialog-title">Gemini 语音识别与智谱跨模块拆卡</h1>
       <button type="button" class="dialog-close" data-close-dialog aria-label="关闭">×</button>
     </div>
     <div class="dialog-body" id="mp-voice-body"></div>
   </dialog>
 
-  <!-- 通用业务交互弹窗（校准/全年应用/重算/账本重置/WIP提示等） -->
+  <!-- 通用业务交互弹窗（补录引导/账户校准/全年应用/账本重置/WIP提示等） -->
   <dialog id="mp-modal-dialog" class="app-dialog dialog-mobile" closedby="any" aria-labelledby="mp-modal-title">
     <div class="dialog-head">
       <h1 id="mp-modal-title" class="dialog-title">操作确认</h1>

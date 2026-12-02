@@ -279,7 +279,7 @@
                  </div>
                </div>
                <div class="filter-bar">
-                 <input id="usr-search" class="input" placeholder="按用户 ID / OpenID / 账本 ID 检索" value="${U.escapeHtml(ui.userKeyword)}" aria-label="检索用户" />
+                 <input id="usr-search" class="input" autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="按用户 ID / OpenID / 账本 ID 检索" value="${U.escapeHtml(ui.userKeyword)}" aria-label="检索用户" />
                  <select id="usr-status" class="select" aria-label="账号状态筛选">
                    <option value="全部" ${ui.userStatus === '全部' ? 'selected' : ''}>全部状态</option>
                    <option value="正常" ${ui.userStatus === '正常' ? 'selected' : ''}>正常</option>
@@ -401,7 +401,7 @@
              <div><strong>脱敏 OpenID：</strong><span class="mono">${u.openidMasked}</span></div>
              <div><strong>默认账本 ID：</strong><span class="mono">${u.ledgerId}</span></div>
              <div><strong>资金账户数：</strong>${u.accountCount} 个（储蓄卡/现金）</div>
-             <div><strong>养猫场景开关：</strong>${u.catScene ? '已开启' : '关闭（默认）'}</div>
+             <div><strong>基础配置进度：</strong>${u.setup}</div>
              <div><strong>累计流水笔数：</strong>${u.txCount} 笔</div>
              <div><strong>AI 日配额使用：</strong>${u.aiQuotaUsed}</div>
              <div><strong>最近活跃：</strong>${u.lastActive}</div>
@@ -579,7 +579,7 @@
                    <p class="panel-sub">严格红线：仅允许依据原始已确认流水重算派生缓存/汇总，严禁后台直接篡改原始流水金额</p>
                  </div>
                  <div class="filter-bar">
-                   <input id="rec-ledger-id" class="input mono" value="${state.reconcileResult.ledgerId}" aria-label="目标账本ID" />
+                   <input id="rec-ledger-id" class="input mono" autocorrect="off" autocapitalize="none" spellcheck="false" value="${state.reconcileResult.ledgerId}" aria-label="目标账本ID" />
                    <button type="button" class="btn btn-soft" id="btn-run-check">发起只读校验</button>
                    <button type="button" class="btn btn-danger" id="btn-run-recalc" ${hasDiff ? '' : 'disabled'}>执行受控汇总重算</button>
                  </div>
@@ -792,7 +792,7 @@
       <section class="panel">
         <div class="panel-head">
           <div>
-            <h2 class="panel-title">11 大记账细分类与二级子类字典（向后兼容软停用）</h2>
+            <h2 class="panel-title">10 大记账细分类与二级子类字典（向后兼容软停用）</h2>
             <p class="panel-sub">停用分类仅隐藏新建入口，历史流水、月报与复盘快照仍保留原分类名称，禁止物理删除</p>
           </div>
         </div>
@@ -808,7 +808,7 @@
                   (c) => `<tr>
                     <th>${c.name}</th>
                     <td data-label="归属大桶">${state.buckets.find((b) => b.code === c.bucket)?.name || c.bucket}</td>
-                    <td data-label="启用策略"><span class="badge ${c.optional ? 'badge-amber' : 'badge-muted'}">${c.optional ? '可选场景(默认关闭)' : '默认启用'}</span></td>
+                    <td data-label="启用策略"><span class="badge badge-muted">标准内置分类</span></td>
                     <td data-label="子类">${c.subs.join('、')}</td>
                     <td data-label="状态"><label style="font-size:12px;"><input type="checkbox" data-cat-active="${c.code}" ${c.active ? 'checked' : ''} /> ${c.active ? '启用中' : '已软停用'}</label></td>
                   </tr>`
@@ -917,13 +917,14 @@
       <section class="panel">
         <div class="panel-head">
           <div>
-            <h2 class="panel-title">AI 与语音调用监控日志（仅脱敏元数据）</h2>
-            <p class="panel-sub">严禁落盘用户原始录音及未脱敏敏感字段；同步追踪 6s 熔断降级与 7 天实记硬门控拦截</p>
+            <h2 class="panel-title">Gemini 语音识别与智谱 GLM 调用监控（仅脱敏元数据）</h2>
+            <p class="panel-sub">语音识别采用 Google Gemini（<code>${U.escapeHtml(state.aiConfig.asrModel)}</code>），实时分类拆卡与复盘采用智谱 GLM（<code>${U.escapeHtml(state.aiConfig.fastModel)}</code> / <code>${U.escapeHtml(state.aiConfig.proModel)}</code>）；严禁落盘原始录音</p>
           </div>
           <select id="ai-task-filter" class="select" style="width:auto;" aria-label="任务类型筛选">
             <option value="全部" ${ui.aiTaskFilter === '全部' ? 'selected' : ''}>全部任务类型</option>
+            <option value="Gemini 语音转写" ${ui.aiTaskFilter === 'Gemini 语音转写' ? 'selected' : ''}>Gemini 语音转写</option>
             <option value="实时分类/纠错" ${ui.aiTaskFilter === '实时分类/纠错' ? 'selected' : ''}>实时分类/纠错</option>
-            <option value="语音转写与拆卡" ${ui.aiTaskFilter === '语音转写与拆卡' ? 'selected' : ''}>语音转写与拆卡</option>
+            <option value="语音语义拆卡" ${ui.aiTaskFilter === '语音语义拆卡' ? 'selected' : ''}>语音语义拆卡</option>
             <option value="月度复盘" ${ui.aiTaskFilter === '月度复盘' ? 'selected' : ''}>月度复盘</option>
           </select>
         </div>
@@ -954,7 +955,7 @@
 
       <div class="grid-2">
         <section class="panel">
-          <h2 class="panel-title">智能分类与纠错规则库 + 在线模拟测试</h2>
+          <h2 class="panel-title">智谱智能分类与纠错规则库 + 在线模拟测试</h2>
           ${state.aiRules
             .map(
               (r) => `<div class="callout" style="font-size:12px;">
@@ -964,14 +965,14 @@
             )
             .join('')}
           <div style="display:flex;gap:8px;">
-            <input id="ai-rule-test-input" class="input" placeholder="输入脱敏测试文本，如：猫保险续费 380 元（支持回车）" />
+            <input id="ai-rule-test-input" class="input" placeholder="输入脱敏测试文本，如：父母医疗险续费 380 元（支持回车）" />
             <button type="button" class="btn btn-primary btn-sm" id="btn-test-ai-rule">测试命中</button>
           </div>
           <div id="ai-rule-test-result"></div>
         </section>
 
         <section class="panel">
-          <h2 class="panel-title">ASR 自定义热词与模型熔断配置</h2>
+          <h2 class="panel-title">Gemini 语音热词提示与双通道熔断配置</h2>
           <div class="hotword-list">
             ${state.asrHotwords
               .map(
@@ -980,10 +981,12 @@
               .join('')}
           </div>
           <div style="display:flex;gap:8px;">
-            <input id="hw-new-input" class="input" placeholder="新增 ASR 热词，如：医保个账" />
+            <input id="hw-new-input" class="input" placeholder="新增 Gemini 语音热词，如：年终奖金" />
             <button type="button" class="btn btn-soft btn-sm" id="btn-add-hw">添加热词</button>
           </div>
           <div class="grid-2" style="padding-top:8px;border-top:1px solid var(--border-subtle);">
+            <div class="field"><label for="ai-asr-model">Gemini 语音识别模型</label><input id="ai-asr-model" class="input mono" autocorrect="off" autocapitalize="none" spellcheck="false" value="${U.escapeHtml(state.aiConfig.asrModel)}" /></div>
+            <div class="field"><label for="ai-fast-model">智谱实时分类/拆卡模型</label><input id="ai-fast-model" class="input mono" autocorrect="off" autocapitalize="none" spellcheck="false" value="${U.escapeHtml(state.aiConfig.fastModel)}" /></div>
             <div class="field"><label for="ai-timeout">实时熔断超时（秒）</label><input id="ai-timeout" type="number" class="input num" value="${state.aiConfig.timeoutSec}" /></div>
             <div class="field"><label for="ai-quota">单用户日配额上限</label><input id="ai-quota" type="number" class="input num" value="${state.aiConfig.dailyUserQuota}" /></div>
           </div>
@@ -1024,7 +1027,7 @@
       const v = (document.getElementById('hw-new-input').value || '').trim();
       if (v && !state.asrHotwords.includes(v)) {
         state.asrHotwords.push(v);
-        U.showToast(`已添加热词「${v}」并准备同步至腾讯云 ASR`, 'success');
+        U.showToast(`已添加热词「${v}」，将自动注入 Gemini 语音识别提示上下文`, 'success');
         renderAll();
       }
     };
@@ -1033,11 +1036,13 @@
 
     document.getElementById('btn-save-ai-cfg')?.addEventListener('click', () => {
       const prev = { ...state.aiConfig };
+      state.aiConfig.asrModel = (document.getElementById('ai-asr-model').value || 'gemini-2.5-flash').trim();
+      state.aiConfig.fastModel = (document.getElementById('ai-fast-model').value || 'glm-4-flash').trim();
       state.aiConfig.timeoutSec = Number(document.getElementById('ai-timeout').value || 6);
       state.aiConfig.dailyUserQuota = Number(document.getElementById('ai-quota').value || 100);
       state.aiConfig.emergencyFallback = document.getElementById('ai-emg-fallback').checked;
-      appendAudit('AI与语音', '更新运行时配置', 'ai_runtime_configs', '调整熔断超时、用户配额与降级开关', prev, state.aiConfig);
-      U.showToast('AI 运行时路由与熔断配置已生效并记录审计日志', 'success');
+      appendAudit('AI与语音', '更新运行时配置', 'ai_runtime_configs', '更新 Gemini 语音识别与智谱模型路由及熔断开关', prev, state.aiConfig);
+      U.showToast('Gemini / 智谱运行时配置已生效并记录审计日志', 'success');
       renderAll();
     });
   }
@@ -1363,6 +1368,15 @@
     document.getElementById('btn-test-wrong-pass')?.addEventListener('click', () => {
       document.getElementById('adm-pass').value = 'wrong-pass';
       document.getElementById('admin-login-form').requestSubmit();
+    });
+
+    const togglePassBtn = document.getElementById('btn-toggle-pass-vis');
+    togglePassBtn?.addEventListener('click', () => {
+      const passInput = document.getElementById('adm-pass');
+      const showing = passInput.type === 'text';
+      passInput.type = showing ? 'password' : 'text';
+      togglePassBtn.setAttribute('aria-pressed', showing ? 'false' : 'true');
+      togglePassBtn.textContent = showing ? '显示密码' : '隐藏密码';
     });
 
     const h = (window.location.hash || '').replace('#', '');

@@ -4,12 +4,20 @@
     <text class="ann-text">{{announcementTitle}}</text>
   </view>
 
+  <view wx:if="{{lumpSumCalibrationPending}}" class="lump-todo-bar" bindtap="onGoFinanceAccounts">
+    <text class="pill pill-warn">待校准</text>
+    <text class="lump-todo-text tabular-num">当月存在月度补录差额 ¥{{lumpSumResidualYuan}}，建议校准账户余额 →</text>
+  </view>
+
   <view class="header-bar">
     <view>
       <view class="greeting">人生控制台 · {{currentMonth}}</view>
       <view class="sub-greeting">清晰看见储蓄厚度、当月结余与经济安全边际</view>
     </view>
-    <view class="voice-fab" bindtap="onOpenVoice">语音录入</view>
+    <view class="voice-fab" bindtap="onOpenVoice">
+      <image class="voice-btn-icon" src="/assets/voice/yuyin.png" mode="aspectFit" />
+      <text>语音录入</text>
+    </view>
   </view>
 
   <view class="quick-grid">
@@ -32,6 +40,9 @@
       <text class="kpi-label">当前已确认储蓄汇总</text>
       <text wx:if="{{pendingInitialCount > 0}}" class="pill pill-warn" bindtap="onGoFinanceAccounts">
         {{pendingInitialCount}} 个账户待补期初
+      </text>
+      <text wx:elif="{{lumpSumCalibrationPending}}" class="pill pill-warn" bindtap="onGoFinanceAccounts">
+        补录后建议校准账户
       </text>
     </view>
     <view class="kpi-value tabular-num">¥ {{totalSavingsYuan}}</view>
@@ -65,7 +76,7 @@
       <view class="card-title">经济安全周期 · 统计依据与缺项</view>
       <view class="basis-line tabular-num">可用应急储备：¥ {{availableReserveYuan}}</view>
       <view class="basis-line tabular-num">周期订阅折算建议（如年缴保费÷12）：¥ {{suggestedNecessaryYuan}} / 月</view>
-      <view class="basis-line tabular-num">已确认月必要生活成本：¥ {{confirmedNecessaryYuan}} / 月</view>
+      <view class="basis-line tabular-num">自动折算月必要生活基线：¥ {{confirmedNecessaryYuan}} / 月</view>
 
       <view wx:if="{{missingItems.length > 0}}" class="missing-box">
         <view class="missing-title">当前待补充项：</view>
@@ -74,7 +85,7 @@
 
       <view class="modal-actions">
         <view class="btn-outline" bindtap="onToggleRunwayModal">我知道了</view>
-        <view class="btn-primary" bindtap="onGoPlan">去完善必要成本</view>
+        <view class="btn-primary" bindtap="onGoPlan">去调整月薪与预算</view>
       </view>
     </view>
   </view>

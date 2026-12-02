@@ -63,6 +63,7 @@ export const CalibrateAccountSchema = z.object({
   actualBalanceCents: z.number().int(),
   calibratedAt: z.string().optional(),
   includeDiffInUncategorized: z.boolean().default(false),
+  confirmedWithLumpSum: z.boolean().default(false),
   note: z.string().trim().max(120).optional(),
 });
 
@@ -92,10 +93,19 @@ export const CreateTransactionSchema = z.object({
     .optional(),
 });
 
-export const SaveMonthlyLumpSumSchema = z.object({
-  yearMonth: YearMonthSchema,
-  inputTotalCents: z.number().int().min(0),
-});
+export const SupplementModeSchema = z.enum(['full', 'diff']);
+export type SupplementMode = z.infer<typeof SupplementModeSchema>;
+
+export const SaveMonthlyLumpSumSchema = z
+  .object({
+    yearMonth: YearMonthSchema,
+    mode: SupplementModeSchema.default('full'),
+    amountCents: z.number().int().min(0).optional(),
+    inputTotalCents: z.number().int().min(0).optional(),
+  })
+  .refine((data) => data.amountCents !== undefined || data.inputTotalCents !== undefined, {
+    message: '请填写补录金额',
+  });
 
 export const LedgerResetRequestSchema = z.object({
   confirmToken: z.literal('CONFIRM_RESET_PERSONAL_LEDGER'),
@@ -111,8 +121,41 @@ export const AiClassifyRequestSchema = z.object({
   selectedSubCategory: z.string().optional(),
 });
 
+export const ClientCategoryItemSchema = z.object({
+  code: z.string().trim().min(1).max(40),
+  name: z.string().trim().min(1).max(40),
+  direction: z.enum(['expense', 'income']).default('expense'),
+  subCategories: z.array(z.string().trim().min(1).max(40)).default([]),
+});
+export type ClientCategoryItem = z.infer<typeof ClientCategoryItemSchema>;
+
+export const VoiceUploadJsonSchema = z.object({
+  fileName: z.string().trim().max(120).optional(),
+  audioBase64: z.string().min(1),
+});
+
+export const VoiceUrlParseRequestSchema = z.object({
+  voiceUrl: z.string().url().max(2048),
+  categories: z.array(ClientCategoryItemSchema).min(1).max(50),
+  entryModule: z.enum(['console', 'plan', 'finance']).default('console'),
+  simulateTimeout: z.boolean().optional(),
+});
+export type VoiceUrlParseRequest = z.infer<typeof VoiceUrlParseRequestSchema>;
+
+export interface ParsedVoiceLedgerItem {
+  amount: number | null;
+  amountCents: number | null;
+  title: string;
+  category: string;
+  categoryCode: string;
+  subCategory: string;
+  direction: 'expense' | 'income';
+  occurredOn: string;
+}
+
 export const VoiceParseRequestSchema = z.object({
   transcript: z.string().trim().min(1).max(500),
+  categories: z.array(ClientCategoryItemSchema).max(50).optional(),
   entryModule: z.enum(['console', 'plan', 'finance']).default('console'),
   simulateTimeout: z.boolean().optional(),
 });

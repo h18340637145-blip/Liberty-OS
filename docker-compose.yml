@@ -1,0 +1,51 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: liberty
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-liberty_local_dev}
+      POSTGRES_DB: liberty
+    ports:
+      - "5432:5432"
+    volumes:
+      - liberty_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U liberty -d liberty"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  liberty-api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "3001:3001"
+    environment:
+      NODE_ENV: production
+      PORT: 3001
+      DATABASE_URL: postgresql://liberty:${POSTGRES_PASSWORD:-liberty_local_dev}@postgres:5432/liberty
+      AUTO_MIGRATE_ON_START: "1"
+      ALLOW_IN_MEMORY_VOICE_STORAGE: "1"
+      API_PUBLIC_URL: ${API_PUBLIC_URL:-http://localhost:3001}
+      WEB_PUBLIC_URL: ${WEB_PUBLIC_URL:-http://localhost:3000}
+      JWT_SECRET: ${JWT_SECRET:-liberty-dev-secret-change-in-production-32chars}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_PASSWORD_HASH: ${ADMIN_PASSWORD_HASH:-}
+      ADMIN_JWT_SECRET: ${ADMIN_JWT_SECRET:-liberty-admin-dev-secret-change-in-production-32chars}
+      ZHIPU_API_KEY: ${ZHIPU_API_KEY:-}
+      ZHIPU_ASR_MODEL: ${ZHIPU_ASR_MODEL:-glm-asr-2512}
+      ZHIPU_FAST_MODEL: ${ZHIPU_FAST_MODEL:-glm-4-flash}
+      ZHIPU_PRO_MODEL: ${ZHIPU_PRO_MODEL:-glm-4-plus}
+      TENCENT_SECRET_ID: ${TENCENT_SECRET_ID:-}
+      TENCENT_SECRET_KEY: ${TENCENT_SECRET_KEY:-}
+      WECHAT_MINIAPP_APP_ID: ${WECHAT_MINIAPP_APP_ID:-}
+      WECHAT_MINIAPP_APP_SECRET: ${WECHAT_MINIAPP_APP_SECRET:-}
+
+volumes:
+  liberty_pg_data:

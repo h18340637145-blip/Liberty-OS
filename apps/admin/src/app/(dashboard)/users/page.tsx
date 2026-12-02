@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { AccessibleTabs } from '@/components/AccessibleTabs';
 import { HighRiskConfirmDialog } from '@/components/HighRiskConfirmDialog';
 import { ResponsiveDataTable } from '@/components/ResponsiveDataTable';
-import { adminFetch } from '@/lib/admin-api';
+import { adminFetch, formatAdminDateTime } from '@/lib/admin-api';
 
 interface AdminUserRow {
   id: string;
@@ -15,7 +15,18 @@ interface AdminUserRow {
   txCount: number;
   accountCount: number;
   hasSalarySetup: boolean;
-  catSceneEnabled: boolean;
+  createdAt: string;
+}
+
+interface AdminFamilySpaceRow {
+  id: string;
+  jointLedgerId: string;
+  effectiveMonth: string;
+  status: string;
+  hasRentBudget: boolean;
+  memberCount: number;
+  pendingTransferCount: number;
+  pendingChangeCount: number;
   createdAt: string;
 }
 
@@ -33,6 +44,11 @@ export default function UsersGovernancePage() {
       adminFetch<{ users: AdminUserRow[] }>(
         `/users${statusFilter ? `?status=${encodeURIComponent(statusFilter)}` : ''}`
       ),
+  });
+
+  const familiesQuery = useQuery({
+    queryKey: ['admin-families'],
+    queryFn: () => adminFetch<{ schemaReady: boolean; spaces: AdminFamilySpaceRow[] }>('/families'),
   });
 
   const unmaskMutation = useMutation({
@@ -57,6 +73,7 @@ export default function UsersGovernancePage() {
     onSuccess: () => {
       setFreezeTarget(null);
       void qc.invalidateQueries({ queryKey: ['admin-users'] });
+      void qc.invalidateQueries({ queryKey: ['admin-audit-logs'] });
     },
   });
 
@@ -65,10 +82,10 @@ export default function UsersGovernancePage() {
   return (
     <div className="space-y-6">
       <header>
-        <h1 className="text-2xl font-bold text-[#18201b]">用户与默认账本管理</h1>
+        <h1 className="text-2xl font-bold text-[#18201b]">用户、默认账本与家庭空间管理</h1>
         <p className="mt-1 text-sm text-[#5b645e]">
-          默认全量掩码展示 OpenID，严格屏蔽用户私密消费说明与明文账户余额；冻结账号立即递增{' '}
-          <code className="rounded bg-[#efede6] px-1">token_version</code> 踢下线原会话。
+          默认全量掩码展示 OpenID，严格屏蔽用户私密消费说明与明文账户余额；冻结账号同事务递增{' '}
+          <code className="rounded bg-[#efede6] px-1">token_version</code> 并写入不可篡改审计。
         </p>
       </header>
 
@@ -147,12 +164,19 @@ export default function UsersGovernancePage() {
                       ),
                     },
                     {
-                      header: '元数据摘要',
+                      header: '账户 / 流水 / 月薪状态',
                       render: (r) => (
                         <span className="tabular-nums text-xs text-[#5b645e]">
-                          流水 {r.txCount} 笔 · 账户 {r.accountCount} 个 ·{' '}
-                          {r.hasSalarySetup ? '已设月薪' : '未设月薪'} ·{' '}
-                          {r.catSceneEnabled ? '养猫开启' : '养猫关闭'}
+                          账户 {r.accountCount} 个 · 流水 {r.txCount} 笔 ·{' '}
+                          {r.hasSalarySetup ? '已设月薪' : '未设月薪'}
+                        </span>
+                      ),
+                    },
+                    {
+                      header: '创建时间',
+                      render: (r) => (
+                        <span className="tabular-nums text-xs text-[#5b645e]">
+                          {formatAdminDateTime(r.createdAt)}
                         </span>
                       ),
                     },
@@ -187,15 +211,66 @@ export default function UsersGovernancePage() {
           },
           {
             id: 'family-stage2',
-            label: '二期预留 · 双人家庭空间诊断槽位',
+            label: '二期扩展 · 双人家庭空间脱敏诊断表',
             content: (
-              <div className="rounded-2xl border border-dashed border-[#d4d0c4] bg-[#fdfcf9] p-8 text-sm text-[#5b645e]">
-                <h2 className="text-base font-semibold text-[#18201b]">第二阶段平滑挂载槽位</h2>
-                <p className="mt-2 leading-relaxed">
-                  当前第一阶段聚焦个人记账与默认个人账本闭环。数据库已预留 <code>transactions.scope</code>{' '}
-                  与家庭共同记录保护边界（个人账本重置自动保留 <code>scope = &apos;family&apos;</code>{' '}
-                  记录），双人家庭邀请码诊断、共同流水审批巡检与只读归档将在第二阶段启用。
-                </p>
+              <div className="space-y-4">
+                <div className="rounded-2xl border border-[#e1ded4] bg-[#fdfcf9] p-4 text-xs text-[#5b645e]">
+                  底层表 <code>family_spaces</code>、<code>family_members</code>、
+                  <code>family_internal_transfers</code>、<code>family_change_requests</code> 已建表就绪（状态：
+                  <strong className="text-[#1d6b52]">
+                    {familiesQuery.data?.schemaReady ? '已就绪' : '待迁移'}
+                  </strong>
+                  ）。遵循 PRD §12 约束，管理员仅做只读在途状态诊断，不得代替用户批准任何业务改账。
+                </div>
+
+                <ResponsiveDataTable
+                  caption="双人家庭共同空间、在途内部转账与改账审批脱敏诊断表"
+                  rowKey={(r) => r.id}
+                  emptyText="当前暂无已创建的双人家庭共同空间（二期小程序入口开放后自动汇入）"
+                  rowHeader={{
+                    header: '家庭空间 ID',
+                    render: (r) => <span className="font-mono text-xs">{r.id}</span>,
+                  }}
+                  columns={[
+                    {
+                      header: '共同账本 ID',
+                      render: (r) => <span className="font-mono text-xs">{r.jointLedgerId}</span>,
+                    },
+                    {
+                      header: '组家生效月 / 房租基线',
+                      render: (r) => (
+                        <span className="tabular-nums text-xs">
+                          {r.effectiveMonth} · {r.hasRentBudget ? '已设共同房租' : '家庭房租待确认'}
+                        </span>
+                      ),
+                    },
+                    {
+                      header: '活跃成员 / 状态',
+                      render: (r) => (
+                        <span className="tabular-nums text-xs">
+                          {r.memberCount}/2 人 · {r.status === 'active' ? '协作中' : '只读归档'}
+                        </span>
+                      ),
+                    },
+                    {
+                      header: '待确认收款 / 待批改账',
+                      render: (r) => (
+                        <span className="tabular-nums text-xs">
+                          在途转账 {r.pendingTransferCount} 笔 · 待批改账 {r.pendingChangeCount} 笔
+                        </span>
+                      ),
+                    },
+                    {
+                      header: '创建时间',
+                      render: (r) => (
+                        <span className="tabular-nums text-xs text-[#5b645e]">
+                          {formatAdminDateTime(r.createdAt)}
+                        </span>
+                      ),
+                    },
+                  ]}
+                  rows={familiesQuery.data?.spaces ?? []}
+                />
               </div>
             ),
           },

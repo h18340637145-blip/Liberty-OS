@@ -1,6 +1,9 @@
-export const CLOUDBASE_ENV_ID = 'liberty-d7gdoydpg92d5d766';
-export const CLOUDRUN_SERVICE_NAME = 'liberty-api';
-export const LOCAL_DEV_API_BASE = 'http://localhost:3001';
+import { MP_ENV_CONFIG } from '../config/env';
+
+export const CLOUDBASE_ENV_ID = MP_ENV_CONFIG.cloudbaseEnvId;
+export const CLOUDRUN_SERVICE_NAME = MP_ENV_CONFIG.cloudrunServiceName;
+export const HTTPS_API_BASE = MP_ENV_CONFIG.httpsApiBaseUrl;
+export const LOCAL_DEV_API_BASE = MP_ENV_CONFIG.localDevApiBase;
 
 const TOKEN_STORAGE_KEY = 'liberty_mp_token';
 const BOOTSTRAP_STORAGE_KEY = 'liberty_mp_bootstrap';
@@ -76,7 +79,9 @@ export async function requestApi<T>(options: {
 }): Promise<T> {
   const method = options.method ?? 'GET';
   const token = getMpToken();
-  const useLocal = Boolean(wx.getStorageSync(DEV_MODE_STORAGE_KEY));
+  const useLocal = Boolean(wx.getStorageSync(DEV_MODE_STORAGE_KEY)) || MP_ENV_CONFIG.transportMode === 'local';
+  const useHttpsDirect = MP_ENV_CONFIG.transportMode === 'https';
+  const fallbackHttpBase = useLocal ? LOCAL_DEV_API_BASE : (HTTPS_API_BASE || LOCAL_DEV_API_BASE);
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     'X-WX-SERVICE': CLOUDRUN_SERVICE_NAME,
@@ -88,7 +93,7 @@ export async function requestApi<T>(options: {
   const wxCloud = (wx as unknown as { cloud?: WxCloudBridge }).cloud;
 
   const res = await new Promise<CloudContainerResponse<T>>((resolve, reject) => {
-    if (!useLocal && wxCloud && typeof wxCloud.callContainer === 'function') {
+    if (!useLocal && !useHttpsDirect && wxCloud && typeof wxCloud.callContainer === 'function') {
       wxCloud.callContainer<T>({
         config: { env: CLOUDBASE_ENV_ID },
         path: `/api/v1${options.path}`,
@@ -97,9 +102,8 @@ export async function requestApi<T>(options: {
         data: options.data,
         success: (r) => resolve(r),
         fail: () => {
-          // Fallback to local HTTP dev server in simulator when CloudRun container is offline locally
           wx.request({
-            url: `${LOCAL_DEV_API_BASE}/api/v1${options.path}`,
+            url: `${fallbackHttpBase}/api/v1${options.path}`,
             method,
             header: headers,
             data: options.data,
@@ -113,7 +117,7 @@ export async function requestApi<T>(options: {
     }
 
     wx.request({
-      url: `${LOCAL_DEV_API_BASE}/api/v1${options.path}`,
+      url: `${fallbackHttpBase}/api/v1${options.path}`,
       method,
       header: headers,
       data: options.data,
@@ -184,4 +188,72 @@ export function yuanInputToCents(raw: string): number {
   const num = Number(raw.trim());
   if (!Number.isFinite(num) || num < 0) return 0;
   return Math.round(num * 100);
+}
+
+export function readRecordingBase64(filePath: string): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
+    wx.getFileSystemManager().readFile({
+      filePath,
+      encoding: 'base64',
+      success: (res) => resolve(String(res.data)),
+      fail: () => reject(new Error('读取本地录音文件失败，请重新录制。')),
+    });
+  });
+}
+
+export interface VoiceUploadResult {
+  bucket: string;
+  objectKey: string;
+  url: string;
+  expiresIn: number;
+}
+
+/**
+ * 上传本地录音文件至后端 /api/v1/voice/upload，存入 CloudBase voice 存储桶并返回访问 url
+ */
+export async function uploadVoiceFile(localPath: string): Promise<VoiceUploadResult> {
+  const fileName = `voice_${Date.now()}.mp3`;
+  const token = getMpToken();
+  const useLocal = Boolean(wx.getStorageSync(DEV_MODE_STORAGE_KEY)) || MP_ENV_CONFIG.transportMode === 'local';
+  const useHttpsDirect = MP_ENV_CONFIG.transportMode === 'https';
+  const uploadBase = useLocal ? LOCAL_DEV_API_BASE : (HTTPS_API_BASE || LOCAL_DEV_API_BASE);
+  const wxCloud = (wx as unknown as { cloud?: WxCloudBridge }).cloud;
+
+  if (!useLocal && !useHttpsDirect && wxCloud && typeof wxCloud.callContainer === 'function') {
+    const audioBase64 = await readRecordingBase64(localPath);
+
+    return requestApi<VoiceUploadResult>({
+      path: '/voice/upload',
+      method: 'POST',
+      data: { fileName, audioBase64 },
+    });
+  }
+
+  return new Promise<VoiceUploadResult>((resolve, reject) => {
+    wx.uploadFile({
+      url: `${uploadBase}/api/v1/voice/upload`,
+      filePath: localPath,
+      name: 'file',
+      header: token ? { Authorization: `Bearer ${token}` } : {},
+      success: (res) => {
+        if (res.statusCode === 401) {
+          clearMpToken();
+          wx.reLaunch({ url: '/pages/login/index' });
+          reject(new Error('登录状态已失效，请重新微信授权登录'));
+          return;
+        }
+        try {
+          const parsed = JSON.parse(res.data) as VoiceUploadResult & { message?: string };
+          if (res.statusCode >= 400 || !parsed.url) {
+            reject(new Error(parsed.message || `录音上传失败 (${res.statusCode})`));
+            return;
+          }
+          resolve(parsed);
+        } catch {
+          reject(new Error('解析录音上传响应失败'));
+        }
+      },
+      fail: (err) => reject(new Error(err.errMsg || '上传录音文件失败')),
+    });
+  });
 }

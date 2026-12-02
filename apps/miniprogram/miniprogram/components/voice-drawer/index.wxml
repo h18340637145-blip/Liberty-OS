@@ -1,33 +1,46 @@
 <view wx:if="{{visible}}" class="drawer-mask" bindtap="onClose">
   <view class="drawer-sheet" catchtap="noop">
     <view class="drawer-header">
-      <text class="drawer-title">跨模块语音快记</text>
+      <view>
+        <text class="drawer-title">AI 语音快记</text>
+        <text class="drawer-sub">按住说话，松开后自动识别每笔收支</text>
+      </view>
       <text class="drawer-close" bindtap="onClose">关闭</text>
     </view>
 
     <view class="record-box">
       <view
         class="record-btn {{recording ? 'record-btn-active' : ''}}"
-        bindtouchstart="onStartRecord"
-        bindtouchend="onStopRecord"
+        catchtouchstart="onStartRecord"
+        catchtouchmove="noop"
+        catchtouchend="onStopRecord"
+        catchtouchcancel="onCancelRecord"
       >
-        {{recording ? '松开结束录音' : '按住说话（支持一句话拆多笔）'}}
+        <image
+          class="record-icon"
+          src="{{recording ? '/assets/voice/yuyin_1.png' : '/assets/voice/yuyin.png'}}"
+          mode="aspectFit"
+        />
+        <text>{{recording ? '松开结束录音（≤30秒）' : (uploading ? '正在上传录音…' : (transcribing ? '正在转写语音…' : (parsing ? '正在解析收支明细…' : '按住说话')))}}</text>
       </view>
       <view class="transcript-row">
         <input
           class="field-input"
-          placeholder="或直接输入语音文本，例：午饭38元，地铁通勤4元"
+          placeholder="{{entryModule === 'plan' ? '或输入计划，例：我叫林知夏，岗位前端，7月起月薪12000元' : '或输入文本，例：午饭38元，地铁通勤4元'}}"
           value="{{transcript}}"
+          maxlength="500"
+          disabled="{{recording || transcribing || parsing}}"
           bindinput="onTranscriptInput"
         />
         <view class="btn-outline parse-btn" bindtap="onParseTranscript">
-          {{parsing ? '解析中...' : 'AI 拆卡'}}
+          {{parsing ? '拆卡中...' : 'AI 拆卡'}}
         </view>
       </view>
     </view>
 
     <view wx:if="{{degradeNotice}}" class="degrade-banner">
       {{degradeNotice}}
+      <text wx:if="{{permissionDenied}}" class="record-settings" bindtap="onOpenRecordSettings">去开启麦克风权限</text>
     </view>
 
     <scroll-view wx:if="{{cards.length > 0}}" scroll-y class="cards-scroll">
@@ -38,38 +51,97 @@
       >
         <view class="draft-top">
           <text class="pill {{item.locked ? 'pill-sage' : (!item.isComplete ? 'pill-warn' : 'pill-sage')}}">
-            {{item.locked ? '已保存（锁定）' : (!item.isComplete ? '待补齐字段' : '字段完整')}}
+            {{item.locked ? '已保存（锁定）' : (!item.isComplete ? '待补齐/核对' : '字段完整')}}
           </text>
-          <text class="draft-cat">{{item.categoryCode}} · {{item.subCategory}}</text>
+
+          <picker
+            wx:if="{{item.recordType !== 'profile_draft' && !item.locked}}"
+            range="{{categoryPickerLabels}}"
+            data-index="{{index}}"
+            bindchange="onCardCategoryPick"
+          >
+            <text class="draft-cat draft-cat-pick {{item.categoryNeedsConfirm ? 'draft-cat-warn' : ''}}">
+              {{item.recordType === 'income' ? '收入' : (item.recordType === 'expense' ? '支出' : '计划')}} · {{categoryNames[item.categoryCode] || item.subCategory}}{{categoryNames[item.categoryCode] ? ' · ' + item.subCategory : ''}} ▾
+            </text>
+          </picker>
+          <text wx:else class="draft-cat">{{item.recordType === 'income' ? '收入' : (item.recordType === 'expense' ? '支出' : '计划')}} · {{categoryNames[item.categoryCode] || item.subCategory}}{{categoryNames[item.categoryCode] ? ' · ' + item.subCategory : ''}}</text>
         </view>
 
-        <view class="draft-fields">
-          <input
-            class="field-input draft-input"
-            disabled="{{item.locked}}"
-            value="{{item.title}}"
-            data-index="{{index}}"
-            data-field="title"
-            bindinput="onCardFieldInput"
-            placeholder="消费说明"
-          />
-          <input
-            class="field-input draft-input tabular-num"
-            type="digit"
-            disabled="{{item.locked}}"
-            value="{{item.amountYuan}}"
-            data-index="{{index}}"
-            data-field="amountYuan"
-            bindinput="onCardFieldInput"
-            placeholder="金额(元)"
-          />
-        </view>
+        <block wx:if="{{item.recordType === 'profile_draft'}}">
+          <view class="draft-fields">
+            <input
+              class="field-input draft-input"
+              disabled="{{item.locked}}"
+              value="{{item.displayName}}"
+              data-index="{{index}}"
+              data-field="displayName"
+              bindinput="onCardFieldInput"
+              placeholder="姓名/昵称"
+            />
+            <input
+              class="field-input draft-input"
+              disabled="{{item.locked}}"
+              value="{{item.roleTitle}}"
+              data-index="{{index}}"
+              data-field="roleTitle"
+              bindinput="onCardFieldInput"
+              placeholder="岗位名称"
+            />
+          </view>
+          <view class="draft-fields">
+            <input
+              class="field-input draft-input tabular-num"
+              type="digit"
+              disabled="{{item.locked}}"
+              value="{{item.amountYuan}}"
+              data-index="{{index}}"
+              data-field="amountYuan"
+              bindinput="onCardFieldInput"
+              placeholder="预计税后月薪(元)"
+            />
+            <input
+              class="field-input draft-input tabular-num"
+              disabled="{{item.locked}}"
+              value="{{item.salaryEffectiveMonth}}"
+              data-index="{{index}}"
+              data-field="salaryEffectiveMonth"
+              bindinput="onCardFieldInput"
+              placeholder="生效月 YYYY-MM"
+            />
+          </view>
+        </block>
+
+        <block wx:else>
+          <view class="draft-fields">
+            <input
+              class="field-input draft-input"
+              disabled="{{item.locked}}"
+              value="{{item.title}}"
+              data-index="{{index}}"
+              data-field="title"
+              bindinput="onCardFieldInput"
+              placeholder="收支说明"
+            />
+            <input
+              class="field-input draft-input tabular-num"
+              type="digit"
+              disabled="{{item.locked}}"
+              value="{{item.amountYuan}}"
+              data-index="{{index}}"
+              data-field="amountYuan"
+              bindinput="onCardFieldInput"
+              placeholder="金额(元)"
+            />
+          </view>
+        </block>
 
         <view class="draft-reason">{{item.reason}}</view>
 
         <view wx:if="{{!item.locked}}" class="draft-actions">
           <view class="btn-outline action-sm" data-index="{{index}}" bindtap="onDeleteCard">删除</view>
-          <view class="btn-primary action-sm" data-index="{{index}}" bindtap="onConfirmSingleCard">确认入账</view>
+          <view class="btn-primary action-sm" data-index="{{index}}" bindtap="onConfirmSingleCard">
+            {{item.recordType === 'profile_draft' ? '确认更新计划' : '确认入账'}}
+          </view>
         </view>
       </view>
     </scroll-view>

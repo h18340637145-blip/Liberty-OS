@@ -4,13 +4,26 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useState } from 'react';
 import { HighRiskConfirmDialog } from '@/components/HighRiskConfirmDialog';
 import { ResponsiveDataTable } from '@/components/ResponsiveDataTable';
-import { adminFetch } from '@/lib/admin-api';
+import { adminFetch, formatAdminDateTime } from '@/lib/admin-api';
+
+interface StorageObjectRow {
+  id: string;
+  bucket_id: string;
+  object_key: string;
+  purpose: string;
+  byte_size: number;
+  status: string;
+  expires_at: string;
+  cleaned_at: string | null;
+  created_at: string;
+}
 
 interface JobsPayload {
   cronRuns: Array<{
     id: string;
     job_name: string;
     cron_expr: string;
+    business_date?: string;
     scanned_count: number;
     affected_count: number;
     status: string;
@@ -24,6 +37,7 @@ interface JobsPayload {
     status: string;
     created_at: string;
   }>;
+  storageObjects?: StorageObjectRow[];
 }
 
 export default function JobsAndAnnouncementsPage() {
@@ -33,6 +47,7 @@ export default function JobsAndAnnouncementsPage() {
   const [showCleanupModal, setShowCleanupModal] = useState(false);
   const [annTitle, setAnnTitle] = useState('');
   const [annType, setAnnType] = useState<'notice' | 'feature' | 'import_tip' | 'maintenance'>('import_tip');
+  const [annPos, setAnnPos] = useState<'top_bar' | 'modal'>('top_bar');
   const [showCreateAnnModal, setShowCreateAnnModal] = useState(false);
   const [offlineAnnId, setOfflineAnnId] = useState<string | null>(null);
 
@@ -48,6 +63,8 @@ export default function JobsAndAnnouncementsPage() {
       setShowCleanupModal(false);
       void qc.invalidateQueries({ queryKey: ['admin-jobs'] });
       void qc.invalidateQueries({ queryKey: ['admin-imports'] });
+      void qc.invalidateQueries({ queryKey: ['admin-overview'] });
+      void qc.invalidateQueries({ queryKey: ['admin-audit-logs'] });
     },
   });
 
@@ -58,7 +75,7 @@ export default function JobsAndAnnouncementsPage() {
         jsonBody: {
           title: annTitle.trim(),
           announcementType: annType,
-          position: 'top_bar',
+          position: annPos,
           reason,
         },
       }),
@@ -66,6 +83,7 @@ export default function JobsAndAnnouncementsPage() {
       setAnnTitle('');
       setShowCreateAnnModal(false);
       void qc.invalidateQueries({ queryKey: ['admin-jobs'] });
+      void qc.invalidateQueries({ queryKey: ['admin-audit-logs'] });
     },
   });
 
@@ -75,35 +93,38 @@ export default function JobsAndAnnouncementsPage() {
     onSuccess: () => {
       setOfflineAnnId(null);
       void qc.invalidateQueries({ queryKey: ['admin-jobs'] });
+      void qc.invalidateQueries({ queryKey: ['admin-audit-logs'] });
     },
   });
 
   return (
     <div className="space-y-6">
       <header>
-        <h1 className="text-2xl font-bold text-[#18201b]">临时文件 24h 清理巡检与系统公告</h1>
+        <h1 className="text-2xl font-bold text-[#18201b]">预警定时任务、临时存储清理与系统公告</h1>
         <p className="mt-1 text-sm text-[#5b645e]">
-          一期聚焦离线账单/语音临时存储 24 小时滞留清理巡检与小程序人生控制台顶条公告。
+          统一管理离线账单与私有 <code>voice</code> 语音桶临时对象物理删除、巡检记录及小程序系统公告。
         </p>
       </header>
 
-      <section className="rounded-2xl border border-[#e1ded4] bg-[#fdfcf9] p-6 space-y-4">
+      <section className="space-y-4 rounded-2xl border border-[#e1ded4] bg-[#fdfcf9] p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-semibold">COS / 临时区 24h 清理巡检记录</h2>
-            <p className="text-xs text-[#5b645e]">支持手动补偿触发一键清理未标记释放的临时导入对象。</p>
+            <h2 className="text-base font-semibold">临时存储对象 24h 物理清理与巡检</h2>
+            <p className="text-xs text-[#5b645e]">
+              支持手动补偿触发一键物理删除 <code>voice</code> 桶临时音频并标记未清理导入任务。
+            </p>
           </div>
           <button
             type="button"
             onClick={() => setShowCleanupModal(true)}
             className="rounded-xl bg-[#1d6b52] px-4 py-2 text-sm font-semibold text-white"
           >
-            手动补偿执行清理巡检
+            手动执行物理清理巡检
           </button>
         </div>
 
         <ResponsiveDataTable
-          caption="定时清理巡检运行记录"
+          caption="定时清理巡检任务运行记录表"
           rowKey={(r) => r.id}
           rowHeader={{
             header: '巡检任务',
@@ -112,6 +133,12 @@ export default function JobsAndAnnouncementsPage() {
           columns={[
             { header: 'Cron 表达式', render: (r) => <code className="text-xs">{r.cron_expr}</code> },
             {
+              header: '业务日期',
+              render: (r) => (
+                <span className="tabular-nums text-xs">{r.business_date ? String(r.business_date).slice(0, 10) : '--'}</span>
+              ),
+            },
+            {
               header: '扫描 / 清理数',
               render: (r) => (
                 <span className="tabular-nums text-xs">
@@ -119,25 +146,86 @@ export default function JobsAndAnnouncementsPage() {
                 </span>
               ),
             },
-            { header: '状态', render: (r) => <span className="text-xs text-[#1d6b52]">{r.status}</span> },
+            {
+              header: '状态',
+              render: (r) => (
+                <span className={`text-xs font-semibold ${r.status === 'success' ? 'text-[#1d6b52]' : 'text-[#b85d3b]'}`}>
+                  {r.status}
+                </span>
+              ),
+            },
+            {
+              header: '执行时间',
+              render: (r) => (
+                <span className="tabular-nums text-xs text-[#5b645e]">{formatAdminDateTime(r.run_at)}</span>
+              ),
+            },
           ]}
           rows={data?.cronRuns ?? []}
         />
+
+        <ResponsiveDataTable
+          caption="云端临时对象存储生命周期台账表 (storage_objects)"
+          rowKey={(r) => r.id}
+          emptyText="当前暂无已登记的临时语音或账单存储对象"
+          rowHeader={{
+            header: '存储桶 / 对象键',
+            render: (r) => (
+              <span className="font-mono text-xs">
+                {r.bucket_id}/{r.object_key}
+              </span>
+            ),
+          }}
+          columns={[
+            { header: '用途', render: (r) => <span className="text-xs">{r.purpose}</span> },
+            {
+              header: '文件大小',
+              render: (r) => (
+                <span className="tabular-nums text-xs">{(Number(r.byte_size) / 1024).toFixed(1)} KB</span>
+              ),
+            },
+            {
+              header: '状态',
+              render: (r) => (
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                    r.status === 'cleaned'
+                      ? 'bg-[#e5f1ec] text-[#1d6b52]'
+                      : r.status === 'active'
+                        ? 'bg-[#efede6] text-[#18201b]'
+                        : 'bg-[#faeae3] text-[#b85d3b]'
+                  }`}
+                >
+                  {r.status === 'cleaned' ? '已物理清理' : r.status === 'active' ? '留存期内' : r.status}
+                </span>
+              ),
+            },
+            {
+              header: '上传时间 / 24h 到期时间',
+              render: (r) => (
+                <span className="tabular-nums text-xs text-[#5b645e]">
+                  {formatAdminDateTime(r.created_at)} → {formatAdminDateTime(r.expires_at)}
+                </span>
+              ),
+            },
+          ]}
+          rows={data?.storageObjects ?? []}
+        />
       </section>
 
-      <section className="rounded-2xl border border-[#e1ded4] bg-[#fdfcf9] p-6 space-y-4">
-        <h2 className="text-base font-semibold">小程序人生控制台顶条公告发布</h2>
+      <section className="space-y-4 rounded-2xl border border-[#e1ded4] bg-[#fdfcf9] p-6">
+        <h2 className="text-base font-semibold">小程序系统公告发布与下线</h2>
         <div className="flex flex-wrap items-end gap-3">
           <div className="min-w-[260px] flex-1">
             <label htmlFor={titleId} className="block text-xs font-medium text-[#5b645e]">
-              公告文案（将在小程序人生控制台顶部展示）
+              公告文案（将在小程序人生控制台展示）
             </label>
             <input
               id={titleId}
               type="text"
               value={annTitle}
               onChange={(e) => setAnnTitle(e.target.value)}
-              placeholder="例如：支付宝 11 月账单 CSV 表头已适配升级至 v1.1"
+              placeholder="例如：支付宝 12 月账单 CSV 表头已适配升级至 v1.1"
               className="mt-1 w-full rounded-xl border border-[#e1ded4] bg-[#f5f4ef] px-3.5 py-2 text-sm"
             />
           </div>
@@ -151,6 +239,14 @@ export default function JobsAndAnnouncementsPage() {
             <option value="feature">新特性说明</option>
             <option value="maintenance">维护预告</option>
           </select>
+          <select
+            value={annPos}
+            onChange={(e) => setAnnPos(e.target.value as typeof annPos)}
+            className="rounded-xl border border-[#e1ded4] bg-[#f5f4ef] px-3 py-2 text-sm"
+          >
+            <option value="top_bar">顶条横幅 (top_bar)</option>
+            <option value="modal">弹窗通知 (modal)</option>
+          </select>
           <button
             type="button"
             disabled={annTitle.trim().length < 2}
@@ -162,18 +258,31 @@ export default function JobsAndAnnouncementsPage() {
         </div>
 
         <ResponsiveDataTable
-          caption="系统公告历史与在线状态"
+          caption="系统公告历史与在线状态表"
           rowKey={(r) => r.id}
           rowHeader={{
             header: '公告标题',
             render: (r) => <span className="text-xs font-semibold">{r.title}</span>,
           }}
           columns={[
-            { header: '类型', render: (r) => <span className="text-xs">{r.announcement_type}</span> },
+            {
+              header: '类型 / 展示位置',
+              render: (r) => (
+                <span className="text-xs">
+                  {r.announcement_type} · <code>{r.position}</code>
+                </span>
+              ),
+            },
+            {
+              header: '发布时间',
+              render: (r) => (
+                <span className="tabular-nums text-xs text-[#5b645e]">{formatAdminDateTime(r.created_at)}</span>
+              ),
+            },
             {
               header: '状态',
               render: (r) => (
-                <span className="text-xs font-semibold">
+                <span className={`text-xs font-semibold ${r.status === 'active' ? 'text-[#1d6b52]' : 'text-[#5b645e]'}`}>
                   {r.status === 'active' ? '展示中' : '已下线'}
                 </span>
               ),
@@ -200,8 +309,8 @@ export default function JobsAndAnnouncementsPage() {
 
       <HighRiskConfirmDialog
         open={showCleanupModal}
-        title="手动补偿执行临时文件清理"
-        description="立即扫描并清理所有尚未释放的临时导入记录。"
+        title="手动执行临时存储物理清理"
+        description="立即物理删除所有活跃的临时语音存储对象并标记未释放导入任务，同事务写入审计。"
         loading={cleanupMutation.isPending}
         onClose={() => setShowCleanupModal(false)}
         onConfirm={(reason) => cleanupMutation.mutate(reason)}
@@ -209,8 +318,8 @@ export default function JobsAndAnnouncementsPage() {
 
       <HighRiskConfirmDialog
         open={showCreateAnnModal}
-        title="发布小程序顶条系统公告"
-        description={`公告内容：「${annTitle}」`}
+        title="发布小程序系统公告"
+        description={`公告内容：「${annTitle}」（位置：${annPos}）`}
         loading={createAnnMutation.isPending}
         onClose={() => setShowCreateAnnModal(false)}
         onConfirm={(reason) => createAnnMutation.mutate(reason)}

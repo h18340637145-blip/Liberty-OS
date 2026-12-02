@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { HighRiskConfirmDialog } from '@/components/HighRiskConfirmDialog';
 import { ResponsiveDataTable } from '@/components/ResponsiveDataTable';
-import { adminFetch, downloadCsvText } from '@/lib/admin-api';
+import { adminFetch, downloadCsvText, formatAdminDateTime } from '@/lib/admin-api';
 
 interface AuditLogRow {
   id: string;
@@ -54,7 +54,7 @@ export default function AuditGovernancePage() {
           <h1 className="text-2xl font-bold text-[#18201b]">内置管理员会话与不可篡改审计日志</h1>
           <p className="mt-1 text-sm text-[#5b645e]">
             <code>admin_audit_logs</code> 由 PostgreSQL 触发器硬锁拒绝一切 <code>UPDATE</code> /{' '}
-            <code>DELETE</code> 操作，确保操作轨迹 100% 只增不可删改。
+            <code>DELETE</code> 操作，并与高危业务变更同事务原子提交。
           </p>
         </div>
         <button
@@ -78,22 +78,22 @@ export default function AuditGovernancePage() {
 
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <span className="text-[#5b645e]">按模块筛选：</span>
-        {(['', '认证会话', '用户与家庭', '账单导入', '账务核对', '字典与参数', 'AI与语音', '预警与公告'] as const).map(
-          (mod) => (
-            <button
-              key={mod || 'all'}
-              type="button"
-              onClick={() => setModuleFilter(mod)}
-              className={`rounded-lg px-3 py-1 font-semibold ${
-                moduleFilter === mod
-                  ? 'bg-[#1d6b52] text-white'
-                  : 'border border-[#d4d0c4] bg-[#fdfcf9] text-[#5b645e]'
-              }`}
-            >
-              {mod || '全部模块'}
-            </button>
-          )
-        )}
+        {(
+          ['', '认证会话', '用户与家庭', '账单导入', '账务核对', '字典与参数', 'AI与语音', '预警与公告'] as const
+        ).map((mod) => (
+          <button
+            key={mod || 'all'}
+            type="button"
+            onClick={() => setModuleFilter(mod)}
+            className={`rounded-lg px-3 py-1 font-semibold ${
+              moduleFilter === mod
+                ? 'bg-[#1d6b52] text-white'
+                : 'border border-[#d4d0c4] bg-[#fdfcf9] text-[#5b645e]'
+            }`}
+          >
+            {mod || '全部模块'}
+          </button>
+        ))}
       </div>
 
       <ResponsiveDataTable
@@ -105,6 +105,20 @@ export default function AuditGovernancePage() {
         }}
         columns={[
           {
+            header: '操作时间',
+            render: (r) => (
+              <span className="tabular-nums text-xs text-[#5b645e]">{formatAdminDateTime(r.created_at)}</span>
+            ),
+          },
+          {
+            header: '管理员 / 来源 IP',
+            render: (r) => (
+              <span className="font-mono text-xs">
+                {r.actor} ({r.source_ip})
+              </span>
+            ),
+          },
+          {
             header: '模块 / 动作',
             render: (r) => (
               <span className="text-xs font-semibold">
@@ -113,12 +127,8 @@ export default function AuditGovernancePage() {
             ),
           },
           {
-            header: '目标对象 / 来源 IP',
-            render: (r) => (
-              <span className="font-mono text-xs">
-                {r.target_id} ({r.source_ip})
-              </span>
-            ),
+            header: '目标对象',
+            render: (r) => <span className="font-mono text-xs">{r.target_id}</span>,
           },
           {
             header: '操作原因',
@@ -143,7 +153,7 @@ export default function AuditGovernancePage() {
       <HighRiskConfirmDialog
         open={selectedSnapshot !== null}
         title={`审计快照对比 · ${selectedSnapshot?.action ?? ''}`}
-        description={`审计 ID：${selectedSnapshot?.id ?? ''} ｜ 原因：${selectedSnapshot?.reason ?? ''}`}
+        description={`审计 ID：${selectedSnapshot?.id ?? ''} ｜ 时间：${formatAdminDateTime(selectedSnapshot?.created_at)} ｜ 原因：${selectedSnapshot?.reason ?? ''}`}
         requireReason={false}
         confirmLabel="关闭窗口"
         onClose={() => setSelectedSnapshot(null)}

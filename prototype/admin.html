@@ -21,16 +21,20 @@
         <strong>极简管理端约定：</strong>暂不引入多管理员账号、RBAC 角色权限或外部管理员管理系统；无开放注册与找回密码入口，修改凭证请直接更新服务端环境变量。
       </div>
 
-      <form id="admin-login-form" style="display:flex;flex-direction:column;gap:12px;">
+      <form id="admin-login-form" method="post" action="#" style="display:flex;flex-direction:column;gap:12px;">
         <div class="field">
           <label for="adm-user">内置管理员账号</label>
-          <input id="adm-user" class="input" autocomplete="username" value="admin" required />
+          <input id="adm-user" name="username" class="input" autocomplete="username" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="next" value="admin" required />
         </div>
         <div class="field">
-          <label for="adm-pass">管理员密码（演示口令：<code>liberty-admin</code>）</label>
-          <input id="adm-pass" type="password" class="input" autocomplete="current-password" value="liberty-admin" required />
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <label for="adm-pass">管理员密码（演示口令：<code>liberty-admin</code>）</label>
+            <button type="button" class="btn btn-sm" id="btn-toggle-pass-vis" aria-pressed="false" aria-describedby="pass-vis-warn" style="padding:2px 8px;font-size:11px;">显示密码</button>
+          </div>
+          <span id="pass-vis-warn" class="visually-hidden">提示：切换后将在屏幕上明文显示输入的密码。</span>
+          <input id="adm-pass" name="password" type="password" class="input" autocomplete="current-password" enterkeyhint="done" value="liberty-admin" required />
         </div>
-        <div id="login-feedback"></div>
+        <div id="login-feedback" role="status" aria-live="polite"></div>
         <button type="submit" class="btn btn-primary" style="width:100%;padding:10px;">安全登录后台</button>
         <div style="display:flex;gap:8px;">
           <button type="button" class="btn btn-sm" id="btn-test-wrong-pass" style="flex:1;">测试输错密码冷却（5 次锁 15 分钟）</button>

@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
+import { getRuntimeCapabilities, resolveAllowedCorsOrigins } from './config/env';
 import type { DbAdapter } from './db/client';
 import type { AppVariables } from './middleware/auth';
 import { adminRoutes } from './routes/admin';
@@ -8,24 +9,14 @@ import { mpRoutes } from './routes/mp';
 export function createApp(db: DbAdapter): Hono<{ Variables: AppVariables }> {
   const app = new Hono<{ Variables: AppVariables }>();
 
-  const configuredOrigins = (process.env.WEB_PUBLIC_URL ?? '')
-    .split(',')
-    .map((s) => s.trim().replace(/\/+$/, ''))
-    .filter(Boolean);
-  const allowedOrigins = new Set<string>([
-    ...configuredOrigins,
-    'http://localhost:3000',
-    'https://liberty-web-liberty-d7gdoydpg92d5d766.webapps.tcloudbase.com',
-    'https://liberty-d7gdoydpg92d5d766-1317601323.tcloudbaseapp.com',
-  ]);
-
   app.use(
     '/*',
     cors({
       origin: (origin) => {
-        if (!origin) return configuredOrigins[0] || 'http://localhost:3000';
+        const allowed = new Set<string>(resolveAllowedCorsOrigins());
+        if (!origin) return Array.from(allowed)[0] || 'http://localhost:3000';
         const normalized = origin.replace(/\/+$/, '');
-        return allowedOrigins.has(normalized) ? origin : '';
+        return allowed.has(normalized) ? origin : '';
       },
       credentials: true,
       allowHeaders: ['Content-Type', 'Authorization'],
@@ -38,16 +29,21 @@ export function createApp(db: DbAdapter): Hono<{ Variables: AppVariables }> {
     await next();
   });
 
-  app.get('/', (c) =>
-    c.json({
+  app.get('/', (c) => {
+    const caps = getRuntimeCapabilities(db.driver);
+    return c.json({
       name: 'LIBERTY OS Unified API',
-      version: '1.0.0',
+      version: '1.1.0',
+      drivers: {
+        db: caps.dbDriver,
+        storage: caps.storageDriver,
+      },
       surfaces: {
         miniprogram: '/api/v1/health',
         admin: '/api/admin/v1/auth/session',
       },
-    })
-  );
+    });
+  });
 
   app.route('/api/v1', mpRoutes);
   app.route('/api/admin/v1', adminRoutes);

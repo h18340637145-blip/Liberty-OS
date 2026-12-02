@@ -1,4 +1,5 @@
-.ann-bar {
+.ann-bar,
+.lump-todo-bar {
   display: flex;
   align-items: center;
   gap: 14rpx;
@@ -6,12 +7,24 @@
   border: 1rpx solid #e2dfd5;
   border-radius: 18rpx;
   padding: 16rpx 22rpx;
-  margin-bottom: 22rpx;
+  margin-bottom: 18rpx;
+}
+
+.lump-todo-bar {
+  background: #faeae3;
+  border-color: #ebc9bc;
 }
 
 .ann-text {
   font-size: 24rpx;
   color: #1c221e;
+  flex: 1;
+}
+
+.lump-todo-text {
+  font-size: 24rpx;
+  color: #b85d3b;
+  font-weight: 500;
   flex: 1;
 }
 
@@ -34,12 +47,22 @@
 }
 
 .voice-fab {
-  background: #1d6b52;
-  color: #ffffff;
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  background: #e4f0eb;
+  color: #174c3c;
+  border: 1rpx solid #bbdccf;
   border-radius: 999rpx;
-  padding: 16rpx 28rpx;
-  font-size: 26rpx;
+  padding: 14rpx 24rpx;
+  font-size: 25rpx;
   font-weight: 600;
+}
+
+.voice-btn-icon {
+  width: 34rpx;
+  height: 34rpx;
+  flex: 0 0 34rpx;
 }
 
 .quick-grid {

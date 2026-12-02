@@ -4,9 +4,23 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
 import { HighRiskConfirmDialog } from '@/components/HighRiskConfirmDialog';
 import { ResponsiveDataTable } from '@/components/ResponsiveDataTable';
-import { adminFetch } from '@/lib/admin-api';
+import { adminFetch, formatAdminDateTime } from '@/lib/admin-api';
+
+interface AiRuleRow {
+  id: string;
+  rule_kind: string;
+  keywords: string[] | string;
+  target_category_code: string;
+  target_sub_category: string;
+  reason: string;
+  enabled?: boolean;
+}
 
 interface AiSettingsPayload {
+  asrModel?: string;
+  asrPrimaryModel?: string | null;
+  asrFallbackModel?: string | null;
+  activeAsrSummary?: string;
   runtimeConfig: {
     fast_model: string;
     pro_model: string;
@@ -14,14 +28,7 @@ interface AiSettingsPayload {
     emergency_fallback: boolean;
     daily_user_quota: number;
   } | null;
-  rules: Array<{
-    id: string;
-    rule_kind: string;
-    keywords: string[];
-    target_category_code: string;
-    target_sub_category: string;
-    reason: string;
-  }>;
+  rules: AiRuleRow[];
   hotwords: string[];
 }
 
@@ -31,9 +38,22 @@ interface AiUsageLogRow {
   task_type: string;
   model_name: string;
   latency_ms: number;
+  input_tokens: number;
+  output_tokens: number;
   status: string;
   degrade_reason: string | null;
   sanitized_hits: number;
+  created_at: string;
+}
+
+function parseKeywords(raw: string[] | string): string[] {
+  if (Array.isArray(raw)) return raw;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? parsed.map(String) : [];
+  } catch {
+    return [];
+  }
 }
 
 export default function AiGovernancePage() {
@@ -41,8 +61,8 @@ export default function AiGovernancePage() {
   const testInputId = useId();
   const testFormRef = useRef<HTMLFormElement | null>(null);
 
-  const [testPhrase, setTestPhrase] = useState('猫保险续费 380');
-  const [selectedCat, setSelectedCat] = useState('cat');
+  const [testPhrase, setTestPhrase] = useState('父母百万医疗险续费 380');
+  const [selectedCat, setSelectedCat] = useState('medical');
   const [testResult, setTestResult] = useState<{
     status: string;
     suggestedCategoryCode: string;
@@ -98,9 +118,9 @@ export default function AiGovernancePage() {
       },
     });
     setTestResult(res);
+    void qc.invalidateQueries({ queryKey: ['admin-ai-logs'] });
   };
 
-  // IME-safe Enter-to-submit for Chinese/Japanese/Korean input methods (including Safari keyCode 229 fallback)
   const handleTextareaKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();
@@ -131,15 +151,19 @@ export default function AiGovernancePage() {
     onSuccess: () => {
       setShowSaveModal(false);
       void qc.invalidateQueries({ queryKey: ['admin-ai-settings'] });
+      void qc.invalidateQueries({ queryKey: ['admin-audit-logs'] });
     },
   });
+
+  const asrSummary =
+    settingsQuery.data?.activeAsrSummary ?? settingsQuery.data?.asrModel ?? 'glm-asr-2512（主）';
 
   return (
     <div className="space-y-6">
       <header>
-        <h1 className="text-2xl font-bold text-[#18201b]">AI 分类纠错规则、ASR 热词与熔断治理</h1>
+        <h1 className="text-2xl font-bold text-[#18201b]">AI 服务、语音转写与归类规则管理</h1>
         <p className="mt-1 text-sm text-[#5b645e]">
-          调用日志严格零原文、零音频落盘，仅记录脱敏命中次数、耗时与 6s 超时熔断原因。
+          小程序录音存入私有 <code>voice</code> 桶，优先调用智谱语音识别（<code>glm-asr-2512</code>，支持 MP3 直传与 M4A/AAC 自动转码）并在异常时回退腾讯云一句话识别，随后由智谱文本模型按字典输出多笔草稿卡。
         </p>
       </header>
 
@@ -159,7 +183,7 @@ export default function AiGovernancePage() {
                 value={testPhrase}
                 onChange={(e) => setTestPhrase(e.target.value)}
                 onKeyDown={handleTextareaKeyDown}
-                placeholder="输入如：猫保险续费 380 / 驱虫药 / 买药"
+                placeholder="输入如：父母百万医疗险续费 380 / 今天花 5 块钱买了两根油条 / 买资料 80"
                 className="mt-1 w-full rounded-xl border border-[#e1ded4] bg-[#f5f4ef] px-3.5 py-2 text-sm"
               />
             </div>
@@ -171,10 +195,16 @@ export default function AiGovernancePage() {
                   onChange={(e) => setSelectedCat(e.target.value)}
                   className="mt-1 w-full rounded-xl border border-[#e1ded4] bg-[#f5f4ef] px-3 py-2 text-sm"
                 >
-                  <option value="cat">养猫 (cat)</option>
+                  <option value="medical">医疗 (medical)</option>
                   <option value="insurance">保险 (insurance)</option>
                   <option value="dining">餐饮 (dining)</option>
+                  <option value="housing">居住 (housing)</option>
+                  <option value="transport">交通 (transport)</option>
                   <option value="lifestyle">生活与娱乐 (lifestyle)</option>
+                  <option value="travel">旅行 (travel)</option>
+                  <option value="homecoming">回家探亲 (homecoming)</option>
+                  <option value="startup">个人创业 (startup)</option>
+                  <option value="learning">个人提升 (learning)</option>
                 </select>
               </label>
               <button
@@ -198,9 +228,66 @@ export default function AiGovernancePage() {
         ) : null}
       </section>
 
-      <section className="rounded-2xl border border-[#e1ded4] bg-[#fdfcf9] p-6 space-y-4">
+      <ResponsiveDataTable
+        caption="确定性归类与冲突纠错规则表"
+        rowKey={(r) => r.id}
+        rowHeader={{
+          header: '规则 ID',
+          render: (r) => <span className="font-mono text-xs font-bold">{r.id}</span>,
+        }}
+        columns={[
+          {
+            header: '规则类型',
+            render: (r) => (
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                  r.rule_kind === 'conflict'
+                    ? 'bg-[#faeae3] text-[#b85d3b]'
+                    : r.rule_kind === 'ambiguous'
+                      ? 'bg-[#efede6] text-[#5b645e]'
+                      : 'bg-[#e5f1ec] text-[#1d6b52]'
+                }`}
+              >
+                {r.rule_kind}
+              </span>
+            ),
+          },
+          {
+            header: '触发关键词',
+            render: (r) => (
+              <div className="flex flex-wrap gap-1">
+                {parseKeywords(r.keywords).map((kw) => (
+                  <code key={kw} className="rounded bg-[#f5f4ef] px-1.5 py-0.5 text-xs">
+                    {kw}
+                  </code>
+                ))}
+              </div>
+            ),
+          },
+          {
+            header: '指向分类 → 子类',
+            render: (r) => (
+              <span className="font-mono text-xs font-semibold text-[#1d6b52]">
+                {r.target_category_code} → {r.target_sub_category}
+              </span>
+            ),
+          },
+          {
+            header: '建议说明',
+            render: (r) => <span className="text-xs">{r.reason}</span>,
+          },
+        ]}
+        rows={settingsQuery.data?.rules ?? []}
+      />
+
+      <section className="space-y-4 rounded-2xl border border-[#e1ded4] bg-[#fdfcf9] p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-base font-semibold">模型路由、6s 超时熔断与 ASR 记账热词</h2>
+          <div>
+            <h2 className="text-base font-semibold">模型路由、超时熔断与 ASR 记账热词</h2>
+            <p className="mt-0.5 text-xs text-[#5b645e]">
+              当前服务端语音转写 (ASR) 实际路由：<code className="font-mono">{asrSummary}</code>
+            </p>
+          </div>
           <button
             type="button"
             onClick={() => setShowSaveModal(true)}
@@ -210,13 +297,28 @@ export default function AiGovernancePage() {
           </button>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <label className="block text-xs font-medium text-[#5b645e]">
             实时拆卡/分类快模型
             <input
               type="text"
               value={fastModel}
               onChange={(e) => setFastModel(e.target.value)}
+              autoCorrect="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              className="mt-1 w-full rounded-xl border border-[#e1ded4] bg-[#f5f4ef] px-3 py-2 text-sm font-mono"
+            />
+          </label>
+          <label className="block text-xs font-medium text-[#5b645e]">
+            高阶月度复盘模型（二期预留）
+            <input
+              type="text"
+              value={proModel}
+              onChange={(e) => setProModel(e.target.value)}
+              autoCorrect="off"
+              autoCapitalize="off"
+              spellCheck={false}
               className="mt-1 w-full rounded-xl border border-[#e1ded4] bg-[#f5f4ef] px-3 py-2 text-sm font-mono"
             />
           </label>
@@ -252,7 +354,7 @@ export default function AiGovernancePage() {
 
         <div>
           <label className="block text-xs font-medium text-[#5b645e]">
-            腾讯云 ASR 语音热词表（逗号分隔）
+            语音识别 (ASR) 记账热词（智谱与腾讯云共用，用逗号分隔）
             <textarea
               rows={2}
               value={hotwordsText}
@@ -263,43 +365,49 @@ export default function AiGovernancePage() {
         </div>
       </section>
 
-      <section className="space-y-3">
-        <h2 className="text-base font-semibold">AI 脱敏调用监控日志（零原文存储）</h2>
-        <ResponsiveDataTable
-          caption="AI 与语音拆卡脱敏调用日志"
-          rowKey={(r) => r.id}
-          rowHeader={{
-            header: '请求 ID',
-            render: (r) => <span className="font-mono text-xs">{r.request_id}</span>,
-          }}
-          columns={[
-            { header: '任务类型', render: (r) => <span className="text-xs">{r.task_type}</span> },
-            { header: '模型', render: (r) => <span className="font-mono text-xs">{r.model_name}</span> },
-            {
-              header: '耗时 / 脱敏命中',
-              render: (r) => (
-                <span className="tabular-nums text-xs">
-                  {r.latency_ms} ms · 拦截敏感词 {r.sanitized_hits} 处
-                </span>
-              ),
-            },
-            {
-              header: '状态与降级说明',
-              render: (r) => (
-                <span className="text-xs">
-                  {r.status} {r.degrade_reason ? `(${r.degrade_reason})` : ''}
-                </span>
-              ),
-            },
-          ]}
-          rows={logsQuery.data?.logs ?? []}
-        />
-      </section>
+      <ResponsiveDataTable
+        caption="AI 与语音转写脱敏调用监控日志表（零原文存储）"
+        rowKey={(r) => r.id}
+        rowHeader={{
+          header: '请求 ID',
+          render: (r) => <span className="font-mono text-xs">{r.request_id}</span>,
+        }}
+        columns={[
+          {
+            header: '调用时间',
+            render: (r) => (
+              <span className="tabular-nums text-xs text-[#5b645e]">{formatAdminDateTime(r.created_at)}</span>
+            ),
+          },
+          { header: '任务类型', render: (r) => <span className="text-xs">{r.task_type}</span> },
+          { header: '实际调用模型', render: (r) => <span className="font-mono text-xs">{r.model_name}</span> },
+          {
+            header: '耗时 / Token / 脱敏',
+            render: (r) => (
+              <span className="tabular-nums text-xs">
+                {r.latency_ms} ms · {r.input_tokens}/{r.output_tokens} tok · 脱敏 {r.sanitized_hits} 处
+              </span>
+            ),
+          },
+          {
+            header: '执行状态与降级说明',
+            render: (r) => (
+              <span className="text-xs">
+                <strong className={r.status === 'success' ? 'text-[#1d6b52]' : 'text-[#b85d3b]'}>
+                  {r.status}
+                </strong>
+                {r.degrade_reason ? ` (${r.degrade_reason})` : ''}
+              </span>
+            ),
+          },
+        ]}
+        rows={logsQuery.data?.logs ?? []}
+      />
 
       <HighRiskConfirmDialog
         open={showSaveModal}
         title="保存 AI 运行时路由、熔断与 ASR 热词"
-        description={`快模型 ${fastModel}，超时阈值 ${timeoutMs}ms，全局紧急降级：${
+        description={`快模型 ${fastModel}，复盘模型 ${proModel}，超时阈值 ${timeoutMs}ms，全局紧急降级：${
           emergencyFallback ? '开启' : '关闭'
         }。`}
         danger={emergencyFallback}

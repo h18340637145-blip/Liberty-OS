@@ -15,6 +15,8 @@ COPY cloudbase/migrations ./cloudbase/migrations
 RUN pnpm --filter @liberty/shared build && pnpm --filter @liberty/api build
 
 FROM node:22-alpine AS runner
+RUN sed -i 's/dl-cdn.alpinelinux.org/mirrors.cloud.tencent.com/g' /etc/apk/repositories && \
+    apk add --no-cache ffmpeg
 WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=3001

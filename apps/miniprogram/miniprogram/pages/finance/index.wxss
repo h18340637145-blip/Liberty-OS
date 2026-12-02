@@ -14,12 +14,40 @@
 }
 
 .voice-chip {
-  background: #1d6b52;
-  color: #ffffff;
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  background: #e4f0eb;
+  color: #174c3c;
+  border: 1rpx solid #bbdccf;
   border-radius: 999rpx;
-  padding: 12rpx 26rpx;
+  padding: 12rpx 24rpx;
   font-size: 24rpx;
   font-weight: 600;
+}
+
+.voice-btn-icon {
+  width: 32rpx;
+  height: 32rpx;
+  flex: 0 0 32rpx;
+}
+
+.lump-remind-banner {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  background: #faeae3;
+  border: 1rpx solid #ebc9bc;
+  border-radius: 16rpx;
+  padding: 14rpx 20rpx;
+  margin-bottom: 18rpx;
+}
+
+.lump-remind-text {
+  font-size: 23rpx;
+  color: #b85d3b;
+  font-weight: 500;
+  flex: 1;
 }
 
 .sub-tabs {
@@ -170,6 +198,7 @@
 .cal-link {
   font-size: 24rpx;
   color: #1d6b52;
+  font-weight: 600;
   margin-top: 6rpx;
 }
 
@@ -183,6 +212,40 @@
   font-size: 25rpx;
   color: #1c221e;
   margin-bottom: 10rpx;
+}
+
+.lump-mode-tabs {
+  display: flex;
+  background: #eeece4;
+  border-radius: 14rpx;
+  padding: 6rpx;
+  margin: 10rpx 0 14rpx;
+}
+
+.lump-mode-tab {
+  flex: 1;
+  text-align: center;
+  padding: 12rpx 0;
+  font-size: 24rpx;
+  color: #5a625c;
+  border-radius: 10rpx;
+}
+
+.lump-mode-tab-on {
+  background: #fdfcf9;
+  color: #1d6b52;
+  font-weight: 600;
+}
+
+.lump-preview-strip {
+  display: flex;
+  justify-content: space-between;
+  background: #eeece4;
+  border-radius: 12rpx;
+  padding: 12rpx 16rpx;
+  font-size: 22rpx;
+  color: #1c221e;
+  margin-top: 12rpx;
 }
 
 .prog-item {
@@ -228,6 +291,28 @@
   font-weight: 600;
 }
 
+.cal-summary {
+  background: #eeece4;
+  border-radius: 12rpx;
+  padding: 14rpx 18rpx;
+  font-size: 24rpx;
+  color: #1c221e;
+  margin-bottom: 16rpx;
+}
+
+.cal-check-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10rpx;
+  margin: 8rpx 0 16rpx;
+}
+
+.cal-check-label {
+  font-size: 23rpx;
+  color: #5a625c;
+  flex: 1;
+}
+
 .mt-12 {
   margin-top: 14rpx;
 }
@@ -260,6 +345,7 @@
   font-size: 26rpx;
   color: #5a625c;
   margin-bottom: 20rpx;
+  line-height: 1.55;
 }
 
 .modal-actions {

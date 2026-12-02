@@ -1,6 +1,7 @@
 Component({
   data: {
     selected: 0,
+    hidden: false,
     list: [
       { pagePath: '/pages/console/index', text: '人生控制台' },
       { pagePath: '/pages/finance/index', text: '财务中心' },

@@ -5,7 +5,7 @@ import { useId, useState } from 'react';
 import { AccessibleTabs } from '@/components/AccessibleTabs';
 import { HighRiskConfirmDialog } from '@/components/HighRiskConfirmDialog';
 import { ResponsiveDataTable } from '@/components/ResponsiveDataTable';
-import { adminFetch, downloadCsvText } from '@/lib/admin-api';
+import { adminFetch, downloadCsvText, formatAdminDateTime } from '@/lib/admin-api';
 
 interface ImportJobRow {
   id: string;
@@ -16,9 +16,13 @@ interface ImportJobRow {
   detected_encoding: string | null;
   total_rows: number;
   imported_rows: number;
+  skipped_rows: number;
   duplicate_rows: number;
+  error_rows: number;
   status: string;
+  error_message: string | null;
   cleaned_at: string | null;
+  created_at: string;
 }
 
 interface ParserTemplateRow {
@@ -36,6 +40,23 @@ interface ReconcileCheckItem {
   name: string;
   passed: boolean;
   summary: string;
+}
+
+interface ReconciliationRunRow {
+  id: string;
+  ledger_id: string;
+  run_mode: 'readonly_check' | 'controlled_recalc';
+  has_diff: boolean;
+  reason: string | null;
+  created_at: string;
+}
+
+interface AdminExportJobRow {
+  id: string;
+  report_month: string;
+  row_count: number;
+  reason: string;
+  created_at: string;
 }
 
 const DEFAULT_SAMPLE_CSV = [
@@ -76,6 +97,12 @@ export default function ReconcileGovernancePage() {
     queryFn: () => adminFetch<{ jobs: ImportJobRow[] }>('/imports'),
   });
 
+  const runsQuery = useQuery({
+    queryKey: ['admin-reconcile-runs'],
+    queryFn: () =>
+      adminFetch<{ runs: ReconciliationRunRow[]; exportJobs: AdminExportJobRow[] }>('/reconcile/runs'),
+  });
+
   const templatesQuery = useQuery({
     queryKey: ['admin-parser-templates'],
     queryFn: () => adminFetch<{ templates: ParserTemplateRow[] }>('/parser-templates'),
@@ -87,6 +114,7 @@ export default function ReconcileGovernancePage() {
     onSuccess: () => {
       setCleanJobId(null);
       void qc.invalidateQueries({ queryKey: ['admin-imports'] });
+      void qc.invalidateQueries({ queryKey: ['admin-audit-logs'] });
     },
   });
 
@@ -96,7 +124,10 @@ export default function ReconcileGovernancePage() {
         method: 'POST',
         jsonBody: { ledgerId },
       }),
-    onSuccess: (res) => setCheckResult(res),
+    onSuccess: (res) => {
+      setCheckResult(res);
+      void qc.invalidateQueries({ queryKey: ['admin-reconcile-runs'] });
+    },
   });
 
   const recalcMutation = useMutation({
@@ -107,6 +138,8 @@ export default function ReconcileGovernancePage() {
       }),
     onSuccess: () => {
       setShowRecalcModal(false);
+      void qc.invalidateQueries({ queryKey: ['admin-reconcile-runs'] });
+      void qc.invalidateQueries({ queryKey: ['admin-audit-logs'] });
       if (ledgerIdInput.trim()) {
         checkMutation.mutate(ledgerIdInput.trim());
       }
@@ -121,6 +154,8 @@ export default function ReconcileGovernancePage() {
       }),
     onSuccess: (csvText) => {
       setShowExportModal(false);
+      void qc.invalidateQueries({ queryKey: ['admin-reconcile-runs'] });
+      void qc.invalidateQueries({ queryKey: ['admin-audit-logs'] });
       downloadCsvText(`liberty-aggregated-${exportMonth}.csv`, csvText);
     },
   });
@@ -180,15 +215,16 @@ export default function ReconcileGovernancePage() {
     onSuccess: () => {
       setShowPublishTplModal(false);
       void qc.invalidateQueries({ queryKey: ['admin-parser-templates'] });
+      void qc.invalidateQueries({ queryKey: ['admin-audit-logs'] });
     },
   });
 
   return (
     <div className="space-y-6">
       <header>
-        <h1 className="text-2xl font-bold text-[#18201b]">离线账单导入监控与一期账务核对</h1>
+        <h1 className="text-2xl font-bold text-[#18201b]">账务核对、账单导入与数据处理中心</h1>
         <p className="mt-1 text-sm text-[#5b645e]">
-          支持一期 4 项只读一致性校验、仅重算派生汇总缓存（严禁手工篡改用户原始流水金额）及热发布解析模板。
+          支持一期 4 项只读一致性校验、受控派生汇总缓存重算（严禁手工篡改用户原始流水金额）、聚合报表导出留痕及解析模板热发布。
         </p>
       </header>
 
@@ -261,12 +297,62 @@ export default function ReconcileGovernancePage() {
                   ) : null}
                 </section>
 
-                <section className="rounded-2xl border border-[#e1ded4] bg-[#fdfcf9] p-6">
-                  <h2 className="text-base font-semibold text-[#18201b]">导出平台级脱敏月度聚合 CSV</h2>
-                  <p className="mt-1 text-xs text-[#5b645e]">
-                    仅按 5 大预算桶汇总平台笔数与总额，零个人明细、零用户标识。
-                  </p>
-                  <div className="mt-3 flex flex-wrap items-end gap-3">
+                <ResponsiveDataTable
+                  caption="账本对账检查与受控重算历史记录表"
+                  rowKey={(r) => r.id}
+                  rowHeader={{
+                    header: '对账记录 ID',
+                    render: (r) => <span className="font-mono text-xs">{r.id}</span>,
+                  }}
+                  columns={[
+                    {
+                      header: '目标账本 ID',
+                      render: (r) => <span className="font-mono text-xs">{r.ledger_id}</span>,
+                    },
+                    {
+                      header: '执行模式',
+                      render: (r) => (
+                        <span className="text-xs font-semibold">
+                          {r.run_mode === 'controlled_recalc' ? '受控缓存重算' : '只读核对'}
+                        </span>
+                      ),
+                    },
+                    {
+                      header: '结果状态',
+                      render: (r) => (
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                            !r.has_diff ? 'bg-[#e5f1ec] text-[#1d6b52]' : 'bg-[#faeae3] text-[#b85d3b]'
+                          }`}
+                        >
+                          {!r.has_diff ? '无偏差' : '发现偏差'}
+                        </span>
+                      ),
+                    },
+                    {
+                      header: '操作原因',
+                      render: (r) => <span className="text-xs">{r.reason || '常规只读巡检'}</span>,
+                    },
+                    {
+                      header: '执行时间',
+                      render: (r) => (
+                        <span className="tabular-nums text-xs text-[#5b645e]">
+                          {formatAdminDateTime(r.created_at)}
+                        </span>
+                      ),
+                    },
+                  ]}
+                  rows={runsQuery.data?.runs ?? []}
+                />
+
+                <section className="space-y-4 rounded-2xl border border-[#e1ded4] bg-[#fdfcf9] p-6">
+                  <div>
+                    <h2 className="text-base font-semibold text-[#18201b]">导出平台级脱敏月度聚合 CSV</h2>
+                    <p className="mt-1 text-xs text-[#5b645e]">
+                      仅按 5 大预算桶汇总平台笔数与总额，零个人明细、零用户标识，导出记录同步落表。
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-end gap-3">
                     <div>
                       <label htmlFor={exportMonthId} className="block text-xs font-medium text-[#5b645e]">
                         目标月份
@@ -287,16 +373,45 @@ export default function ReconcileGovernancePage() {
                       登记原因并下载聚合 CSV
                     </button>
                   </div>
+
+                  <ResponsiveDataTable
+                    caption="平台脱敏月度聚合报表导出留痕表"
+                    rowKey={(r) => r.id}
+                    rowHeader={{
+                      header: '导出任务 ID',
+                      render: (r) => <span className="font-mono text-xs">{r.id}</span>,
+                    }}
+                    columns={[
+                      {
+                        header: '报表月份',
+                        render: (r) => <span className="tabular-nums text-xs font-semibold">{r.report_month}</span>,
+                      },
+                      {
+                        header: '聚合桶组数',
+                        render: (r) => <span className="tabular-nums text-xs">{r.row_count} 组</span>,
+                      },
+                      { header: '登记原因', render: (r) => <span className="text-xs">{r.reason}</span> },
+                      {
+                        header: '导出时间',
+                        render: (r) => (
+                          <span className="tabular-nums text-xs text-[#5b645e]">
+                            {formatAdminDateTime(r.created_at)}
+                          </span>
+                        ),
+                      },
+                    ]}
+                    rows={runsQuery.data?.exportJobs ?? []}
+                  />
                 </section>
               </div>
             ),
           },
           {
             id: 'imports',
-            label: '离线账单导入任务监控',
+            label: '离线账单导入任务监控表',
             content: (
               <ResponsiveDataTable
-                caption="离线微信与支付宝账单导入监控记录"
+                caption="离线微信与支付宝账单导入监控记录表"
                 rowKey={(r) => r.id}
                 rowHeader={{
                   header: '任务 ID',
@@ -304,7 +419,11 @@ export default function ReconcileGovernancePage() {
                 }}
                 columns={[
                   {
-                    header: '来源 / 模板版本',
+                    header: '所属账本 ID',
+                    render: (r) => <span className="font-mono text-xs">{r.ledger_id}</span>,
+                  },
+                  {
+                    header: '来源 / 模板 / 编码',
                     render: (r) => (
                       <span className="text-xs">
                         {r.source} · {r.parser_template_version} ({r.detected_encoding ?? r.file_format})
@@ -312,22 +431,38 @@ export default function ReconcileGovernancePage() {
                     ),
                   },
                   {
-                    header: '行数统计',
+                    header: '行数明细（总/入账/标重/跳过/异常）',
                     render: (r) => (
                       <span className="tabular-nums text-xs">
-                        共 {r.total_rows} / 入账 {r.imported_rows} / 标重 {r.duplicate_rows}
+                        共 {r.total_rows} · 入 {r.imported_rows} · 重 {r.duplicate_rows} · 跳 {r.skipped_rows ?? 0} · 错{' '}
+                        {r.error_rows ?? 0}
                       </span>
                     ),
                   },
                   {
                     header: '状态',
-                    render: (r) => <span className="text-xs font-semibold">{r.status}</span>,
+                    render: (r) => (
+                      <span className="text-xs font-semibold">
+                        {r.status}
+                        {r.error_message ? ` (${r.error_message})` : ''}
+                      </span>
+                    ),
                   },
                   {
-                    header: '临时文件清理',
+                    header: '导入时间',
+                    render: (r) => (
+                      <span className="tabular-nums text-xs text-[#5b645e]">
+                        {formatAdminDateTime(r.created_at)}
+                      </span>
+                    ),
+                  },
+                  {
+                    header: '临时对象清理',
                     render: (r) =>
                       r.cleaned_at ? (
-                        <span className="text-xs text-[#1d6b52]">已清理</span>
+                        <span className="tabular-nums text-xs text-[#1d6b52]">
+                          已清理 ({formatAdminDateTime(r.cleaned_at)})
+                        </span>
                       ) : (
                         <button
                           type="button"
@@ -438,7 +573,7 @@ export default function ReconcileGovernancePage() {
       <HighRiskConfirmDialog
         open={cleanJobId !== null}
         title="强制清理滞留临时账单对象"
-        description={`确认立即标记并清理导入任务 ${cleanJobId ?? ''} 关联的临时上传文件？`}
+        description={`确认立即物理删除并标记导入任务 ${cleanJobId ?? ''} 关联的临时上传文件？`}
         danger
         loading={cleanTempMutation.isPending}
         onClose={() => setCleanJobId(null)}

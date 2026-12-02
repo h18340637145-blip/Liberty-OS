@@ -21,6 +21,7 @@ interface AccountView {
   name: string;
   accountType: 'debit_card' | 'cash';
   pendingInitial: boolean;
+  currentBalanceCents: number;
   balanceYuan: string;
 }
 
@@ -45,14 +46,20 @@ interface BucketProgressView {
   annualRolloverYuan: string;
 }
 
-const FALLBACK_CATEGORIES: CategoryOption[] = [
-  { code: 'dining', name: '餐饮', direction: 'expense', subCategories: ['日常用餐', '食材', '咖啡茶饮'] },
-  { code: 'housing', name: '居住', direction: 'expense', subCategories: ['房租', '水电燃气', '物业'] },
-  { code: 'transport', name: '交通', direction: 'expense', subCategories: ['公共交通', '打车', '高铁机票'] },
-  { code: 'lifestyle', name: '生活与娱乐', direction: 'expense', subCategories: ['日常消费', '游戏', '服饰鞋包'] },
-  { code: 'insurance', name: '保险', direction: 'expense', subCategories: ['本人', '家人', '猫'] },
-  { code: 'cat', name: '养猫', direction: 'expense', subCategories: ['猫粮零食', '猫砂用品', '就诊'] },
-  { code: 'startup', name: '个人创业', direction: 'expense', subCategories: ['SaaS 与工具', '云资源'] },
+const EXPENSE_FALLBACK_CATEGORIES: CategoryOption[] = [
+  { code: 'dining', name: '餐饮', direction: 'expense', subCategories: ['日常用餐', '食材', '聚餐'] },
+  { code: 'housing', name: '居住', direction: 'expense', subCategories: ['房租', '物业', '水电燃气'] },
+  { code: 'transport', name: '交通', direction: 'expense', subCategories: ['公共交通', '打车', '用车'] },
+  { code: 'lifestyle', name: '生活与娱乐', direction: 'expense', subCategories: ['美妆', '衣鞋', '零食', '兴趣体验', '游戏', '数字内容'] },
+  { code: 'travel', name: '旅行', direction: 'expense', subCategories: ['交通', '住宿', '游玩'] },
+  { code: 'homecoming', name: '回家探亲', direction: 'expense', subCategories: ['往返交通', '途中住宿'] },
+  { code: 'insurance', name: '保险', direction: 'expense', subCategories: ['本人', '长辈'] },
+  { code: 'medical', name: '医疗', direction: 'expense', subCategories: ['药品', '门诊检查', '治疗'] },
+  { code: 'startup', name: '个人创业', direction: 'expense', subCategories: ['服务器', '域名', 'SaaS 与工具'] },
+  { code: 'learning', name: '个人提升', direction: 'expense', subCategories: ['课程', '知识付费', '学习工具'] },
+];
+
+const INCOME_CATEGORIES: CategoryOption[] = [
   { code: 'salary', name: '工资薪金', direction: 'income', subCategories: ['工资收入'] },
   { code: 'bonus', name: '奖金补贴', direction: 'income', subCategories: ['季度奖', '年终奖'] },
 ];
@@ -67,10 +74,11 @@ Page({
     amountYuan: '',
     occurredOn: new Date().toISOString().slice(0, 10),
     titleInput: '',
-    categoryOptions: FALLBACK_CATEGORIES,
+    expenseCategories: EXPENSE_FALLBACK_CATEGORIES,
+    categoryOptions: EXPENSE_FALLBACK_CATEGORIES,
     selectedCatIdx: 0,
     currentCategoryCode: 'dining',
-    subCategoryOptions: FALLBACK_CATEGORIES[0]!.subCategories,
+    subCategoryOptions: EXPENSE_FALLBACK_CATEGORIES[0]!.subCategories,
     selectedSubIdx: 0,
 
     bonusPeriodOptions: ['2026-Q1', '2026-Q2', '2026-Q3', '2026-Q4', '2026'],
@@ -92,8 +100,11 @@ Page({
 
     transactions: [] as TransactionView[],
     hasActiveLumpSum: false,
+    lumpSumCalibrationPending: false,
     lumpResidualYuan: '0.00',
     showLumpDedupeModal: false,
+    showLumpCalibratePromptModal: false,
+    lastSavedLumpResidualYuan: '0.00',
 
     newAccName: '',
     accTypeLabels: ['银行储蓄卡', '现金账户'],
@@ -101,15 +112,23 @@ Page({
     newAccInitialYuan: '',
     calibratingAccId: '',
     calibratingAccName: '',
+    calibratingBookCents: 0,
+    calibratingBookYuan: '0.00',
     calibrateActualYuan: '',
+    calibratingDiffYuan: '0.00',
+    calibrateIncludeInUncategorized: false,
 
+    itemizedExpenseCents: 0,
     itemizedExpenseYuan: '0.00',
     reportTotalYuan: '0.00',
     monthCashflowIncomeYuan: '0.00',
     annualIncomeYuan: '0.00',
     gameBudgetText: '',
     bucketProgress: [] as BucketProgressView[],
+    lumpMode: 'full' as 'full' | 'diff',
     lumpTotalInputYuan: '',
+    lumpPreviewDiffYuan: '0.00',
+    lumpPreviewReportYuan: '0.00',
 
     importSourceLabels: ['微信离线账单', '支付宝离线账单'],
     importSourceCodes: ['wechat_offline', 'alipay_offline'] as const,
@@ -131,8 +150,10 @@ Page({
   },
 
   onShow() {
-    const tabBar = this.getTabBar?.() as { setData?: (d: { selected: number }) => void } | undefined;
-    tabBar?.setData?.({ selected: 1 });
+    const tabBar = this.getTabBar?.() as
+      | { setData?: (d: { selected: number; hidden?: boolean }) => void }
+      | undefined;
+    tabBar?.setData?.({ selected: 1, hidden: Boolean(this.data.voiceVisible) });
     const jumpTab = wx.getStorageSync('liberty_finance_initial_tab');
     if (jumpTab === 'accounts' || jumpTab === 'import') {
       wx.removeStorageSync('liberty_finance_initial_tab');
@@ -144,15 +165,19 @@ Page({
   async onReloadAll() {
     const boot = (await syncBootstrapConfig()) ?? getCachedBootstrap();
     if (boot && boot.categories.length > 0) {
-      const mapped: CategoryOption[] = boot.categories.map((c) => ({
-        code: c.code,
-        name: c.name,
-        direction: c.direction,
-        subCategories: Array.isArray(c.sub_categories) ? c.sub_categories : ['默认子类'],
-      }));
-      const first = mapped[0]!;
+      const mappedExpense: CategoryOption[] = boot.categories
+        .filter((c) => c.code !== 'cat')
+        .map((c) => ({
+          code: c.code,
+          name: c.name,
+          direction: 'expense',
+          subCategories: Array.isArray(c.sub_categories) ? c.sub_categories : ['默认子类'],
+        }));
+      const activePool = this.data.direction === 'income' ? INCOME_CATEGORIES : mappedExpense;
+      const first = activePool[0]!;
       this.setData({
-        categoryOptions: mapped,
+        expenseCategories: mappedExpense,
+        categoryOptions: activePool,
         selectedCatIdx: 0,
         currentCategoryCode: first.code,
         subCategoryOptions: first.subCategories,
@@ -180,6 +205,7 @@ Page({
           name: a.name,
           accountType: a.accountType,
           pendingInitial: a.pendingInitial,
+          currentBalanceCents: Number(a.currentBalanceCents),
           balanceYuan: centsToYuanText(a.currentBalanceCents),
         })),
       });
@@ -237,8 +263,10 @@ Page({
         }>;
         gameSubBudget: { budgetCents: number | null; spentCents: number };
         monthlyExpenseReport: {
+          supplementMode?: 'full' | 'diff';
           itemizedExpenseCents: number;
           lumpSumResidualCents: number;
+          lumpSumCalibrationPending?: boolean;
           reportTotalExpenseCents: number;
         };
         incomeSummary: {
@@ -247,10 +275,17 @@ Page({
         };
       }>({ path: `/finance/summary?month=${this.data.selectedMonth}` });
 
+      const itemizedCents = Number(res.monthlyExpenseReport.itemizedExpenseCents);
+      const residualCents = Number(res.monthlyExpenseReport.lumpSumResidualCents);
       this.setData({
-        itemizedExpenseYuan: centsToYuanText(res.monthlyExpenseReport.itemizedExpenseCents),
-        lumpResidualYuan: centsToYuanText(res.monthlyExpenseReport.lumpSumResidualCents),
+        lumpMode: res.monthlyExpenseReport.supplementMode === 'diff' ? 'diff' : this.data.lumpMode,
+        itemizedExpenseCents: itemizedCents,
+        itemizedExpenseYuan: centsToYuanText(itemizedCents),
+        lumpResidualYuan: centsToYuanText(residualCents),
+        lumpPreviewDiffYuan: centsToYuanText(residualCents),
+        lumpSumCalibrationPending: Boolean(res.monthlyExpenseReport.lumpSumCalibrationPending),
         reportTotalYuan: centsToYuanText(res.monthlyExpenseReport.reportTotalExpenseCents),
+        lumpPreviewReportYuan: centsToYuanText(res.monthlyExpenseReport.reportTotalExpenseCents),
         monthCashflowIncomeYuan: centsToYuanText(res.incomeSummary.monthCashflowIncomeCents),
         annualIncomeYuan: centsToYuanText(res.incomeSummary.annualIncomeCents),
         gameBudgetText:
@@ -292,7 +327,17 @@ Page({
 
   onDirectionTap(e: WechatMiniprogram.BaseEvent) {
     const dir = (e.currentTarget.dataset as { dir: 'expense' | 'income' | 'self_transfer' }).dir;
-    this.setData({ direction: dir });
+    const pool = dir === 'income' ? INCOME_CATEGORIES : this.data.expenseCategories;
+    const first = pool[0]!;
+    this.setData({
+      direction: dir,
+      categoryOptions: pool,
+      selectedCatIdx: 0,
+      currentCategoryCode: first.code,
+      subCategoryOptions: first.subCategories,
+      selectedSubIdx: 0,
+      aiAdviceReason: '',
+    });
   },
 
   onAmountInput(e: WechatMiniprogram.Input) {
@@ -406,12 +451,13 @@ Page({
     this.setData({ showLumpDedupeModal: false });
     void this.submitTransaction(true);
   },
+  onAlreadyRecordedViewList() {
+    this.setData({ showLumpDedupeModal: false, activeTab: 'entry' });
+    wx.showToast({ title: '已保留原流水，未重复记账', icon: 'none' });
+  },
   onSubmitIndependentExpense() {
     this.setData({ showLumpDedupeModal: false });
     void this.submitTransaction(false);
-  },
-  onCancelLumpModal() {
-    this.setData({ showLumpDedupeModal: false });
   },
 
   async submitTransaction(deductFromLumpSum: boolean) {
@@ -504,48 +550,146 @@ Page({
 
   onOpenCalibrate(e: WechatMiniprogram.BaseEvent) {
     const ds = e.currentTarget.dataset as { id: string; name: string };
-    this.setData({ calibratingAccId: ds.id, calibratingAccName: ds.name, calibrateActualYuan: '' });
+    const acc = this.data.accounts.find((a) => a.id === ds.id);
+    const bookCents = acc ? acc.currentBalanceCents : 0;
+    this.setData({
+      calibratingAccId: ds.id,
+      calibratingAccName: ds.name,
+      calibratingBookCents: bookCents,
+      calibratingBookYuan: centsToYuanText(bookCents),
+      calibrateActualYuan: '',
+      calibratingDiffYuan: '0.00',
+      calibrateIncludeInUncategorized: false,
+    });
   },
   onCloseCalibrate() {
     this.setData({ calibratingAccId: '', calibratingAccName: '' });
   },
   onCalibrateActualInput(e: WechatMiniprogram.Input) {
-    this.setData({ calibrateActualYuan: e.detail.value });
+    const val = e.detail.value;
+    const actualCents = yuanInputToCents(val);
+    const diffCents = actualCents - this.data.calibratingBookCents;
+    const sign = diffCents > 0 ? '+' : '';
+    this.setData({
+      calibrateActualYuan: val,
+      calibratingDiffYuan: `${sign}${(diffCents / 100).toFixed(2)}`,
+    });
+  },
+  onToggleCalibrateUncategorized() {
+    this.setData({ calibrateIncludeInUncategorized: !this.data.calibrateIncludeInUncategorized });
   },
   async onConfirmCalibrate() {
+    await this.executeCalibration(false);
+  },
+  async executeCalibration(confirmedWithLumpSum: boolean) {
     try {
       await requestApi({
         path: `/accounts/${this.data.calibratingAccId}/calibrate`,
         method: 'POST',
         data: {
           actualBalanceCents: yuanInputToCents(this.data.calibrateActualYuan),
+          includeDiffInUncategorized: this.data.calibrateIncludeInUncategorized,
+          confirmedWithLumpSum,
         },
       });
       this.setData({ calibratingAccId: '', calibratingAccName: '' });
-      wx.showToast({ title: '校准已生效', icon: 'success' });
-      await this.loadAccounts();
+      wx.showToast({ title: '账户校准已生效', icon: 'success' });
+      await this.onReloadAll();
     } catch (err) {
-      wx.showToast({ title: err instanceof Error ? err.message : '校准失败', icon: 'none' });
+      const msg = err instanceof Error ? err.message : '校准失败';
+      if (msg.includes('月度补录差额')) {
+        wx.showModal({
+          title: '防重复统计核对',
+          content: msg,
+          confirmText: '仍要计入',
+          cancelText: '仅校基准',
+          success: (modalRes) => {
+            if (modalRes.confirm) {
+              void this.executeCalibration(true);
+            } else {
+              this.setData({ calibrateIncludeInUncategorized: false });
+              void this.executeCalibration(false);
+            }
+          },
+        });
+        return;
+      }
+      wx.showToast({ title: msg, icon: 'none' });
     }
   },
 
-  onLumpInput(e: WechatMiniprogram.Input) {
-    this.setData({ lumpTotalInputYuan: e.detail.value });
+  recomputeLumpPreview(mode: 'full' | 'diff', rawYuan: string) {
+    const inputCents = yuanInputToCents(rawYuan);
+    const diffCents =
+      mode === 'diff'
+        ? Math.max(0, inputCents)
+        : Math.max(0, inputCents - this.data.itemizedExpenseCents);
+    this.setData({
+      lumpMode: mode,
+      lumpTotalInputYuan: rawYuan,
+      lumpPreviewDiffYuan: centsToYuanText(diffCents),
+      lumpPreviewReportYuan: centsToYuanText(this.data.itemizedExpenseCents + diffCents),
+    });
   },
+
+  onSwitchLumpMode(e: WechatMiniprogram.BaseEvent) {
+    const mode = (e.currentTarget.dataset as { mode: 'full' | 'diff' }).mode;
+    this.recomputeLumpPreview(mode, this.data.lumpTotalInputYuan);
+  },
+
+  onLumpInput(e: WechatMiniprogram.Input) {
+    this.recomputeLumpPreview(this.data.lumpMode, e.detail.value);
+  },
+
   async onSaveLumpSum() {
+    const amountCents = yuanInputToCents(this.data.lumpTotalInputYuan);
     try {
-      await requestApi({
+      const res = await requestApi<{ residualCents: number }>({
         path: '/transactions/lump-sum',
         method: 'POST',
         data: {
           yearMonth: this.data.selectedMonth,
-          inputTotalCents: yuanInputToCents(this.data.lumpTotalInputYuan),
+          mode: this.data.lumpMode,
+          amountCents,
         },
       });
-      wx.showToast({ title: '补录已保存，请核对卡余额', icon: 'none' });
       await Promise.all([this.loadTransactions(), this.loadFinanceSummary()]);
+
+      if (res.residualCents > 0) {
+        // Step 2 of PRD closed loop: pop up explicit prompt guiding user to Account Calibration
+        this.setData({
+          showLumpCalibratePromptModal: true,
+          lastSavedLumpResidualYuan: centsToYuanText(res.residualCents),
+        });
+      } else {
+        wx.showToast({ title: '月底补录已保存（差额 ¥0）', icon: 'success' });
+      }
     } catch (err) {
       wx.showToast({ title: err instanceof Error ? err.message : '补录失败', icon: 'none' });
+    }
+  },
+
+  onDeferLumpCalibration() {
+    this.setData({ showLumpCalibratePromptModal: false });
+    wx.showToast({ title: '已在顶部保留待校准提醒', icon: 'none' });
+  },
+
+  onJumpToCalibrateFromLump() {
+    const firstAcc = this.data.accounts[0];
+    this.setData({
+      showLumpCalibratePromptModal: false,
+      activeTab: 'accounts',
+    });
+    if (firstAcc) {
+      this.setData({
+        calibratingAccId: firstAcc.id,
+        calibratingAccName: firstAcc.name,
+        calibratingBookCents: firstAcc.currentBalanceCents,
+        calibratingBookYuan: firstAcc.balanceYuan,
+        calibrateActualYuan: '',
+        calibratingDiffYuan: '0.00',
+        calibrateIncludeInUncategorized: false,
+      });
     }
   },
 

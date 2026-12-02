@@ -92,43 +92,102 @@ export function computeRunway(params: {
   accounts: readonly (AccountSnapshot & { currentBalanceCents: number })[];
   periodicNecessaryItems: readonly PeriodicNecessaryItem[];
   confirmedMonthlyNecessaryCents: number | null;
+  essentialMonthlyBudgetCents?: number | null;
 }): RunwayResult {
   const eligibleRunwayAccounts = params.accounts.filter((a) => a.includeInRunway && !a.pendingInitial);
   const availableReserveCents = eligibleRunwayAccounts.reduce((s, a) => s + a.currentBalanceCents, 0);
   const suggestedMonthlyNecessaryCents = computeAmortizedNecessaryMonthlyCents(params.periodicNecessaryItems);
 
+  const autoDerivedNecessaryCents =
+    (params.essentialMonthlyBudgetCents && params.essentialMonthlyBudgetCents > 0
+      ? params.essentialMonthlyBudgetCents
+      : 0) + suggestedMonthlyNecessaryCents;
+
+  const effectiveMonthlyNecessaryCents =
+    params.confirmedMonthlyNecessaryCents && params.confirmedMonthlyNecessaryCents > 0
+      ? params.confirmedMonthlyNecessaryCents
+      : autoDerivedNecessaryCents > 0
+        ? autoDerivedNecessaryCents
+        : null;
+
   const missingItems: string[] = [];
   if (eligibleRunwayAccounts.length === 0) {
     missingItems.push('可用储备账户待确认或待补期初');
   }
-  if (params.confirmedMonthlyNecessaryCents === null || params.confirmedMonthlyNecessaryCents <= 0) {
-    missingItems.push('月必要生活成本待确认');
+  if (effectiveMonthlyNecessaryCents === null || effectiveMonthlyNecessaryCents <= 0) {
+    missingItems.push('基础必要生活月预算待设置');
   }
 
-  if (missingItems.length > 0 || !params.confirmedMonthlyNecessaryCents) {
+  if (missingItems.length > 0 || !effectiveMonthlyNecessaryCents) {
     return {
       status: 'pending',
       availableReserveCents,
       suggestedMonthlyNecessaryCents,
-      confirmedMonthlyNecessaryCents: params.confirmedMonthlyNecessaryCents,
+      confirmedMonthlyNecessaryCents: effectiveMonthlyNecessaryCents,
       runwayMonths: null,
       missingItems,
     };
   }
 
-  const runwayMonths = Number((availableReserveCents / params.confirmedMonthlyNecessaryCents).toFixed(1));
+  const runwayMonths = Number((availableReserveCents / effectiveMonthlyNecessaryCents).toFixed(1));
   return {
     status: 'ready',
     availableReserveCents,
     suggestedMonthlyNecessaryCents,
-    confirmedMonthlyNecessaryCents: params.confirmedMonthlyNecessaryCents,
+    confirmedMonthlyNecessaryCents: effectiveMonthlyNecessaryCents,
     runwayMonths,
     missingItems: [],
   };
 }
 
 /**
- * Monthly lump-sum supplement calculation:
+ * Dual-mode month-end budget supplement calculation:
+ * - mode === 'full': user enters full monthly total spend (e.g. ¥3,000 when itemized is ¥2,000 -> residual ¥1,000, report ¥3,000).
+ *   Throws LUMP_SUM_BELOW_ITEMIZED if amountCents < itemizedExpenseCents.
+ * - mode === 'diff': user directly enters unrecorded difference (e.g. ¥1,000 when itemized is ¥2,000 -> residual ¥1,000, report ¥3,000).
+ *   Throws LUMP_DIFF_NEGATIVE if amountCents < 0.
+ */
+export function computeMonthEndSupplement(params: {
+  mode: 'full' | 'diff';
+  amountCents: number;
+  itemizedExpenseCents: number;
+}): {
+  mode: 'full' | 'diff';
+  inputTotalCents: number;
+  residualCents: number;
+  reportTotalCents: number;
+  needsCalibrationHint: boolean;
+} {
+  if (params.mode === 'diff') {
+    if (params.amountCents < 0) {
+      throw new Error('LUMP_DIFF_NEGATIVE');
+    }
+    const residualCents = params.amountCents;
+    const reportTotalCents = params.itemizedExpenseCents + residualCents;
+    return {
+      mode: 'diff',
+      inputTotalCents: reportTotalCents,
+      residualCents,
+      reportTotalCents,
+      needsCalibrationHint: residualCents > 0,
+    };
+  }
+
+  if (params.amountCents < params.itemizedExpenseCents) {
+    throw new Error('LUMP_SUM_BELOW_ITEMIZED');
+  }
+  const residualCents = params.amountCents - params.itemizedExpenseCents;
+  return {
+    mode: 'full',
+    inputTotalCents: params.amountCents,
+    residualCents,
+    reportTotalCents: params.itemizedExpenseCents + residualCents,
+    needsCalibrationHint: residualCents > 0,
+  };
+}
+
+/**
+ * Monthly lump-sum supplement calculation (full-amount shorthand):
  * residual = inputTotalCents - itemizedExpenseCents.
  * Throws if inputTotalCents < itemizedExpenseCents.
  */
@@ -136,13 +195,14 @@ export function computeMonthlyLumpSumResidual(
   inputTotalCents: number,
   itemizedExpenseCents: number
 ): { residualCents: number; reportTotalCents: number; needsCalibrationHint: true } {
-  if (inputTotalCents < itemizedExpenseCents) {
-    throw new Error('LUMP_SUM_BELOW_ITEMIZED');
-  }
-  const residualCents = inputTotalCents - itemizedExpenseCents;
+  const res = computeMonthEndSupplement({
+    mode: 'full',
+    amountCents: inputTotalCents,
+    itemizedExpenseCents,
+  });
   return {
-    residualCents,
-    reportTotalCents: itemizedExpenseCents + residualCents,
+    residualCents: res.residualCents,
+    reportTotalCents: res.reportTotalCents,
     needsCalibrationHint: true,
   };
 }

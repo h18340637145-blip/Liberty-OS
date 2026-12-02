@@ -1,4 +1,15 @@
 <view class="page-shell">
+  <view class="plan-top-bar">
+    <view>
+      <view class="plan-top-title">个人详情与个人计划</view>
+      <view class="plan-top-sub">支持语音口述姓名、岗位与预计月薪草稿</view>
+    </view>
+    <view class="voice-chip" bindtap="onOpenVoice">
+      <image class="voice-btn-icon" src="/assets/voice/yuyin.png" mode="aspectFit" />
+      <text>语音录入</text>
+    </view>
+  </view>
+
   <view class="card">
     <view class="card-title">个人档案与月薪生效期</view>
 
@@ -33,17 +44,8 @@
       </view>
     </view>
 
-    <view class="field-row">
-      <view class="field-label">确认月必要生活成本（元，用于经济安全周期）</view>
-      <input class="field-input tabular-num" type="digit" value="{{confirmedNecessaryYuan}}" bindinput="onNecessaryInput" placeholder="4200" />
-    </view>
-
-    <view class="switch-row">
-      <view>
-        <view class="switch-title">开启「养猫」生活场景分类</view>
-        <view class="switch-desc">开启后手动记账与语音分类自动激活「养猫」细分类</view>
-      </view>
-      <switch checked="{{catSceneEnabled}}" color="#1D6B52" bindchange="onCatSwitchChange" />
+    <view class="plan-auto-note">
+      经济安全周期自动按「基础必要生活」月预算与周期必要订阅折算，无需额外手动填写。
     </view>
 
     <view class="btn-primary" bindtap="onSaveProfile">保存个人档案与生效月薪</view>
@@ -123,4 +125,11 @@
       </view>
     </view>
   </view>
+
+  <voice-drawer
+    visible="{{voiceVisible}}"
+    entryModule="plan"
+    bind:close="onCloseVoice"
+    bind:saved="onVoiceSaved"
+  />
 </view>
