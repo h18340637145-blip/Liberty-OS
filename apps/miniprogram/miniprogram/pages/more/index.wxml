@@ -1,0 +1,57 @@
+<view class="page-shell">
+  <view class="hub-head">
+    <view class="hub-title">更多人生模块</view>
+    <view class="hub-sub">第二阶段核心能力已全面就绪：沙盒推演 · 双人协作 · 月度复盘</view>
+  </view>
+
+  <view class="card module-card" bindtap="onGoSimulator">
+    <view class="module-top">
+      <text class="module-name">未来人生模拟器</text>
+      <text class="pill pill-sage">只读沙盒</text>
+    </view>
+    <view class="module-desc">
+      滑动推演未来 1~10 年收入、基础开支、空窗缓冲与一次性大额事件对净资产轨迹的影响，绝不污染真实账本。
+    </view>
+  </view>
+
+  <view class="card module-card" bindtap="onGoFamily">
+    <view class="module-top">
+      <text class="module-name">{{familyName}}（仅限 2 人）</text>
+      <text wx:if="{{pendingFamilyActions > 0}}" class="pill pill-warn tabular-num">
+        {{pendingFamilyActions}} 项待确认
+      </text>
+      <text wx:else class="pill pill-sage">{{hasActiveFamily ? '协作中' : '微信好友直邀'}}</text>
+    </view>
+    <view class="module-desc">
+      零手机号合规直邀，共同房租替代个人房租，内部转账收款确认与共同记录双向审批，严格隔离伴侣私人账本。
+    </view>
+  </view>
+
+  <view class="card module-card" bindtap="onGoAiReview">
+    <view class="module-top">
+      <text class="module-name">Liberty AI 月度客观复盘</text>
+      <text class="pill pill-sage">7天实记门控</text>
+    </view>
+    <view class="module-desc">
+      按授权维度统计当月不同自然日实记天数，未满 7 天硬性拦截趋势猜测；冻结生成时点预算快照并支持重算新版本。
+    </view>
+  </view>
+
+  <view class="section-divider">第三阶段规划预览（数据库表结构已前瞻就绪）</view>
+
+  <view class="card module-card module-muted" bindtap="onStage3Tip">
+    <view class="module-top">
+      <text class="module-name">职业成长与个人项目工时</text>
+      <text class="pill">Stage 3 规划</text>
+    </view>
+    <view class="module-desc">技能矩阵差距追踪、WIP 在制上限控制与项目财务/时间投入自动聚合。</view>
+  </view>
+
+  <view class="card module-card module-muted" bindtap="onStage3Tip">
+    <view class="module-top">
+      <text class="module-name">168h 时间分配与精力节律</text>
+      <text class="pill">Stage 3 规划</text>
+    </view>
+    <view class="module-desc">工作日/休息日作息模板一键确认与连续低睡眠温和预警。</view>
+  </view>
+</view>

@@ -1,0 +1,183 @@
+<view class="page-shell">
+  <view class="top-head">
+    <view>
+      <view class="page-title">人生规划 · 目标树</view>
+      <view class="page-sub">五年→年度→季度→月度自上而下拆解，双口径防重联动账本</view>
+    </view>
+    <view class="voice-chip" bindtap="onOpenVoice">
+      <image class="voice-btn-icon" src="/assets/voice/yuyin.png" mode="aspectFit" />
+      <text>语音立项</text>
+    </view>
+  </view>
+
+  <view class="sub-tabs">
+    <view class="sub-tab {{activeSubTab === 'tree' ? 'sub-tab-on' : ''}}" data-tab="tree" bindtap="onSwitchSubTab">四层目标树</view>
+    <view class="sub-tab {{activeSubTab === 'actions' ? 'sub-tab-on' : ''}}" data-tab="actions" bindtap="onSwitchSubTab">行动溯源清单</view>
+    <view class="sub-tab {{activeSubTab === 'visions' ? 'sub-tab-on' : ''}}" data-tab="visions" bindtap="onSwitchSubTab">四大人生愿景</view>
+  </view>
+
+  <!-- Sub-tab 1: 4-Level Goal Tree -->
+  <view wx:if="{{activeSubTab === 'tree'}}">
+    <view class="card">
+      <view class="card-title">新增/拆解目标（严格校验上级时间边界）</view>
+      <view class="row-2">
+        <view class="field-row half">
+          <view class="field-label">目标层级</view>
+          <picker range="{{levelOptions}}" value="{{selectedLevelIdx}}" bindchange="onLevelChange">
+            <view class="field-input">{{levelOptions[selectedLevelIdx]}}</view>
+          </picker>
+        </view>
+        <view class="field-row half">
+          <view class="field-label">统计归属</view>
+          <picker range="{{scopeOptions}}" value="{{selectedScopeIdx}}" bindchange="onScopeChange">
+            <view class="field-input">{{scopeOptions[selectedScopeIdx]}}</view>
+          </picker>
+        </view>
+      </view>
+
+      <view class="field-row">
+        <view class="field-label">所属上级目标（季/月目标须先保存上级目标）</view>
+        <picker range="{{parentCandidates}}" range-key="label" value="{{selectedParentIdx}}" bindchange="onParentChange">
+          <view class="field-input">{{parentCandidates[selectedParentIdx].label}}</view>
+        </picker>
+      </view>
+
+      <view class="field-row">
+        <view class="field-label">目标名称</view>
+        <input class="field-input" value="{{goalTitle}}" bindinput="onGoalTitleInput" placeholder="例如：2026 年度净储蓄增量 10 万" />
+      </view>
+
+      <view class="row-2">
+        <view class="field-row half">
+          <view class="field-label">量化考核口径</view>
+          <picker range="{{metricOptions}}" value="{{selectedMetricIdx}}" bindchange="onMetricChange">
+            <view class="field-input">{{metricOptions[selectedMetricIdx]}}</view>
+          </picker>
+        </view>
+        <view class="field-row half">
+          <view class="field-label">目标金额（元，里程碑免填）</view>
+          <input class="field-input tabular-num" type="digit" value="{{goalTargetYuan}}" bindinput="onGoalTargetInput" placeholder="例如：100000" />
+        </view>
+      </view>
+
+      <view class="row-3">
+        <view class="field-row third">
+          <view class="field-label">周期标识</view>
+          <input class="field-input tabular-num" value="{{goalPeriodKey}}" bindinput="onGoalPeriodInput" placeholder="2026 / 2026-Q1" />
+        </view>
+        <view class="field-row third">
+          <view class="field-label">开始日期</view>
+          <picker mode="date" value="{{goalStartDate}}" bindchange="onGoalStartChange">
+            <view class="field-input tabular-num">{{goalStartDate}}</view>
+          </picker>
+        </view>
+        <view class="field-row third">
+          <view class="field-label">截止日期</view>
+          <picker mode="date" value="{{goalEndDate}}" bindchange="onGoalEndChange">
+            <view class="field-input tabular-num">{{goalEndDate}}</view>
+          </picker>
+        </view>
+      </view>
+
+      <view class="btn-primary" bindtap="onCreateGoal">保存并挂入目标树</view>
+    </view>
+
+    <view class="card">
+      <view class="card-title">当前目标树进度（共 {{goals.length}} 项 · 源流水唯一 ID 去重）</view>
+      <view wx:if="{{goals.length === 0}}" class="empty-hint">尚未建立目标，可从上方添加五年或年度目标开始拆解。</view>
+      <view wx:for="{{goals}}" wx:key="id" class="goal-item goal-lv-{{item.level}}">
+        <view class="goal-head">
+          <view>
+            <text class="pill pill-sage">{{item.levelLabel}}</text>
+            <text wx:if="{{item.scope === 'family'}}" class="pill pill-warn ml-8">家庭共同</text>
+            <view class="goal-name">{{item.title}}</view>
+          </view>
+          <text class="goal-pct tabular-num">{{item.progressPercent}}%</text>
+        </view>
+        <view class="prog-track">
+          <view class="prog-fill" style="width: {{item.progressPercent}}%;"></view>
+        </view>
+        <view class="goal-meta tabular-num">
+          <text wx:if="{{item.metricType !== 'qualitative_milestone'}}">{{item.metricLabel}}：¥{{item.currentYuan}} / ¥{{item.targetYuan}}</text>
+          <text wx:else>关联行动完成：{{item.completedActions}} / {{item.totalActions}} 项</text>
+          <text class="goal-del" data-id="{{item.id}}" bindtap="onDeleteGoal">删除</text>
+        </view>
+        <view class="goal-dates tabular-num">周期 {{item.periodKey}}（{{item.startDate}} ~ {{item.endDate}}）</view>
+      </view>
+    </view>
+  </view>
+
+  <!-- Sub-tab 2: Action Timeline with Lineage Trace -->
+  <view wx:if="{{activeSubTab === 'actions'}}">
+    <view class="card">
+      <view class="card-title">落到每日/每周可执行行动</view>
+      <view class="field-row">
+        <view class="field-label">关联所属目标</view>
+        <picker range="{{goals}}" range-key="title" value="{{actionGoalIdx}}" bindchange="onActionGoalChange">
+          <view class="field-input">{{goals[actionGoalIdx].title || '请先在目标树创建目标'}}</view>
+        </picker>
+      </view>
+      <view class="row-2">
+        <view class="field-row half">
+          <view class="field-label">行动内容</view>
+          <input class="field-input" value="{{actionTitle}}" bindinput="onActionTitleInput" placeholder="例如：发薪日转入储备卡" />
+        </view>
+        <view class="field-row half">
+          <view class="field-label">计划执行日</view>
+          <picker mode="date" value="{{actionDate}}" bindchange="onActionDateChange">
+            <view class="field-input tabular-num">{{actionDate}}</view>
+          </picker>
+        </view>
+      </view>
+      <view class="btn-primary" bindtap="onCreateAction">添加行动项</view>
+    </view>
+
+    <view class="card">
+      <view class="card-title">行动时间轴与链路溯源（{{actions.length}} 条）</view>
+      <view wx:if="{{actions.length === 0}}" class="empty-hint">暂无行动项，可在上方拆解或从 AI 月度复盘一键采纳。</view>
+      <view wx:for="{{actions}}" wx:key="id" class="action-row" data-id="{{item.id}}" data-status="{{item.status}}" bindtap="onToggleActionDone">
+        <checkbox checked="{{item.status === 'done'}}" color="#1D6B52" />
+        <view class="action-body">
+          <view class="action-title {{item.status === 'done' ? 'action-done' : ''}}">{{item.title}}</view>
+          <view class="action-crumb">溯源：{{item.breadcrumbText || '独立目标'}}</view>
+          <view class="action-date tabular-num">计划日期：{{item.scheduledDate}}</view>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <!-- Sub-tab 3: 4 Life Visions -->
+  <view wx:if="{{activeSubTab === 'visions'}}">
+    <view class="card">
+      <view class="card-title">编辑长期愿景与五年北极星</view>
+      <view class="field-row">
+        <view class="field-label">人生维度</view>
+        <picker range="{{dimLabels}}" value="{{editingDimIdx}}" bindchange="onDimChange">
+          <view class="field-input">{{dimLabels[editingDimIdx]}}</view>
+        </picker>
+      </view>
+      <view class="field-row">
+        <view class="field-label">长期愿景宣言</view>
+        <input class="field-input" value="{{visionInput}}" bindinput="onVisionInput" placeholder="理想中的状态与原则" />
+      </view>
+      <view class="field-row">
+        <view class="field-label">五年核心状态描述</view>
+        <input class="field-input" value="{{fiveYearInput}}" bindinput="onFiveYearInput" placeholder="五年后希望达成的具体坐标" />
+      </view>
+      <view class="btn-primary" bindtap="onSaveVision">保存该维度愿景</view>
+    </view>
+
+    <view wx:for="{{visions}}" wx:key="dimension" class="card">
+      <view class="card-title">{{item.label}}</view>
+      <view class="vision-line">长期愿景：{{item.visionStatement || '待填写'}}</view>
+      <view class="vision-line">五年目标：{{item.fiveYearGoal || '待填写'}}</view>
+    </view>
+  </view>
+
+  <voice-drawer
+    visible="{{voiceVisible}}"
+    entryModule="goals"
+    bind:close="onCloseVoice"
+    bind:draftconfirmed="onVoiceDraftConfirmed"
+  />
+</view>

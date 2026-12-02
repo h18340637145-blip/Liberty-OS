@@ -21,10 +21,27 @@ export interface ProfileVoiceDraft {
   salaryEffectiveMonth?: string | null;
 }
 
+export interface Stage2VoiceDraftPayload {
+  goalLevel?: 'five_year' | 'annual' | 'quarterly' | 'monthly';
+  goalTargetCents?: number | null;
+  simulatorYears?: number;
+  simulatorMonthlySalaryCents?: number | null;
+  simulatorUnemployedMonths?: number;
+  familyEntryKind?: 'joint_bill' | 'internal_transfer' | 'wish';
+  aiQuestion?: string;
+}
+
 export interface VoiceDraftCard {
   cardId: string;
-  targetModule: 'finance' | 'plan';
-  recordType: 'expense' | 'income' | 'profile_draft';
+  targetModule: 'finance' | 'plan' | 'goals' | 'simulator' | 'family' | 'ai';
+  recordType:
+    | 'expense'
+    | 'income'
+    | 'profile_draft'
+    | 'goal_draft'
+    | 'simulator_draft'
+    | 'family_draft'
+    | 'ai_question';
   title: string;
   amountCents: number | null;
   categoryCode: string;
@@ -32,6 +49,7 @@ export interface VoiceDraftCard {
   occurredOn: string;
   bonusPeriod?: string | null;
   profileDraft?: ProfileVoiceDraft | null;
+  stage2Draft?: Stage2VoiceDraftPayload | null;
   categoryNeedsConfirm?: boolean;
   isComplete: boolean;
   missingFields: string[];
@@ -515,6 +533,108 @@ function buildHeuristicCards(params: {
   const text = params.sanitizedText;
   const currentYear = params.today.slice(0, 4);
 
+  // Stage 2 module-specific voice draft cards (PRD §3, §5, §6, §9)
+  if (params.entryModule === 'goals') {
+    const amtCents = extractAmountCentsFromClause(text);
+    const level: 'five_year' | 'annual' | 'quarterly' | 'monthly' = /五年/.test(text)
+      ? 'five_year'
+      : /季度|Q[1-4]/i.test(text)
+        ? 'quarterly'
+        : /本月|月度|\d{1,2}月/.test(text)
+          ? 'monthly'
+          : 'annual';
+    return [
+      {
+        cardId: `vc_${randomUUID().slice(0, 8)}`,
+        targetModule: 'goals',
+        recordType: 'goal_draft',
+        title: text.slice(0, 80),
+        amountCents: amtCents,
+        categoryCode: 'goal',
+        subCategory: level === 'five_year' ? '五年目标' : level === 'annual' ? '年度目标' : level === 'quarterly' ? '季度目标' : '月度目标',
+        occurredOn: params.today,
+        stage2Draft: { goalLevel: level, goalTargetCents: amtCents },
+        isComplete: text.trim().length > 0,
+        missingFields: [],
+        reason: '人生规划目标与行动语音草稿，确认后填入目标表单',
+      },
+    ];
+  }
+
+  if (params.entryModule === 'simulator') {
+    const amtCents = extractAmountCentsFromClause(text);
+    const yearsMatch = text.match(/(\d{1,2})\s*年/);
+    const unempMatch = text.match(/(?:失业|空窗|停薪)\s*(\d{1,2})\s*个?月/);
+    return [
+      {
+        cardId: `vc_${randomUUID().slice(0, 8)}`,
+        targetModule: 'simulator',
+        recordType: 'simulator_draft',
+        title: text.slice(0, 80),
+        amountCents: amtCents,
+        categoryCode: 'simulator',
+        subCategory: '沙盒推演假设',
+        occurredOn: params.today,
+        stage2Draft: {
+          simulatorYears: yearsMatch?.[1] ? Math.min(10, Math.max(1, Number(yearsMatch[1]))) : 5,
+          simulatorMonthlySalaryCents: amtCents,
+          simulatorUnemployedMonths: unempMatch?.[1] ? Math.min(24, Number(unempMatch[1])) : 0,
+        },
+        isComplete: true,
+        missingFields: [],
+        reason: '未来人生模拟器假设参数草稿（只读沙盒，不改真实账本）',
+      },
+    ];
+  }
+
+  if (params.entryModule === 'family') {
+    const amtCents = extractAmountCentsFromClause(text);
+    const isTransfer = /转给|分摊给|还给|转账/.test(text);
+    const isWish = /心愿|想去|一起买|计划去/.test(text) && !amtCents;
+    const h = heuristicClassify(text);
+    return [
+      {
+        cardId: `vc_${randomUUID().slice(0, 8)}`,
+        targetModule: 'family',
+        recordType: 'family_draft',
+        title: text.slice(0, 80),
+        amountCents: amtCents,
+        categoryCode: h.cat,
+        subCategory: h.sub,
+        occurredOn: params.today,
+        stage2Draft: {
+          familyEntryKind: isWish ? 'wish' : isTransfer ? 'internal_transfer' : 'joint_bill',
+        },
+        isComplete: isWish ? true : Boolean(amtCents && amtCents > 0),
+        missingFields: !isWish && !amtCents ? ['amountCents'] : [],
+        reason: isWish
+          ? '识别为家庭心愿草稿（默认仅自己可见，可手动开启分享）'
+          : isTransfer
+            ? '识别为伴侣间内部转账草稿（发起后需收款方确认入账）'
+            : '识别为家庭共同账单草稿',
+      },
+    ];
+  }
+
+  if (params.entryModule === 'ai') {
+    return [
+      {
+        cardId: `vc_${randomUUID().slice(0, 8)}`,
+        targetModule: 'ai',
+        recordType: 'ai_question',
+        title: text.slice(0, 120),
+        amountCents: null,
+        categoryCode: 'ai_review',
+        subCategory: '复盘提问',
+        occurredOn: params.today,
+        stage2Draft: { aiQuestion: text.slice(0, 200) },
+        isComplete: true,
+        missingFields: [],
+        reason: 'Liberty AI 月度复盘提问草稿，确认后填入复盘顾问提问框',
+      },
+    ];
+  }
+
   // Check if entire utterance or plan-module input is a personal plan / salary profile draft
   if (
     /(?:月薪|每月到手工资|预计工资|岗位|职业|担任|我叫|姓名|昵称)/.test(text) ||
@@ -668,7 +788,7 @@ function alignCardsWithClientCategories(
   };
 
   const alignedCards: VoiceDraftCard[] = cards.map((card) => {
-    if (card.recordType === 'profile_draft') return card;
+    if (card.recordType !== 'expense' && card.recordType !== 'income') return card;
 
     if (clientCategories && clientCategories.length > 0) {
       const targetDir = card.recordType === 'income' ? 'income' : 'expense';
@@ -693,7 +813,7 @@ function alignCardsWithClientCategories(
   });
 
   const items: ParsedVoiceLedgerItem[] = alignedCards
-    .filter((c) => c.recordType !== 'profile_draft')
+    .filter((c) => c.recordType === 'expense' || c.recordType === 'income')
     .map((c) => {
       const catName =
         clientByCode.get(c.categoryCode)?.name ??
@@ -721,7 +841,7 @@ export async function parseVoiceTranscriptToCards(
     userId: string;
     transcript: string;
     today: string;
-    entryModule?: 'console' | 'plan' | 'finance';
+    entryModule?: 'console' | 'plan' | 'finance' | 'goals' | 'simulator' | 'family' | 'ai';
     clientCategories?: readonly ClientCategoryItem[];
     simulateTimeout?: boolean;
   }
@@ -798,7 +918,10 @@ export async function parseVoiceTranscriptToCards(
   }
 
   // Try Zhipu fast LLM structured splitting when ZHIPU_API_KEY is configured
-  if (process.env.ZHIPU_API_KEY?.trim()) {
+  if (
+    process.env.ZHIPU_API_KEY?.trim() &&
+    (entryModule === 'console' || entryModule === 'finance' || entryModule === 'plan')
+  ) {
     const hasClientCats = Boolean(params.clientCategories && params.clientCategories.length > 0);
     const dictDesc = hasClientCats
       ? params.clientCategories!

@@ -55,16 +55,16 @@
           </text>
 
           <picker
-            wx:if="{{item.recordType !== 'profile_draft' && !item.locked}}"
+            wx:if="{{(item.recordType === 'expense' || item.recordType === 'income') && !item.locked}}"
             range="{{categoryPickerLabels}}"
             data-index="{{index}}"
             bindchange="onCardCategoryPick"
           >
             <text class="draft-cat draft-cat-pick {{item.categoryNeedsConfirm ? 'draft-cat-warn' : ''}}">
-              {{item.recordType === 'income' ? '收入' : (item.recordType === 'expense' ? '支出' : '计划')}} · {{categoryNames[item.categoryCode] || item.subCategory}}{{categoryNames[item.categoryCode] ? ' · ' + item.subCategory : ''}} ▾
+              {{item.recordType === 'income' ? '收入' : '支出'}} · {{categoryNames[item.categoryCode] || item.subCategory}}{{categoryNames[item.categoryCode] ? ' · ' + item.subCategory : ''}} ▾
             </text>
           </picker>
-          <text wx:else class="draft-cat">{{item.recordType === 'income' ? '收入' : (item.recordType === 'expense' ? '支出' : '计划')}} · {{categoryNames[item.categoryCode] || item.subCategory}}{{categoryNames[item.categoryCode] ? ' · ' + item.subCategory : ''}}</text>
+          <text wx:else class="draft-cat">{{item.recordType === 'income' ? '收入' : (item.recordType === 'expense' ? '支出' : '草稿')}} · {{categoryNames[item.categoryCode] || item.subCategory}}{{categoryNames[item.categoryCode] ? ' · ' + item.subCategory : ''}}</text>
         </view>
 
         <block wx:if="{{item.recordType === 'profile_draft'}}">
@@ -137,10 +137,20 @@
 
         <view class="draft-reason">{{item.reason}}</view>
 
+        <view
+          wx:if="{{hasActiveLumpSum && item.recordType === 'expense' && !item.locked}}"
+          class="lump-deduct-row"
+          data-index="{{index}}"
+          bindtap="onToggleCardLumpSum"
+        >
+          <checkbox checked="{{item.deductFromLumpSum}}" color="#1D6B52" />
+          <text class="lump-deduct-text">冲减当月补录余款（已含在月底补录中，不重复计入月报总额）</text>
+        </view>
+
         <view wx:if="{{!item.locked}}" class="draft-actions">
           <view class="btn-outline action-sm" data-index="{{index}}" bindtap="onDeleteCard">删除</view>
           <view class="btn-primary action-sm" data-index="{{index}}" bindtap="onConfirmSingleCard">
-            {{item.recordType === 'profile_draft' ? '确认更新计划' : '确认入账'}}
+            {{item.recordType === 'profile_draft' ? '确认更新计划' : ((item.recordType === 'expense' || item.recordType === 'income') ? '确认入账' : '填入页面草稿')}}
           </view>
         </view>
       </view>

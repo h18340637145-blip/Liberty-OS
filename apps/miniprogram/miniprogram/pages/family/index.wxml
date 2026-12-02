@@ -1,0 +1,266 @@
+<view class="page-shell">
+  <view class="top-row">
+    <picker mode="date" fields="month" value="{{selectedMonth}}" bindchange="onMonthChange">
+      <view class="month-pill tabular-num">{{selectedMonth}} ▾</view>
+    </picker>
+    <view wx:if="{{hasActiveSpace}}" class="voice-chip" bindtap="onOpenVoice">
+      <image class="voice-btn-icon" src="/assets/voice/yuyin.png" mode="aspectFit" />
+      <text>家庭快记</text>
+    </view>
+  </view>
+
+  <!-- Not in active family: Create or Join via 6-char WeChat invite code -->
+  <block wx:if="{{!hasActiveSpace}}">
+    <view class="card">
+      <view class="card-title">创建 2 人家庭空间（微信好友直邀 · 零手机号绑定）</view>
+      <view class="privacy-note">
+        隐私红线保障：组家后严格隔离双方私人账本、银行卡名称与未分享心愿；仅汇总已确认总额与共同空间账单。
+      </view>
+      <view class="field-row">
+        <view class="field-label">家庭空间名称</view>
+        <input class="field-input" value="{{spaceName}}" bindinput="onSpaceNameInput" placeholder="例如：林苏小家" />
+      </view>
+      <view class="field-row">
+        <view class="field-label">共同房租月预算（元，替代双方原个人房租，可稍后确认）</view>
+        <input class="field-input tabular-num" type="digit" value="{{jointRentYuanInput}}" bindinput="onJointRentInput" placeholder="例如：4000" />
+      </view>
+      <view class="btn-primary" bindtap="onCreateFamily">创建 2 人空间并生成邀请</view>
+    </view>
+
+    <view class="card">
+      <view class="card-title">通过伴侣分享的 6 位邀请码加入</view>
+      <view class="row-2">
+        <input class="field-input half tabular-num" value="{{joinCodeInput}}" bindinput="onJoinCodeInput" placeholder="输入 6 位邀请码" />
+        <view class="btn-outline half" bindtap="onJoinFamily">加入家庭空间</view>
+      </view>
+    </view>
+
+    <view wx:if="{{archivedSpaces.length > 0}}" class="card">
+      <view class="card-title">历史只读归档空间（原两人重新组家将自动恢复）</view>
+      <view wx:for="{{archivedSpaces}}" wx:key="id" class="tx-row">
+        <text>{{item.name}}（生效月 {{item.effectiveMonth}}）</text>
+        <text class="pill">只读归档 · {{item.txCount}} 笔共同记录</text>
+      </view>
+    </view>
+  </block>
+
+  <!-- Active 2-Person Family Space -->
+  <block wx:else>
+    <!-- Invite Banner when waiting for partner -->
+    <view wx:if="{{memberCount < 2}}" class="card invite-card">
+      <view class="card-title">等待伴侣加入（1/2 成员）· 邀请码 {{inviteCode}}</view>
+      <view class="row-2">
+        <button class="btn-primary half share-btn" open-type="share">转发微信好友邀请卡</button>
+        <view class="btn-outline half" bindtap="onRefreshInviteCode">刷新 24h 邀请码</view>
+      </view>
+    </view>
+
+    <!-- Pinned Pending Incoming Transfers -->
+    <view wx:if="{{pendingIncomingTransfers.length > 0}}" class="card warn-card">
+      <view class="card-title">待你确认收款的内部转账（确认前双方余额不变）</view>
+      <view class="field-row">
+        <view class="field-label">选择我本人的收款入账账户（对伴侣隐藏卡名）</view>
+        <picker range="{{myAccounts}}" range-key="name" value="{{selectedToAccIdx}}" bindchange="onToAccChange">
+          <view class="field-input">{{myAccounts[selectedToAccIdx].name || '请先添加个人账户'}}</view>
+        </picker>
+      </view>
+      <view wx:for="{{pendingIncomingTransfers}}" wx:key="id" class="tx-row">
+        <view>
+          <view class="tx-title tabular-num">{{item.fromDisplayName}} 转来 ¥{{item.amountYuan}}</view>
+          <view class="tx-meta">{{item.occurredOn}} · {{item.note || '分摊转账'}}</view>
+        </view>
+        <view class="btn-primary sm-btn" data-id="{{item.id}}" bindtap="onConfirmIncomingTransfer">确认入账</view>
+      </view>
+    </view>
+
+    <!-- Pinned Pending Bidirectional Change Requests -->
+    <view wx:if="{{pendingChangeRequests.length > 0}}" class="card warn-card">
+      <view class="card-title">共同记录修改/删除双向审批</view>
+      <view wx:for="{{pendingChangeRequests}}" wx:key="id" class="tx-row">
+        <view>
+          <view class="tx-title">{{item.requestedByName}} 申请{{item.action === 'delete' ? '删除' : '修改'}}共同记录</view>
+          <view class="tx-meta">{{item.reason}}</view>
+        </view>
+        <view wx:if="{{item.canApprove}}" class="row-actions">
+          <view class="btn-outline sm-btn" data-id="{{item.id}}" data-decision="rejected" bindtap="onReviewChangeRequest">驳回</view>
+          <view class="btn-primary sm-btn" data-id="{{item.id}}" data-decision="approved" bindtap="onReviewChangeRequest">同意</view>
+        </view>
+        <text wx:else class="pill pill-warn">待伴侣审批</text>
+      </view>
+    </view>
+
+    <!-- Family Monthly Overview Card -->
+    <view class="card hero-fam">
+      <view class="hero-head">
+        <text>{{spaceName}} · {{selectedMonth}} 家庭汇总</text>
+        <text class="pill pill-sage">{{memberCount}}/2 成员</text>
+      </view>
+      <view class="hero-val tabular-num">¥ {{familySavingsYuan}}</view>
+      <view wx:if="{{!isEffectiveInMonth}}" class="hero-warn">
+        早于组家生效月（{{effectiveMonth}}），按规则不回溯合并组家前历史月预算。
+      </view>
+      <view wx:elif="{{rentPendingConfirm}}" class="hero-warn">
+        ⚠️ 家庭房租待确认：请在「设置」填写共同房租预算（未确认前不按 ¥0 计算虚假结余）
+      </view>
+      <view wx:else class="hero-sub tabular-num">
+        家庭月收入 ¥{{familySalaryYuan}} · 房租替代后预算 ¥{{familyExpenseYuan}} · 预计结余 ¥{{familySurplusYuan}}
+      </view>
+      <view class="hero-sub tabular-num">当月已记共同账单支出：¥{{monthJointSpentYuan}}</view>
+    </view>
+
+    <view class="sub-tabs">
+      <view class="sub-tab {{activeSubTab === 'bills' ? 'sub-tab-on' : ''}}" data-tab="bills" bindtap="onSwitchSubTab">共同账单</view>
+      <view class="sub-tab {{activeSubTab === 'transfers' ? 'sub-tab-on' : ''}}" data-tab="transfers" bindtap="onSwitchSubTab">内部转账</view>
+      <view class="sub-tab {{activeSubTab === 'wishes' ? 'sub-tab-on' : ''}}" data-tab="wishes" bindtap="onSwitchSubTab">心愿共识</view>
+      <view class="sub-tab {{activeSubTab === 'settings' ? 'sub-tab-on' : ''}}" data-tab="settings" bindtap="onSwitchSubTab">设置归档</view>
+    </view>
+
+    <!-- Sub-tab 1: Joint Bills -->
+    <view wx:if="{{activeSubTab === 'bills'}}">
+      <view class="card">
+        <view class="card-title">记一笔家庭共同账单（扣减本人付款卡）</view>
+        <view class="row-2">
+          <view class="field-row half">
+            <view class="field-label">金额（元）</view>
+            <input class="field-input tabular-num" type="digit" value="{{billAmountYuan}}" bindinput="onBillAmtInput" placeholder="0.00" />
+          </view>
+          <view class="field-row half">
+            <view class="field-label">发生日期</view>
+            <picker mode="date" value="{{billDate}}" bindchange="onBillDateChange">
+              <view class="field-input tabular-num">{{billDate}}</view>
+            </picker>
+          </view>
+        </view>
+        <view class="row-2">
+          <view class="field-row half">
+            <view class="field-label">主分类</view>
+            <picker range="{{billCategories}}" range-key="name" value="{{billCatIdx}}" bindchange="onBillCatChange">
+              <view class="field-input">{{billCategories[billCatIdx].name}}</view>
+            </picker>
+          </view>
+          <view class="field-row half">
+            <view class="field-label">我的付款卡（对伴侣隐藏卡名）</view>
+            <picker range="{{myAccounts}}" range-key="name" value="{{selectedPayerAccIdx}}" bindchange="onPayerAccChange">
+              <view class="field-input">{{myAccounts[selectedPayerAccIdx].name || '请先添加账户'}}</view>
+            </picker>
+          </view>
+        </view>
+        <view class="field-row">
+          <view class="field-label">共同账单说明</view>
+          <input class="field-input" value="{{billTitle}}" bindinput="onBillTitleInput" placeholder="例如：合租房租 / 周末超市采购" />
+        </view>
+        <view class="btn-primary" bindtap="onCreateJointBill">确认记入家庭共同账本</view>
+      </view>
+
+      <view class="card">
+        <view class="card-title">共同账单明细（修改/删除须双向审批）</view>
+        <view wx:if="{{jointTransactions.length === 0}}" class="empty-hint">暂无共同账单记录。</view>
+        <view wx:for="{{jointTransactions}}" wx:key="id" class="tx-row">
+          <view>
+            <view class="tx-title">{{item.title}} · {{item.subCategoryName}}</view>
+            <view class="tx-meta">{{item.occurredOn}} · 垫付人：{{item.payerDisplayName}}（{{item.payerAccountName}}）</view>
+          </view>
+          <view class="tx-right">
+            <view class="tx-amt tabular-num">-¥{{item.amountYuan}}</view>
+            <text class="req-link" data-id="{{item.id}}" bindtap="onRequestDeleteJointBill">申请删除</text>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <!-- Sub-tab 2: Internal Transfers -->
+    <view wx:if="{{activeSubTab === 'transfers'}}">
+      <view class="card">
+        <view class="card-title">向伴侣发起分摊转账（不虚增双方收入指标）</view>
+        <view class="row-2">
+          <view class="field-row half">
+            <view class="field-label">转账金额（元）</view>
+            <input class="field-input tabular-num" type="digit" value="{{tfAmountYuan}}" bindinput="onTfAmtInput" placeholder="例如：2000" />
+          </view>
+          <view class="field-row half">
+            <view class="field-label">我的转出卡</view>
+            <picker range="{{myAccounts}}" range-key="name" value="{{selectedPayerAccIdx}}" bindchange="onPayerAccChange">
+              <view class="field-input">{{myAccounts[selectedPayerAccIdx].name || '选择付款卡'}}</view>
+            </picker>
+          </view>
+        </view>
+        <view class="field-row">
+          <view class="field-label">分摊说明</view>
+          <input class="field-input" value="{{tfNote}}" bindinput="onTfNoteInput" placeholder="例如：本月房租分摊一半" />
+        </view>
+        <view class="btn-primary" bindtap="onCreateInternalTransfer">发起转账（待收款方确认入账）</view>
+      </view>
+
+      <view class="card">
+        <view class="card-title">内部转账记录</view>
+        <view wx:for="{{internalTransfers}}" wx:key="id" class="tx-row">
+          <view>
+            <view class="tx-title tabular-num">{{item.fromDisplayName}} → {{item.toDisplayName}} · ¥{{item.amountYuan}}</view>
+            <view class="tx-meta">{{item.occurredOn}} · {{item.status === 'confirmed' ? '已确认调平' : (item.status === 'pending_confirm' ? '待收款确认' : '已取消/作废')}}</view>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <!-- Sub-tab 3: Wishes & Monthly Consensus -->
+    <view wx:if="{{activeSubTab === 'wishes'}}">
+      <view class="card">
+        <view class="card-title">心愿单与月度共识便签（默认仅自己可见）</view>
+        <view class="field-row">
+          <view class="field-label">标题</view>
+          <input class="field-input" value="{{wishTitle}}" bindinput="onWishTitleInput" placeholder="例如：秋季北海道旅行基金" />
+        </view>
+        <view class="field-row">
+          <view class="field-label">内容说明</view>
+          <input class="field-input" value="{{wishContent}}" bindinput="onWishContentInput" placeholder="预算或执行想法" />
+        </view>
+        <view class="check-line" bindtap="onToggleWishShared">
+          <checkbox checked="{{wishIsShared}}" color="#1D6B52" />
+          <text>主动分享给伴侣可见（不勾选则伴侣与 AI 均不可见）</text>
+        </view>
+        <view class="btn-primary" bindtap="onCreateWish">保存心愿</view>
+      </view>
+
+      <view class="card">
+        <view class="card-title">可见心愿与共识列表</view>
+        <view wx:for="{{wishesAndNotes}}" wx:key="id" class="tx-row">
+          <view>
+            <view class="tx-title">{{item.title}}</view>
+            <view class="tx-meta">{{item.content || '无备注'}} · {{item.isShared ? '双方可见' : '仅自己私密可见'}}</view>
+          </view>
+          <text wx:if="{{item.isOwn}}" class="req-link" data-id="{{item.id}}" data-shared="{{item.isShared}}" bindtap="onToggleExistingWishShare">
+            {{item.isShared ? '设为私密' : '分享伴侣'}}
+          </text>
+        </view>
+      </view>
+    </view>
+
+    <!-- Sub-tab 4: Settings & Leave/Archive -->
+    <view wx:if="{{activeSubTab === 'settings'}}">
+      <view class="card">
+        <view class="card-title">空间房租替代与 AI 摘要授权</view>
+        <view class="field-row">
+          <view class="field-label">空间名称</view>
+          <input class="field-input" value="{{spaceName}}" bindinput="onSpaceNameInput" />
+        </view>
+        <view class="field-row">
+          <view class="field-label">共同房租月预算（元，自生效月起替代双方原个人房租）</view>
+          <input class="field-input tabular-num" type="digit" value="{{jointRentYuanInput}}" bindinput="onJointRentInput" placeholder="确认共同房租，例如：4000" />
+        </view>
+        <view class="check-line" bindtap="onToggleAiShare">
+          <checkbox checked="{{myShareSummaryToAi}}" color="#1D6B52" />
+          <text>允许伴侣生成 Liberty AI 复盘时读取我的脱敏总额摘要（严禁读取私人账单明细）</text>
+        </view>
+        <view class="btn-primary mb-16" bindtap="onSaveFamilySettings">保存空间设置</view>
+        <view class="btn-danger" bindtap="onLeaveFamilyPrompt">退出家庭空间（未决自动作废·历史只读归档）</view>
+      </view>
+    </view>
+  </block>
+
+  <voice-drawer
+    visible="{{voiceVisible}}"
+    entryModule="family"
+    bind:close="onCloseVoice"
+    bind:draftconfirmed="onVoiceDraftConfirmed"
+  />
+</view>

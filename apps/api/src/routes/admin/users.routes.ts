@@ -48,6 +48,7 @@ adminUsersRoutes.get('/users', async (c) => {
 // PRD §12 Stage 2 Extension: Privacy-safe Two-Person Family Space Diagnostics (zero private notes/balances)
 adminUsersRoutes.get('/families', async (c) => {
   const db = c.get('db');
+  const statusFilter = c.req.query('status');
   try {
     const spaces = await db.query<{
       id: string;
@@ -58,6 +59,8 @@ adminUsersRoutes.get('/families', async (c) => {
       member_count: number | string;
       pending_transfer_count: number | string;
       pending_change_count: number | string;
+      voided_count: number | string;
+      archived_at: string | null;
       created_at: string;
     }>(
       `SELECT fs.id, fs.joint_ledger_id, fs.effective_month, fs.status,
@@ -65,13 +68,20 @@ adminUsersRoutes.get('/families', async (c) => {
               (SELECT count(*)::int FROM public.family_members fm WHERE fm.family_id = fs.id AND fm.status = 'active') AS member_count,
               (SELECT count(*)::int FROM public.family_internal_transfers ft WHERE ft.family_id = fs.id AND ft.status = 'pending_confirm') AS pending_transfer_count,
               (SELECT count(*)::int FROM public.family_change_requests fc WHERE fc.family_id = fs.id AND fc.status = 'pending') AS pending_change_count,
+              (
+                (SELECT count(*)::int FROM public.family_internal_transfers ft WHERE ft.family_id = fs.id AND ft.status = 'voided_on_exit')
+                +
+                (SELECT count(*)::int FROM public.family_change_requests fc WHERE fc.family_id = fs.id AND fc.status = 'voided_on_exit')
+              ) AS voided_count,
+              fs.archived_at,
               fs.created_at
        FROM public.family_spaces fs
        ORDER BY fs.created_at DESC LIMIT 100`
     );
+    const filtered = statusFilter ? spaces.filter((s) => s.status === statusFilter) : spaces;
     return c.json({
       schemaReady: true,
-      spaces: spaces.map((s) => ({
+      spaces: filtered.map((s) => ({
         id: s.id,
         jointLedgerId: s.joint_ledger_id,
         effectiveMonth: s.effective_month.trim(),
@@ -80,6 +90,8 @@ adminUsersRoutes.get('/families', async (c) => {
         memberCount: Number(s.member_count),
         pendingTransferCount: Number(s.pending_transfer_count),
         pendingChangeCount: Number(s.pending_change_count),
+        voidedCount: Number(s.voided_count),
+        archivedAt: s.archived_at,
         createdAt: s.created_at,
       })),
     });

@@ -70,6 +70,8 @@ export const CalibrateAccountSchema = z.object({
 export const CreateTransactionSchema = z.object({
   idempotencyKey: z.string().trim().min(4).max(120),
   direction: z.enum(['income', 'expense', 'self_transfer']),
+  txKind: z.enum(['regular', 'refund', 'advance_out']).default('regular'),
+  linkedTxId: z.string().trim().max(64).nullable().optional(),
   amountCents: z.number().int().positive(),
   categoryCode: z.string().trim().min(1).max(40),
   subCategoryName: z.string().trim().min(1).max(40),
@@ -91,6 +93,17 @@ export const CreateTransactionSchema = z.object({
     })
     .nullable()
     .optional(),
+});
+
+export const ReimburseAdvanceSchema = z.object({
+  idempotencyKey: z.string().trim().min(4).max(120),
+  action: z.enum(['reimburse', 'convert_remainder_to_expense']),
+  reimburseAmountCents: z.number().int().positive().optional(),
+  receiveAccountId: z.string().trim().min(1).optional(),
+  occurredOn: IsoDateSchema.optional(),
+  expenseCategoryCode: z.string().trim().min(1).max(40).optional(),
+  expenseSubCategoryName: z.string().trim().min(1).max(40).optional(),
+  note: z.string().trim().max(200).optional(),
 });
 
 export const SupplementModeSchema = z.enum(['full', 'diff']);
@@ -134,10 +147,20 @@ export const VoiceUploadJsonSchema = z.object({
   audioBase64: z.string().min(1),
 });
 
+export const VoiceEntryModuleSchema = z.enum([
+  'console',
+  'plan',
+  'finance',
+  'goals',
+  'simulator',
+  'family',
+  'ai',
+]);
+
 export const VoiceUrlParseRequestSchema = z.object({
   voiceUrl: z.string().url().max(2048),
   categories: z.array(ClientCategoryItemSchema).min(1).max(50),
-  entryModule: z.enum(['console', 'plan', 'finance']).default('console'),
+  entryModule: VoiceEntryModuleSchema.default('console'),
   simulateTimeout: z.boolean().optional(),
 });
 export type VoiceUrlParseRequest = z.infer<typeof VoiceUrlParseRequestSchema>;
@@ -156,8 +179,136 @@ export interface ParsedVoiceLedgerItem {
 export const VoiceParseRequestSchema = z.object({
   transcript: z.string().trim().min(1).max(500),
   categories: z.array(ClientCategoryItemSchema).max(50).optional(),
-  entryModule: z.enum(['console', 'plan', 'finance']).default('console'),
+  entryModule: VoiceEntryModuleSchema.default('console'),
   simulateTimeout: z.boolean().optional(),
+});
+
+// Stage 2: Life Visions & Multi-Level Goal Tree Schemas (PRD §3)
+export const UpsertVisionSchema = z.object({
+  dimension: z.enum(['finance', 'career', 'family', 'health']),
+  visionStatement: z.string().trim().max(300),
+  fiveYearGoal: z.string().trim().max(300),
+  targetYear: z.number().int().min(2020).max(2100).nullable().optional(),
+});
+
+export const CreateGoalSchema = z.object({
+  visionId: z.string().trim().max(64).nullable().optional(),
+  parentGoalId: z.string().trim().max(64).nullable().optional(),
+  level: z.enum(['five_year', 'annual', 'quarterly', 'monthly']),
+  scope: z.enum(['personal', 'family']).default('personal'),
+  title: z.string().trim().min(1).max(160),
+  metricType: z
+    .enum(['total_savings_stock', 'period_net_savings', 'income_target', 'qualitative_milestone'])
+    .default('qualitative_milestone'),
+  targetCents: z.number().int().min(0).nullable().optional(),
+  periodKey: z.string().trim().min(4).max(16),
+  startDate: IsoDateSchema,
+  endDate: IsoDateSchema,
+});
+
+export const UpdateGoalSchema = z.object({
+  title: z.string().trim().min(1).max(160).optional(),
+  metricType: z
+    .enum(['total_savings_stock', 'period_net_savings', 'income_target', 'qualitative_milestone'])
+    .optional(),
+  targetCents: z.number().int().min(0).nullable().optional(),
+  startDate: IsoDateSchema.optional(),
+  endDate: IsoDateSchema.optional(),
+  status: z.enum(['active', 'completed', 'archived']).optional(),
+});
+
+export const CreateGoalActionSchema = z.object({
+  title: z.string().trim().min(1).max(200),
+  scheduledDate: IsoDateSchema,
+});
+
+export const UpdateGoalActionSchema = z.object({
+  title: z.string().trim().min(1).max(200).optional(),
+  scheduledDate: IsoDateSchema.optional(),
+  status: z.enum(['todo', 'done', 'skipped']).optional(),
+});
+
+// Stage 2: Two-Person Family Space Schemas (PRD §6)
+export const CreateFamilySpaceSchema = z.object({
+  name: z.string().trim().min(1).max(60).default('我们的共同空间'),
+  effectiveMonth: YearMonthSchema.optional(),
+  jointRentBudgetCents: z.number().int().min(0).nullable().optional(),
+});
+
+export const JoinFamilySpaceSchema = z.object({
+  inviteCode: z.string().trim().min(4).max(16),
+});
+
+export const UpdateFamilySettingsSchema = z.object({
+  name: z.string().trim().min(1).max(60).optional(),
+  jointRentBudgetCents: z.number().int().min(0).nullable().optional(),
+  shareSummaryToAi: z.boolean().optional(),
+});
+
+export const CreateFamilyTransactionSchema = z.object({
+  idempotencyKey: z.string().trim().min(4).max(120),
+  amountCents: z.number().int().positive(),
+  categoryCode: z.string().trim().min(1).max(40),
+  subCategoryName: z.string().trim().min(1).max(40),
+  occurredOn: IsoDateSchema,
+  payerAccountId: z.string().trim().min(1),
+  title: z.string().trim().min(1).max(120),
+  note: z.string().trim().max(200).optional(),
+});
+
+export const CreateFamilyTransferSchema = z.object({
+  idempotencyKey: z.string().trim().min(4).max(120),
+  fromAccountId: z.string().trim().min(1),
+  amountCents: z.number().int().positive(),
+  occurredOn: IsoDateSchema,
+  relatedJointTxId: z.string().trim().max(64).nullable().optional(),
+  note: z.string().trim().max(160).optional(),
+});
+
+export const ConfirmFamilyTransferSchema = z.object({
+  toAccountId: z.string().trim().min(1),
+});
+
+export const CreateFamilyChangeRequestSchema = z.object({
+  targetType: z.enum(['joint_transaction', 'internal_transfer']),
+  targetId: z.string().trim().min(1).max(64),
+  action: z.enum(['update', 'delete']),
+  proposedPatch: z
+    .object({
+      title: z.string().trim().min(1).max(120).optional(),
+      amountCents: z.number().int().positive().optional(),
+      categoryCode: z.string().trim().min(1).max(40).optional(),
+      subCategoryName: z.string().trim().min(1).max(40).optional(),
+      occurredOn: IsoDateSchema.optional(),
+    })
+    .default({}),
+  reason: z.string().trim().min(2).max(200),
+});
+
+export const ReviewFamilyChangeRequestSchema = z.object({
+  decision: z.enum(['approved', 'rejected']),
+});
+
+export const UpsertFamilyWishSchema = z.object({
+  entryKind: z.enum(['wish', 'monthly_consensus']).default('wish'),
+  yearMonth: YearMonthSchema.nullable().optional(),
+  title: z.string().trim().min(1).max(160),
+  content: z.string().trim().max(600).default(''),
+  isShared: z.boolean().default(false),
+});
+
+// Stage 2: Liberty AI Monthly Review Schemas (PRD §9)
+export const GenerateAiReviewSchema = z.object({
+  reviewMonth: YearMonthSchema,
+  authorizedScopes: z.array(z.enum(['finance', 'family', 'career', 'health'])).min(1),
+  question: z.string().trim().max(300).optional(),
+});
+
+export const AdoptAiActionDraftSchema = z.object({
+  draftIndex: z.number().int().min(0).max(20),
+  title: z.string().trim().min(1).max(200),
+  goalId: z.string().trim().min(1).max(64).optional(),
+  scheduledDate: IsoDateSchema.optional(),
 });
 
 // Admin B-End Schemas

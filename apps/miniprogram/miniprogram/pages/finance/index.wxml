@@ -27,9 +27,18 @@
       <view class="card-title">手动记账 · 智谱 AI 实时分类辅助</view>
 
       <view class="dir-row">
-        <view class="dir-chip {{direction === 'expense' ? 'dir-on' : ''}}" data-dir="expense" bindtap="onDirectionTap">支出</view>
-        <view class="dir-chip {{direction === 'income' ? 'dir-on' : ''}}" data-dir="income" bindtap="onDirectionTap">收入</view>
-        <view class="dir-chip {{direction === 'self_transfer' ? 'dir-on' : ''}}" data-dir="self_transfer" bindtap="onDirectionTap">本人互转</view>
+        <view class="dir-chip {{direction === 'expense' && txKind === 'regular' ? 'dir-on' : ''}}" data-dir="expense" bindtap="onDirectionTap">支出</view>
+        <view class="dir-chip {{direction === 'income' && txKind === 'regular' ? 'dir-on' : ''}}" data-dir="income" bindtap="onDirectionTap">收入</view>
+        <view class="dir-chip {{direction === 'self_transfer' ? 'dir-on' : ''}}" data-dir="self_transfer" bindtap="onDirectionTap">互转</view>
+        <view class="dir-chip {{txKind === 'refund' ? 'dir-on' : ''}}" data-kind="refund" bindtap="onTxKindTap">跨月退款</view>
+        <view class="dir-chip {{txKind === 'advance_out' ? 'dir-on' : ''}}" data-kind="advance_out" bindtap="onTxKindTap">工作垫付</view>
+      </view>
+
+      <view wx:if="{{txKind === 'refund'}}" class="field-row">
+        <view class="field-label">冲减原消费预算月份（到账现金流按下方发生日期计入，预算按原消费月冲减）</view>
+        <picker mode="date" fields="month" value="{{refundBudgetMonth}}" bindchange="onRefundMonthChange">
+          <view class="field-input tabular-num">{{refundBudgetMonth}}</view>
+        </picker>
       </view>
 
       <view class="row-2">
@@ -106,6 +115,28 @@
       </view>
 
       <view class="btn-primary" bindtap="onPreSubmitTransaction">确认记入个人账本</view>
+    </view>
+
+    <view wx:if="{{pendingAdvances.length > 0}}" class="card">
+      <view class="card-title">待报销垫付台账（{{pendingAdvances.length}} 笔 · 暂不计入个人支出预算）</view>
+      <view wx:for="{{pendingAdvances}}" wx:key="id" class="tx-row">
+        <view>
+          <view class="tx-title">{{item.title}}</view>
+          <view class="tx-meta tabular-num">{{item.occurredOn}} · 垫付 ¥{{item.principalYuan}} · 已回款 ¥{{item.reimbursedYuan}}</view>
+        </view>
+        <view class="tx-right">
+          <view class="pill pill-warn tabular-num">待结 ¥{{item.remainingYuan}}</view>
+          <view
+            class="cal-link"
+            data-id="{{item.id}}"
+            data-title="{{item.title}}"
+            data-rem="{{item.remainingYuan}}"
+            bindtap="onOpenSettleAdvance"
+          >
+            去结算 →
+          </view>
+        </view>
+      </view>
     </view>
 
     <view class="card">
@@ -343,10 +374,26 @@
     </view>
   </view>
 
+  <!-- Advance Settlement Modal -->
+  <view wx:if="{{settlingAdvanceId}}" class="modal-mask">
+    <view class="card modal-box">
+      <view class="card-title">垫付结算 · {{settlingAdvanceTitle}}</view>
+      <view class="cal-summary tabular-num">当前剩余待报销本金：¥{{settlingRemainingYuan}}</view>
+      <view class="field-row">
+        <view class="field-label">本次报销回款金额（元，上限不超过待报销余额）</view>
+        <input class="field-input tabular-num" type="digit" value="{{reimburseInputYuan}}" bindinput="onReimburseInput" placeholder="输入报销到账金额" />
+      </view>
+      <view class="btn-primary mb-12" bindtap="onConfirmReimburseArrival">确认报销回款入账（不虚增常规收入）</view>
+      <view class="btn-outline mb-12" bindtap="onConvertRemainderToExpense">将未报销余额转为本人消费支出（不二次扣现金）</view>
+      <view class="btn-outline" bindtap="onCloseSettleAdvance">暂不处理</view>
+    </view>
+  </view>
+
   <voice-drawer
     visible="{{voiceVisible}}"
     entryModule="finance"
     defaultAccountId="{{accounts[0].id || ''}}"
+    hasActiveLumpSum="{{hasActiveLumpSum}}"
     bind:close="onCloseVoice"
     bind:saved="onReloadAll"
   />

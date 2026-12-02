@@ -2,7 +2,12 @@
   "pages": [
     "pages/console/index",
     "pages/finance/index",
+    "pages/goals/index",
+    "pages/more/index",
     "pages/plan/index",
+    "pages/simulator/index",
+    "pages/family/index",
+    "pages/ai-review/index",
     "pages/login/index"
   ],
   "window": {
@@ -20,11 +25,19 @@
     "list": [
       {
         "pagePath": "pages/console/index",
-        "text": "人生控制台"
+        "text": "控制台"
       },
       {
         "pagePath": "pages/finance/index",
         "text": "财务中心"
+      },
+      {
+        "pagePath": "pages/goals/index",
+        "text": "人生规划"
+      },
+      {
+        "pagePath": "pages/more/index",
+        "text": "更多模块"
       },
       {
         "pagePath": "pages/plan/index",

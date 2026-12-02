@@ -52,6 +52,9 @@ Page({
     confirmOverwriteModal: false,
     overwritePromptText: '',
     affectedMonthsText: '',
+    showMonthlyEditor: false,
+    monthlyTargetYm: new Date().toISOString().slice(0, 7),
+    gameSubBudgetYuan: '',
     voiceVisible: false,
   },
 
@@ -69,7 +72,7 @@ Page({
     const tabBar = this.getTabBar?.() as
       | { setData?: (d: { selected: number; hidden?: boolean }) => void }
       | undefined;
-    tabBar?.setData?.({ selected: 2, hidden: Boolean(this.data.voiceVisible) });
+    tabBar?.setData?.({ selected: 4, hidden: Boolean(this.data.voiceVisible) });
     void this.loadProfile();
   },
 
@@ -186,6 +189,41 @@ Page({
 
   onToggleOverwriteHistory() {
     this.setData({ overwriteHistory: !this.data.overwriteHistory });
+  },
+
+  onToggleMonthlyEditor() {
+    this.setData({ showMonthlyEditor: !this.data.showMonthlyEditor });
+  },
+
+  onMonthlyTargetYmChange(e: WechatMiniprogram.PickerChange) {
+    this.setData({ monthlyTargetYm: String(e.detail.value) });
+  },
+
+  onGameSubBudgetInput(e: WechatMiniprogram.Input) {
+    this.setData({ gameSubBudgetYuan: e.detail.value });
+  },
+
+  async onSaveSingleMonthBudget() {
+    if (this.data.isOverAllocated) {
+      wx.showToast({ title: '比例合计不能超过 100%', icon: 'none' });
+      return;
+    }
+    const rawGame = this.data.gameSubBudgetYuan.trim();
+    const gameCents = rawGame.length > 0 ? yuanInputToCents(rawGame) : null;
+    try {
+      await requestApi({
+        path: '/profile/monthly-budget',
+        method: 'PUT',
+        data: {
+          yearMonth: this.data.monthlyTargetYm,
+          buckets: this.data.buckets.map((b) => ({ code: b.code, ratioBp: b.ratioBp })),
+          gameSubBudgetCents: gameCents,
+        },
+      });
+      wx.showToast({ title: `${this.data.monthlyTargetYm} 单月预算已更新`, icon: 'success' });
+    } catch (err) {
+      wx.showToast({ title: err instanceof Error ? err.message : '保存失败', icon: 'none' });
+    }
   },
 
   async onSaveProfile() {

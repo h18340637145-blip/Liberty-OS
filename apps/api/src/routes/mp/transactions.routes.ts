@@ -4,19 +4,60 @@ import {
   CreateTransactionSchema,
   DEFAULT_BUDGET_BUCKETS,
   LedgerResetRequestSchema,
+  ReimburseAdvanceSchema,
   SaveMonthlyLumpSumSchema,
+  computeAdvanceSettlementUpdate,
+  computeBucketNetExpenseCents,
   computeBudgetAllocation,
   computeMonthEndSupplement,
   deductFromLumpSumResidual,
   isBucketOverspent,
   resolveEffectiveSalaryCents,
 } from '@liberty/shared';
-import type { BudgetBucketCode } from '@liberty/shared';
+import type { BudgetBucketCode, TransactionKind } from '@liberty/shared';
 import { Hono } from 'hono';
 import type { AppVariables } from '../../middleware/auth';
 import { getLumpSumCalibrationState, toIsoDate, toIsoTimestamp } from '../../services/ledger-helpers';
 
 export const mpTransactionRoutes = new Hono<{ Variables: AppVariables }>();
+
+function aggregateNetExpenseByBucket(
+  rows: ReadonlyArray<{
+    bucket_code: string;
+    direction: 'income' | 'expense' | 'self_transfer';
+    tx_kind?: string | null;
+    amount_cents: number | string;
+    converted_expense_cents?: number | string | null;
+  }>
+): Map<string, number> {
+  const grouped = new Map<
+    string,
+    Array<{
+      direction: 'income' | 'expense' | 'self_transfer';
+      txKind: TransactionKind;
+      amountCents: number;
+      convertedExpenseCents: number;
+    }>
+  >();
+
+  for (const r of rows) {
+    if (!r.bucket_code || r.bucket_code === 'income' || r.bucket_code === 'transfer') continue;
+    const list = grouped.get(r.bucket_code) ?? [];
+    list.push({
+      direction: r.direction,
+      txKind: (r.tx_kind as TransactionKind) || 'regular',
+      amountCents: Number(r.amount_cents),
+      convertedExpenseCents: Number(r.converted_expense_cents ?? 0),
+    });
+    grouped.set(r.bucket_code, list);
+  }
+
+  const out = new Map<string, number>();
+  for (const [bucket, items] of grouped.entries()) {
+    out.set(bucket, computeBucketNetExpenseCents(items));
+  }
+  return out;
+}
 
 mpTransactionRoutes.get('/transactions', async (c) => {
   const db = c.get('db');
@@ -25,7 +66,10 @@ mpTransactionRoutes.get('/transactions', async (c) => {
 
   const rows = month
     ? await db.query<Record<string, unknown>>(
-        'SELECT * FROM public.transactions WHERE ledger_id = $1 AND budget_month = $2 ORDER BY occurred_on DESC, created_at DESC',
+        `SELECT * FROM public.transactions
+         WHERE ledger_id = $1
+           AND (budget_month = $2 OR to_char(occurred_on, 'YYYY-MM') = $2)
+         ORDER BY occurred_on DESC, created_at DESC`,
         [mp.ledgerId, month]
       )
     : await db.query<Record<string, unknown>>(
@@ -59,23 +103,77 @@ mpTransactionRoutes.post('/transactions', zValidator('json', CreateTransactionSc
     return c.json({ id: existing[0].id, idempotentHit: true });
   }
 
-  const budgetMonth = body.budgetMonth ?? body.occurredOn.slice(0, 7);
+  const txKind = body.txKind ?? 'regular';
+  let resolvedDirection = body.direction;
+  let resolvedCategoryCode = body.categoryCode;
+  let resolvedSubCategoryName = body.subCategoryName;
+  let budgetMonth = body.budgetMonth ?? body.occurredOn.slice(0, 7);
+  let linkedTxId: string | null = body.linkedTxId ?? null;
+
+  // PRD §4 跨月退款：按到账日增加余额，关联原消费流水时默认冲减原消费预算期与原分类
+  if (txKind === 'refund') {
+    resolvedDirection = 'income';
+    if (linkedTxId) {
+      const origRows = await db.query<{
+        id: string;
+        amount_cents: number;
+        category_code: string;
+        sub_category_name: string;
+        bucket_code: string;
+        budget_month: string;
+        direction: string;
+        tx_kind: string;
+      }>(
+        'SELECT id, amount_cents, category_code, sub_category_name, bucket_code, budget_month, direction, tx_kind FROM public.transactions WHERE id = $1 AND ledger_id = $2',
+        [linkedTxId, mp.ledgerId]
+      );
+      const orig = origRows[0];
+      if (!orig || orig.direction !== 'expense' || orig.tx_kind !== 'regular') {
+        return c.json({ error: 'ORIGINAL_EXPENSE_NOT_FOUND', message: '未找到可关联退款的原消费流水' }, 404);
+      }
+
+      const prevRefunds = await db.query<{ refunded_sum: number | string }>(
+        "SELECT COALESCE(SUM(amount_cents), 0) AS refunded_sum FROM public.transactions WHERE ledger_id = $1 AND linked_tx_id = $2 AND tx_kind = 'refund'",
+        [mp.ledgerId, linkedTxId]
+      );
+      const alreadyRefunded = Number(prevRefunds[0]?.refunded_sum ?? 0);
+      if (alreadyRefunded + body.amountCents > Number(orig.amount_cents)) {
+        return c.json(
+          {
+            error: 'REFUND_EXCEEDS_ORIGINAL',
+            message: `累计退款金额不能超过原消费金额（剩余可退 ¥${((Number(orig.amount_cents) - alreadyRefunded) / 100).toFixed(2)}）`,
+          },
+          400
+        );
+      }
+
+      budgetMonth = body.budgetMonth ?? orig.budget_month;
+      resolvedCategoryCode = orig.category_code;
+      resolvedSubCategoryName = orig.sub_category_name;
+    }
+  } else if (txKind === 'advance_out') {
+    resolvedDirection = 'expense';
+    linkedTxId = null;
+  }
+
   const catRows = await db.query<{ bucket_code: string }>(
     'SELECT bucket_code FROM public.category_dicts WHERE code = $1',
-    [body.categoryCode]
+    [resolvedCategoryCode]
   );
   const bucketCode =
-    body.direction === 'income'
-      ? 'income'
-      : body.direction === 'self_transfer'
-        ? 'transfer'
-        : (catRows[0]?.bucket_code ?? 'flexible');
+    txKind === 'refund'
+      ? (catRows[0]?.bucket_code ?? 'flexible')
+      : resolvedDirection === 'income'
+        ? 'income'
+        : resolvedDirection === 'self_transfer'
+          ? 'transfer'
+          : (catRows[0]?.bucket_code ?? 'flexible');
 
   let lumpIdToUpdate: string | null = null;
   let nextLumpResidual = 0;
   let deductedLumpCents = 0;
 
-  if (body.deductFromLumpSum && body.direction === 'expense') {
+  if (body.deductFromLumpSum && resolvedDirection === 'expense' && txKind === 'regular') {
     const lumpRows = await db.query<{ id: string; residual_cents: number }>(
       "SELECT id, residual_cents FROM public.monthly_lump_sums WHERE ledger_id = $1 AND year_month = $2 AND category_scope = 'all'",
       [mp.ledgerId, budgetMonth]
@@ -95,6 +193,7 @@ mpTransactionRoutes.post('/transactions', zValidator('json', CreateTransactionSc
 
   const txId = `tx_${randomUUID().slice(0, 12)}`;
   const occurredAtIso = `${body.occurredOn}T12:00:00.000Z`;
+  const reimbursementStatus = txKind === 'advance_out' ? 'pending' : 'none';
 
   await db.transaction(async (tx) => {
     if (lumpIdToUpdate) {
@@ -106,18 +205,21 @@ mpTransactionRoutes.post('/transactions', zValidator('json', CreateTransactionSc
 
     await tx.exec(
       `INSERT INTO public.transactions
-        (id, ledger_id, user_id, direction, amount_cents, category_code, sub_category_name, bucket_code,
-         occurred_on, occurred_at, budget_month, bonus_period, account_id, counterparty_account_id,
-         title, note, source, scope, beneficiary, tags, deducted_lump_sum_cents, idempotency_key)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, 'personal', $18, $19, $20, $21)`,
+        (id, ledger_id, user_id, direction, tx_kind, linked_tx_id, reimbursement_status, amount_cents,
+         category_code, sub_category_name, bucket_code, occurred_on, occurred_at, budget_month, bonus_period,
+         account_id, counterparty_account_id, title, note, source, scope, beneficiary, tags, deducted_lump_sum_cents, idempotency_key)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, 'personal', $21, $22, $23, $24)`,
       [
         txId,
         mp.ledgerId,
         mp.userId,
-        body.direction,
+        resolvedDirection,
+        txKind,
+        linkedTxId,
+        reimbursementStatus,
         body.amountCents,
-        body.categoryCode,
-        body.subCategoryName,
+        resolvedCategoryCode,
+        resolvedSubCategoryName,
         bucketCode,
         body.occurredOn,
         occurredAtIso,
@@ -135,16 +237,23 @@ mpTransactionRoutes.post('/transactions', zValidator('json', CreateTransactionSc
       ]
     );
 
-    if (body.direction === 'expense') {
+    if (txKind === 'regular' && resolvedDirection === 'expense') {
       await tx.exec(
         `UPDATE public.monthly_budgets
          SET cached_spent_cents = cached_spent_cents + $4, updated_at = now()
          WHERE ledger_id = $1 AND year_month = $2 AND bucket_code = $3`,
         [mp.ledgerId, budgetMonth, bucketCode, body.amountCents]
       );
+    } else if (txKind === 'refund') {
+      await tx.exec(
+        `UPDATE public.monthly_budgets
+         SET cached_spent_cents = GREATEST(0, cached_spent_cents - $4), updated_at = now()
+         WHERE ledger_id = $1 AND year_month = $2 AND bucket_code = $3`,
+        [mp.ledgerId, budgetMonth, bucketCode, body.amountCents]
+      );
     }
 
-    if (body.subscription) {
+    if (body.subscription && txKind === 'regular' && resolvedDirection === 'expense') {
       await tx.exec(
         `INSERT INTO public.subscriptions
           (id, ledger_id, user_id, name, category_code, sub_category_name, amount_cents, cycle, next_renewal_date, status, last_tx_id)
@@ -154,8 +263,8 @@ mpTransactionRoutes.post('/transactions', zValidator('json', CreateTransactionSc
           mp.ledgerId,
           mp.userId,
           body.title,
-          body.categoryCode,
-          body.subCategoryName,
+          resolvedCategoryCode,
+          resolvedSubCategoryName,
           body.amountCents,
           body.subscription.cycle,
           body.subscription.nextRenewalDate ?? null,
@@ -165,8 +274,158 @@ mpTransactionRoutes.post('/transactions', zValidator('json', CreateTransactionSc
     }
   });
 
-  return c.json({ id: txId, idempotentHit: false, bucketCode }, 201);
+  return c.json({ id: txId, idempotentHit: false, bucketCode, budgetMonth, txKind }, 201);
 });
+
+/**
+ * PRD §4 垫付报销结算接口：支持全额/部分报销到账、剩余未报销额转本人消费（零重复扣减现金流）
+ */
+mpTransactionRoutes.post(
+  '/transactions/:id/reimburse',
+  zValidator('json', ReimburseAdvanceSchema),
+  async (c) => {
+    const db = c.get('db');
+    const mp = c.get('mpUser')!;
+    const advanceId = c.req.param('id');
+    const body = c.req.valid('json');
+
+    const existingIdem = await db.query<{ id: string }>(
+      'SELECT id FROM public.transactions WHERE idempotency_key = $1',
+      [body.idempotencyKey]
+    );
+    if (existingIdem[0]) {
+      return c.json({ ok: true, id: existingIdem[0].id, idempotentHit: true });
+    }
+
+    const advRows = await db.query<{
+      id: string;
+      amount_cents: number;
+      reimbursed_cents: number;
+      converted_expense_cents: number;
+      reimbursement_status: string;
+      category_code: string;
+      sub_category_name: string;
+      bucket_code: string;
+      budget_month: string;
+      account_id: string;
+      title: string;
+    }>(
+      `SELECT id, amount_cents, reimbursed_cents, converted_expense_cents, reimbursement_status,
+              category_code, sub_category_name, bucket_code, budget_month, account_id, title
+       FROM public.transactions
+       WHERE id = $1 AND ledger_id = $2 AND tx_kind = 'advance_out'`,
+      [advanceId, mp.ledgerId]
+    );
+
+    const adv = advRows[0];
+    if (!adv) {
+      return c.json({ error: 'ADVANCE_TX_NOT_FOUND', message: '未找到对应垫付流水记录' }, 404);
+    }
+
+    let calc: ReturnType<typeof computeAdvanceSettlementUpdate>;
+    try {
+      calc = computeAdvanceSettlementUpdate({
+        principalCents: Number(adv.amount_cents),
+        currentReimbursedCents: Number(adv.reimbursed_cents ?? 0),
+        currentConvertedExpenseCents: Number(adv.converted_expense_cents ?? 0),
+        action: body.action,
+        reimburseAmountCents: body.reimburseAmountCents,
+      });
+    } catch (err) {
+      const code = err instanceof Error ? err.message : 'REIMBURSE_INVALID';
+      const msg =
+        code === 'ADVANCE_ALREADY_SETTLED'
+          ? '该笔垫付已全额结清，不可重复报销'
+          : code === 'REIMBURSE_EXCEEDS_REMAINING'
+            ? '报销金额超过剩余待报销本金'
+            : '请填写有效的报销金额';
+      return c.json({ error: code, message: msg }, 400);
+    }
+
+    if (body.action === 'reimburse') {
+      const receiveAccountId = body.receiveAccountId || adv.account_id;
+      const occurredOn = body.occurredOn || new Date().toISOString().slice(0, 10);
+      const reimbTxId = `tx_${randomUUID().slice(0, 12)}`;
+      const reimbCents = body.reimburseAmountCents!;
+
+      await db.transaction(async (tx) => {
+        await tx.exec(
+          `UPDATE public.transactions
+           SET reimbursed_cents = $2, reimbursement_status = $3, updated_at = now()
+           WHERE id = $1 AND ledger_id = $4`,
+          [advanceId, calc.nextReimbursedCents, calc.nextStatus, mp.ledgerId]
+        );
+
+        await tx.exec(
+          `INSERT INTO public.transactions
+            (id, ledger_id, user_id, direction, tx_kind, linked_tx_id, reimbursement_status,
+             amount_cents, category_code, sub_category_name, bucket_code, occurred_on, occurred_at,
+             budget_month, account_id, title, note, source, scope, idempotency_key)
+           VALUES ($1, $2, $3, 'income', 'reimbursement_in', $4, $5, $6, $7, $8, 'income', $9, $10, $11, $12, $13, $14, 'manual', 'personal', $15)`,
+          [
+            reimbTxId,
+            mp.ledgerId,
+            mp.userId,
+            advanceId,
+            calc.nextStatus,
+            reimbCents,
+            adv.category_code,
+            adv.sub_category_name,
+            occurredOn,
+            `${occurredOn}T12:00:00.000Z`,
+            occurredOn.slice(0, 7),
+            receiveAccountId,
+            `报销回款 · ${adv.title}`.slice(0, 120),
+            body.note ?? null,
+            body.idempotencyKey,
+          ]
+        );
+      });
+
+      return c.json({
+        ok: true,
+        reimbursementTxId: reimbTxId,
+        reimbursementStatus: calc.nextStatus,
+        reimbursedCents: calc.nextReimbursedCents,
+        remainingCents:
+          Number(adv.amount_cents) - calc.nextReimbursedCents - calc.nextConvertedExpenseCents,
+      });
+    }
+
+    // convert_remainder_to_expense: 不产生二次现金扣减，仅将未报销差额归集至指定支出分类与原发生月预算桶
+    const nextCatCode = body.expenseCategoryCode || adv.category_code;
+    const nextSubName = body.expenseSubCategoryName || adv.sub_category_name;
+    const catRows = await db.query<{ bucket_code: string }>(
+      'SELECT bucket_code FROM public.category_dicts WHERE code = $1',
+      [nextCatCode]
+    );
+    const targetBucket = catRows[0]?.bucket_code ?? adv.bucket_code ?? 'flexible';
+
+    await db.transaction(async (tx) => {
+      await tx.exec(
+        `UPDATE public.transactions
+         SET converted_expense_cents = $2, reimbursement_status = 'converted_expense',
+             category_code = $3, sub_category_name = $4, bucket_code = $5, updated_at = now()
+         WHERE id = $1 AND ledger_id = $6`,
+        [advanceId, calc.nextConvertedExpenseCents, nextCatCode, nextSubName, targetBucket, mp.ledgerId]
+      );
+
+      await tx.exec(
+        `UPDATE public.monthly_budgets
+         SET cached_spent_cents = cached_spent_cents + $4, updated_at = now()
+         WHERE ledger_id = $1 AND year_month = $2 AND bucket_code = $3`,
+        [mp.ledgerId, adv.budget_month, targetBucket, calc.addedConvertedExpenseCents]
+      );
+    });
+
+    return c.json({
+      ok: true,
+      reimbursementStatus: 'converted_expense',
+      convertedExpenseCents: calc.nextConvertedExpenseCents,
+      remainingCents: 0,
+    });
+  }
+);
 
 mpTransactionRoutes.post('/transactions/lump-sum', zValidator('json', SaveMonthlyLumpSumSchema), async (c) => {
   const db = c.get('db');
@@ -175,13 +434,20 @@ mpTransactionRoutes.post('/transactions/lump-sum', zValidator('json', SaveMonthl
   const mode = body.mode ?? 'full';
   const rawAmountCents = body.amountCents ?? body.inputTotalCents ?? 0;
 
-  const expRows = await db.query<{ itemized_sum: number | string }>(
-    `SELECT COALESCE(SUM(amount_cents), 0) AS itemized_sum
+  const monthRows = await db.query<{
+    bucket_code: string;
+    direction: 'income' | 'expense' | 'self_transfer';
+    tx_kind: string;
+    amount_cents: number;
+    converted_expense_cents: number;
+  }>(
+    `SELECT bucket_code, direction, tx_kind, amount_cents, converted_expense_cents
      FROM public.transactions
-     WHERE ledger_id = $1 AND budget_month = $2 AND direction = 'expense'`,
+     WHERE ledger_id = $1 AND budget_month = $2`,
     [mp.ledgerId, body.yearMonth]
   );
-  const itemizedCents = Number(expRows[0]?.itemized_sum ?? 0);
+  const byBucket = aggregateNetExpenseByBucket(monthRows);
+  const itemizedCents = Array.from(byBucket.values()).reduce((s, v) => s + v, 0);
 
   try {
     const res = computeMonthEndSupplement({
@@ -234,29 +500,48 @@ mpTransactionRoutes.delete('/transactions/:id', async (c) => {
 
   const rows = await db.query<{
     id: string;
+    ledger_id: string;
     direction: string;
+    tx_kind: string;
     amount_cents: number;
+    converted_expense_cents: number;
     budget_month: string;
     bucket_code: string;
     scope: string;
     deducted_lump_sum_cents?: number;
   }>(
-    'SELECT id, direction, amount_cents, budget_month, bucket_code, scope, deducted_lump_sum_cents FROM public.transactions WHERE id = $1 AND ledger_id = $2',
-    [txId, mp.ledgerId]
+    `SELECT id, ledger_id, direction, tx_kind, amount_cents, converted_expense_cents, budget_month, bucket_code, scope, deducted_lump_sum_cents
+     FROM public.transactions
+     WHERE id = $1
+       AND (
+         ledger_id = $2
+         OR ledger_id IN (
+           SELECT fs.joint_ledger_id
+           FROM public.family_members fm
+           JOIN public.family_spaces fs ON fs.id = fm.family_id
+           WHERE fm.user_id = $3
+         )
+       )`,
+    [txId, mp.ledgerId, mp.userId]
   );
   const row = rows[0];
   if (!row) {
     return c.json({ error: 'TX_NOT_FOUND', message: '未找到指定流水记录' }, 404);
   }
-  if (row.scope !== 'personal') {
-    return c.json({ error: 'FAMILY_TX_APPROVAL_REQUIRED', message: '家庭共同记录需经审批流程处理' }, 403);
+  if (row.scope !== 'personal' || row.tx_kind === 'family_transfer' || row.ledger_id !== mp.ledgerId) {
+    return c.json(
+      { error: 'FAMILY_TX_APPROVAL_REQUIRED', message: '家庭共同记录与已确认内部转账需经伴侣双向审批流程处理' },
+      403
+    );
   }
 
   const deductedLump = Number(row.deducted_lump_sum_cents ?? 0);
+  const kind = row.tx_kind || 'regular';
 
   await db.transaction(async (tx) => {
     await tx.exec('DELETE FROM public.transactions WHERE id = $1 AND ledger_id = $2', [txId, mp.ledgerId]);
-    if (row.direction === 'expense') {
+
+    if (kind === 'regular' && row.direction === 'expense') {
       await tx.exec(
         `UPDATE public.monthly_budgets
          SET cached_spent_cents = GREATEST(0, cached_spent_cents - $4), updated_at = now()
@@ -271,6 +556,20 @@ mpTransactionRoutes.delete('/transactions/:id', async (c) => {
           [mp.ledgerId, row.budget_month, deductedLump]
         );
       }
+    } else if (kind === 'refund') {
+      await tx.exec(
+        `UPDATE public.monthly_budgets
+         SET cached_spent_cents = cached_spent_cents + $4, updated_at = now()
+         WHERE ledger_id = $1 AND year_month = $2 AND bucket_code = $3`,
+        [mp.ledgerId, row.budget_month, row.bucket_code, Number(row.amount_cents)]
+      );
+    } else if (kind === 'advance_out' && Number(row.converted_expense_cents ?? 0) > 0) {
+      await tx.exec(
+        `UPDATE public.monthly_budgets
+         SET cached_spent_cents = GREATEST(0, cached_spent_cents - $4), updated_at = now()
+         WHERE ledger_id = $1 AND year_month = $2 AND bucket_code = $3`,
+        [mp.ledgerId, row.budget_month, row.bucket_code, Number(row.converted_expense_cents)]
+      );
     }
   });
 
@@ -283,7 +582,7 @@ mpTransactionRoutes.get('/finance/summary', async (c) => {
   const yearMonth = c.req.query('month') ?? new Date().toISOString().slice(0, 7);
   const year = yearMonth.slice(0, 4);
 
-  const [salaries, monthBudgets, monthExpenses, yearExpenses, lumpState, yearIncomes, gameSpentRows] =
+  const [salaries, monthBudgets, monthTxRows, yearTxRows, lumpState, yearIncomes, pendingAdvances] =
     await Promise.all([
       db.query<{ effective_month: string; net_salary_cents: number }>(
         'SELECT effective_month, net_salary_cents FROM public.salary_histories WHERE user_id = $1',
@@ -298,33 +597,63 @@ mpTransactionRoutes.get('/finance/summary', async (c) => {
         'SELECT bucket_code, ratio_bp, effective_salary_cents, game_sub_budget_cents FROM public.monthly_budgets WHERE ledger_id = $1 AND year_month = $2',
         [mp.ledgerId, yearMonth]
       ),
-      db.query<{ bucket_code: string; spent_cents: number | string }>(
-        `SELECT bucket_code, COALESCE(SUM(amount_cents), 0) AS spent_cents
+      db.query<{
+        bucket_code: string;
+        category_code: string;
+        sub_category_name: string;
+        direction: 'income' | 'expense' | 'self_transfer';
+        tx_kind: string;
+        amount_cents: number;
+        converted_expense_cents: number;
+      }>(
+        `SELECT bucket_code, category_code, sub_category_name, direction, tx_kind, amount_cents, converted_expense_cents
          FROM public.transactions
-         WHERE ledger_id = $1 AND budget_month = $2 AND direction = 'expense'
-         GROUP BY bucket_code`,
+         WHERE ledger_id = $1 AND budget_month = $2`,
         [mp.ledgerId, yearMonth]
       ),
-      db.query<{ bucket_code: string; spent_cents: number | string }>(
-        `SELECT bucket_code, COALESCE(SUM(amount_cents), 0) AS spent_cents
+      db.query<{
+        bucket_code: string;
+        direction: 'income' | 'expense' | 'self_transfer';
+        tx_kind: string;
+        amount_cents: number;
+        converted_expense_cents: number;
+      }>(
+        `SELECT bucket_code, direction, tx_kind, amount_cents, converted_expense_cents
          FROM public.transactions
-         WHERE ledger_id = $1 AND budget_month LIKE $2 AND direction = 'expense'
-         GROUP BY bucket_code`,
+         WHERE ledger_id = $1 AND budget_month LIKE $2`,
         [mp.ledgerId, `${year}-%`]
       ),
       getLumpSumCalibrationState(db, mp.ledgerId, yearMonth),
-      db.query<{ occurred_on: Date | string; budget_month: string; amount_cents: number; bonus_period: string | null }>(
+      db.query<{
+        occurred_on: Date | string;
+        budget_month: string;
+        amount_cents: number;
+        bonus_period: string | null;
+      }>(
         `SELECT occurred_on, budget_month, amount_cents, bonus_period
          FROM public.transactions
-         WHERE ledger_id = $1 AND direction = 'income' AND (budget_month LIKE $2 OR bonus_period LIKE $3)`,
+         WHERE ledger_id = $1 AND direction = 'income' AND tx_kind = 'regular'
+           AND (budget_month LIKE $2 OR bonus_period LIKE $3)`,
         [mp.ledgerId, `${year}-%`, `${year}%`]
       ),
-      db.query<{ game_cents: number | string }>(
-        `SELECT COALESCE(SUM(amount_cents), 0) AS game_cents
+      db.query<{
+        id: string;
+        title: string;
+        occurred_on: string;
+        amount_cents: number;
+        reimbursed_cents: number;
+        converted_expense_cents: number;
+        reimbursement_status: string;
+        category_code: string;
+        sub_category_name: string;
+        account_id: string;
+      }>(
+        `SELECT id, title, occurred_on, amount_cents, reimbursed_cents, converted_expense_cents,
+                reimbursement_status, category_code, sub_category_name, account_id
          FROM public.transactions
-         WHERE ledger_id = $1 AND budget_month = $2 AND direction = 'expense'
-           AND category_code = 'lifestyle' AND sub_category_name = '游戏'`,
-        [mp.ledgerId, yearMonth]
+         WHERE ledger_id = $1 AND tx_kind = 'advance_out' AND reimbursement_status IN ('pending', 'partial')
+         ORDER BY occurred_on DESC`,
+        [mp.ledgerId]
       ),
     ]);
 
@@ -345,8 +674,8 @@ mpTransactionRoutes.get('/finance/summary', async (c) => {
       : DEFAULT_BUDGET_BUCKETS.map((b) => ({ code: b.code, ratioBp: b.defaultRatioBp }));
 
   const allocation = computeBudgetAllocation(effectiveSalaryCents, bucketInputs);
-  const monthSpentMap = new Map(monthExpenses.map((r) => [r.bucket_code, Number(r.spent_cents)]));
-  const yearSpentMap = new Map(yearExpenses.map((r) => [r.bucket_code, Number(r.spent_cents)]));
+  const monthSpentMap = aggregateNetExpenseByBucket(monthTxRows);
+  const yearSpentMap = aggregateNetExpenseByBucket(yearTxRows);
 
   const buckets = allocation.buckets.map((b) => {
     const monthSpentCents = monthSpentMap.get(b.code) ?? 0;
@@ -395,7 +724,16 @@ mpTransactionRoutes.get('/finance/summary', async (c) => {
     flexRow?.game_sub_budget_cents !== null && flexRow?.game_sub_budget_cents !== undefined
       ? Number(flexRow.game_sub_budget_cents)
       : null;
-  const gameSpentCents = Number(gameSpentRows[0]?.game_cents ?? 0);
+
+  const gameRows = monthTxRows
+    .filter((r) => r.category_code === 'lifestyle' && r.sub_category_name === '游戏')
+    .map((r) => ({
+      direction: r.direction,
+      txKind: (r.tx_kind as TransactionKind) || 'regular',
+      amountCents: Number(r.amount_cents),
+      convertedExpenseCents: Number(r.converted_expense_cents ?? 0),
+    }));
+  const gameSpentCents = computeBucketNetExpenseCents(gameRows);
 
   return c.json({
     yearMonth,
@@ -420,6 +758,19 @@ mpTransactionRoutes.get('/finance/summary', async (c) => {
       quarterlyBonusByPeriod,
       annualIncomeCents,
     },
+    pendingAdvances: pendingAdvances.map((a) => ({
+      id: a.id,
+      title: a.title,
+      occurredOn: toIsoDate(a.occurred_on),
+      principalCents: Number(a.amount_cents),
+      reimbursedCents: Number(a.reimbursed_cents ?? 0),
+      remainingCents:
+        Number(a.amount_cents) - Number(a.reimbursed_cents ?? 0) - Number(a.converted_expense_cents ?? 0),
+      status: a.reimbursement_status,
+      categoryCode: a.category_code,
+      subCategoryName: a.sub_category_name,
+      accountId: a.account_id,
+    })),
   });
 });
 
@@ -431,6 +782,7 @@ mpTransactionRoutes.get('/transactions/export-csv', async (c) => {
     occurred_on: string;
     budget_month: string;
     direction: string;
+    tx_kind: string;
     amount_cents: number;
     category_code: string;
     sub_category_name: string;
@@ -438,15 +790,15 @@ mpTransactionRoutes.get('/transactions/export-csv', async (c) => {
     source: string;
     scope: string;
   }>(
-    `SELECT id, occurred_on, budget_month, direction, amount_cents, category_code, sub_category_name, title, source, scope
+    `SELECT id, occurred_on, budget_month, direction, tx_kind, amount_cents, category_code, sub_category_name, title, source, scope
      FROM public.transactions WHERE ledger_id = $1 ORDER BY occurred_on DESC`,
     [mp.ledgerId]
   );
 
-  const header = '流水ID,发生日期,预算归属月,方向,金额(元),主类代码,子类,说明,来源,归属';
+  const header = '流水ID,发生日期,预算归属月,方向,类型,金额(元),主类代码,子类,说明,来源,归属';
   const lines = rows.map(
     (r) =>
-      `${r.id},${toIsoDate(r.occurred_on)},${r.budget_month},${r.direction},${(Number(r.amount_cents) / 100).toFixed(2)},${r.category_code},${r.sub_category_name},"${String(r.title).replace(/"/g, '""')}",${r.source},${r.scope}`
+      `${r.id},${toIsoDate(r.occurred_on)},${r.budget_month},${r.direction},${r.tx_kind || 'regular'},${(Number(r.amount_cents) / 100).toFixed(2)},${r.category_code},${r.sub_category_name},"${String(r.title).replace(/"/g, '""')}",${r.source},${r.scope}`
   );
   const csv = `\uFEFF${[header, ...lines].join('\n')}`;
   return new Response(csv, {
@@ -462,12 +814,18 @@ mpTransactionRoutes.get('/ledger/reset-preview', async (c) => {
   const mp = c.get('mpUser')!;
   const [privTx, jointTx, cals] = await Promise.all([
     db.query<{ cnt: number | string }>(
-      "SELECT count(*)::int AS cnt FROM public.transactions WHERE ledger_id = $1 AND scope = 'personal'",
+      "SELECT count(*)::int AS cnt FROM public.transactions WHERE ledger_id = $1 AND scope = 'personal' AND tx_kind <> 'family_transfer'",
       [mp.ledgerId]
     ),
     db.query<{ cnt: number | string }>(
-      "SELECT count(*)::int AS cnt FROM public.transactions WHERE ledger_id = $1 AND scope = 'family'",
-      [mp.ledgerId]
+      `SELECT count(*)::int AS cnt FROM public.transactions
+       WHERE (ledger_id = $1 AND (scope = 'family' OR tx_kind = 'family_transfer'))
+          OR ledger_id IN (
+            SELECT fs.joint_ledger_id FROM public.family_members fm
+            JOIN public.family_spaces fs ON fs.id = fm.family_id
+            WHERE fm.user_id = $2
+          )`,
+      [mp.ledgerId, mp.userId]
     ),
     db.query<{ cnt: number | string }>(
       'SELECT count(*)::int AS cnt FROM public.account_calibrations WHERE ledger_id = $1',
@@ -489,7 +847,10 @@ mpTransactionRoutes.post('/ledger/reset', zValidator('json', LedgerResetRequestS
   const body = c.req.valid('json');
 
   await db.transaction(async (tx) => {
-    await tx.exec("DELETE FROM public.transactions WHERE ledger_id = $1 AND scope = 'personal'", [mp.ledgerId]);
+    await tx.exec(
+      "DELETE FROM public.transactions WHERE ledger_id = $1 AND scope = 'personal' AND tx_kind <> 'family_transfer'",
+      [mp.ledgerId]
+    );
     await tx.exec('DELETE FROM public.account_calibrations WHERE ledger_id = $1', [mp.ledgerId]);
     await tx.exec('DELETE FROM public.monthly_lump_sums WHERE ledger_id = $1', [mp.ledgerId]);
     await tx.exec('DELETE FROM public.subscriptions WHERE ledger_id = $1', [mp.ledgerId]);

@@ -224,7 +224,7 @@ export default function ReconcileGovernancePage() {
       <header>
         <h1 className="text-2xl font-bold text-[#18201b]">账务核对、账单导入与数据处理中心</h1>
         <p className="mt-1 text-sm text-[#5b645e]">
-          支持一期 4 项只读一致性校验、受控派生汇总缓存重算（严禁手工篡改用户原始流水金额）、聚合报表导出留痕及解析模板热发布。
+          支持全量 6 项只读一致性校验（含二期跨月退款冲减上限与垫付报销守恒校验）、受控派生汇总缓存重算（严禁手工篡改用户原始流水金额）、聚合报表导出留痕及解析模板热发布。
         </p>
       </header>
 
@@ -235,15 +235,15 @@ export default function ReconcileGovernancePage() {
         tabs={[
           {
             id: 'reconcile',
-            label: '一期 4 项一致性校验与脱敏报表',
+            label: '6 项账务一致性校验与脱敏报表',
             content: (
               <div className="space-y-6">
                 <section className="rounded-2xl border border-[#e1ded4] bg-[#fdfcf9] p-6">
-                  <h2 className="text-base font-semibold text-[#18201b]">账本只读一致性检查与受控汇总重算</h2>
+                  <h2 className="text-base font-semibold text-[#18201b]">账本 6 项只读一致性检查与受控汇总重算</h2>
                   <div className="mt-3 flex flex-wrap items-end gap-3">
                     <div className="min-w-[260px] flex-1">
                       <label htmlFor={ledgerInputId} className="block text-xs font-medium text-[#5b645e]">
-                        目标账本 ID（可从「用户与默认账本」复制）
+                        目标账本 ID（可从「用户与家庭」复制个人默认账本或共同账本 ID）
                       </label>
                       <input
                         id={ledgerInputId}
@@ -260,7 +260,7 @@ export default function ReconcileGovernancePage() {
                       onClick={() => checkMutation.mutate(ledgerIdInput.trim())}
                       className="rounded-xl bg-[#1d6b52] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
                     >
-                      {checkMutation.isPending ? '校验中...' : '执行 4 项只读校验'}
+                      {checkMutation.isPending ? '校验中...' : '执行 6 项只读校验'}
                     </button>
                     {checkResult?.hasDiff ? (
                       <button

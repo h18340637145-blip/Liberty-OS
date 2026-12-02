@@ -1,0 +1,106 @@
+<view class="page-shell">
+  <view class="sandbox-banner">
+    <text class="pill pill-sage">只读沙盒</text>
+    <text class="sandbox-text">纯本地情景推演，绝不改写你的真实储蓄、月薪与预算账本</text>
+  </view>
+
+  <view class="head-row">
+    <view>
+      <view class="sim-title">未来人生模拟器</view>
+      <view class="sim-sub">推演收入波动、手输大额开支与一次性人生事件</view>
+    </view>
+    <view class="voice-chip" bindtap="onOpenVoice">
+      <image class="voice-btn-icon" src="/assets/voice/yuyin.png" mode="aspectFit" />
+      <text>语音假设</text>
+    </view>
+  </view>
+
+  <view class="card hero-sim {{firstDeficitYearOffset ? 'hero-deficit' : ''}}">
+    <view class="hero-top">
+      <text class="hero-label">预计 {{years}} 年后净储备（{{finalReserveWan}} 万元）</text>
+      <text wx:if="{{firstDeficitYearOffset}}" class="pill pill-warn">第 {{firstDeficitYearOffset}} 年穿底预警</text>
+    </view>
+    <view class="hero-val tabular-num">¥ {{finalReserveYuan}}</view>
+    <view class="hero-foot tabular-num">当前有效月均总支出：¥{{effectiveMonthlyExpenseYuan}} / 月</view>
+  </view>
+
+  <view class="card">
+    <view class="card-title">连续假设滑块与手输精确覆盖</view>
+
+    <view class="slider-block">
+      <view class="slider-label tabular-num">推演年限：{{years}} 年</view>
+      <slider min="1" max="10" step="1" value="{{years}}" activeColor="#1D6B52" bindchange="onYearsChange" />
+    </view>
+
+    <view class="slider-block">
+      <view class="slider-label tabular-num">假设月到手工资：¥{{monthlySalaryYuan}}（设为 0 可模拟停薪压力）</view>
+      <slider min="0" max="40000" step="500" value="{{monthlySalaryYuan}}" activeColor="#1D6B52" bindchange="onSalarySliderChange" />
+    </view>
+
+    <view class="slider-block">
+      <view class="slider-label tabular-num">滑块月均开支：¥{{sliderExpenseYuan}}</view>
+      <slider min="1000" max="30000" step="500" value="{{sliderExpenseYuan}}" activeColor="#1D6B52" bindchange="onExpenseSliderChange" />
+    </view>
+
+    <view class="row-2">
+      <view class="field-row half">
+        <view class="field-label">手输精确月支出（优先于滑块，可超上限）</view>
+        <input class="field-input tabular-num" type="digit" value="{{manualExactExpenseYuan}}" bindinput="onManualExpenseInput" placeholder="例如：36800" />
+      </view>
+      <view class="field-row half">
+        <view class="field-label">年度额外奖金/副业净收入（元）</view>
+        <input class="field-input tabular-num" type="digit" value="{{annualExtraYuan}}" bindinput="onAnnualExtraInput" placeholder="0" />
+      </view>
+    </view>
+
+    <view class="row-2">
+      <view class="btn-outline half" bindtap="onZeroSalaryShock">一键模拟停薪冲击</view>
+      <view class="btn-outline half" bindtap="onResetBaseline">恢复真实账本基线</view>
+    </view>
+  </view>
+
+  <view class="card">
+    <view class="card-title">一次性大额人生事件（进修 / 购车 / 安家）</view>
+    <view class="row-2">
+      <view class="field-row half">
+        <view class="field-label">事件名称</view>
+        <input class="field-input" value="{{eventName}}" bindinput="onEventNameInput" placeholder="例如：脱产深造学费" />
+      </view>
+      <view class="field-row half">
+        <view class="field-label">预计支出（元）</view>
+        <input class="field-input tabular-num" type="digit" value="{{eventAmountYuan}}" bindinput="onEventAmtInput" placeholder="80000" />
+      </view>
+    </view>
+    <view class="slider-block">
+      <view class="slider-label tabular-num">发生于第 {{eventYearOffset}} 年</view>
+      <slider min="1" max="{{years}}" step="1" value="{{eventYearOffset}}" activeColor="#1D6B52" bindchange="onEventYearChange" />
+    </view>
+    <view class="btn-primary" bindtap="onAddEvent">加入推演事件</view>
+
+    <view wx:for="{{events}}" wx:key="id" class="ev-row tabular-num">
+      <text>第 {{item.yearOffset}} 年 · {{item.name}}（-¥{{item.amountYuan}}）</text>
+      <text class="ev-del" data-id="{{item.id}}" bindtap="onRemoveEvent">移除</text>
+    </view>
+  </view>
+
+  <view class="card">
+    <view class="card-title">逐年净资产轨迹明细</view>
+    <view wx:for="{{projections}}" wx:key="yearOffset" class="proj-row tabular-num">
+      <view>
+        <view class="proj-year">第 {{item.yearOffset}} 年（{{item.calendarYear}}）</view>
+        <view class="proj-delta">当年净变动：{{item.netDeltaYuan}} 元</view>
+      </view>
+      <view class="proj-right {{item.isDeficit ? 'proj-neg' : ''}}">
+        <view class="proj-end">¥{{item.endingReserveYuan}}</view>
+        <view class="proj-wan">约 {{item.endingWanText}} 万</view>
+      </view>
+    </view>
+  </view>
+
+  <voice-drawer
+    visible="{{voiceVisible}}"
+    entryModule="simulator"
+    bind:close="onCloseVoice"
+    bind:draftconfirmed="onVoiceDraftConfirmed"
+  />
+</view>

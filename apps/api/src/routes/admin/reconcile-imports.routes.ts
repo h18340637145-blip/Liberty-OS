@@ -171,7 +171,7 @@ adminReconcileImportsRoutes.post(
     const db = c.get('db');
     const { ledgerId } = c.req.valid('json');
 
-    const [accInvalid, lumpNeg, budgetDrift] = await Promise.all([
+    const [accInvalid, lumpNeg, budgetDrift, refundOverflow, advanceViolation] = await Promise.all([
       db.query<{ cnt: number | string }>(
         'SELECT count(*)::int AS cnt FROM public.accounts WHERE ledger_id = $1 AND pending_initial = FALSE AND baseline_at IS NULL',
         [ledgerId]
@@ -182,16 +182,49 @@ adminReconcileImportsRoutes.post(
       ),
       db.query<{ year_month: string; bucket_code: string; cached_spent_cents: number; raw_spent_cents: number }>(
         `SELECT mb.year_month, mb.bucket_code, mb.cached_spent_cents,
-                COALESCE((
-                  SELECT SUM(t.amount_cents)
+                GREATEST(0, COALESCE((
+                  SELECT SUM(
+                    CASE
+                      WHEN COALESCE(t.tx_kind, 'regular') = 'regular' AND t.direction = 'expense' THEN t.amount_cents
+                      WHEN t.tx_kind = 'advance_out' THEN COALESCE(t.converted_expense_cents, 0)
+                      WHEN t.tx_kind = 'refund' THEN -t.amount_cents
+                      ELSE 0
+                    END
+                  )
                   FROM public.transactions t
                   WHERE t.ledger_id = mb.ledger_id
                     AND t.budget_month = mb.year_month
                     AND t.bucket_code = mb.bucket_code
-                    AND t.direction = 'expense'
-                ), 0) AS raw_spent_cents
+                ), 0)) AS raw_spent_cents
          FROM public.monthly_budgets mb
          WHERE mb.ledger_id = $1`,
+        [ledgerId]
+      ),
+      db.query<{ cnt: number | string }>(
+        `SELECT count(*)::int AS cnt
+         FROM public.transactions orig
+         WHERE orig.ledger_id = $1
+           AND orig.direction = 'expense'
+           AND COALESCE((
+             SELECT SUM(r.amount_cents)
+             FROM public.transactions r
+             WHERE r.ledger_id = $1 AND r.tx_kind = 'refund' AND r.linked_tx_id = orig.id
+           ), 0) > orig.amount_cents`,
+        [ledgerId]
+      ),
+      db.query<{ cnt: number | string }>(
+        `SELECT count(*)::int AS cnt
+         FROM public.transactions adv
+         WHERE adv.ledger_id = $1
+           AND adv.tx_kind = 'advance_out'
+           AND (
+             COALESCE(adv.reimbursed_cents, 0) + COALESCE(adv.converted_expense_cents, 0) > adv.amount_cents
+             OR COALESCE(adv.reimbursed_cents, 0) <> COALESCE((
+               SELECT SUM(rb.amount_cents)
+               FROM public.transactions rb
+               WHERE rb.ledger_id = $1 AND rb.tx_kind = 'reimbursement_in' AND rb.linked_tx_id = adv.id
+             ), 0)
+           )`,
         [ledgerId]
       ),
     ]);
@@ -228,8 +261,26 @@ adminReconcileImportsRoutes.post(
         passed: driftedBuckets.length === 0,
         summary:
           driftedBuckets.length === 0
-            ? '预算桶缓存与原始已确认支出 100% 一致'
+            ? '预算桶缓存与净支出（含退款冲减与垫付转支出）100% 一致'
             : `发现 ${driftedBuckets.length} 个月度预算桶已用缓存存在偏差，可执行受控汇总重算`,
+      },
+      {
+        code: 'refund_link_consistency',
+        name: '跨月退款与原消费冲减上限校验',
+        passed: Number(refundOverflow[0]?.cnt ?? 0) === 0,
+        summary:
+          Number(refundOverflow[0]?.cnt ?? 0) === 0
+            ? '关联退款累计金额均未超出原消费本金，预算归属月冲减一致'
+            : `发现 ${refundOverflow[0]?.cnt} 笔原消费累计退款超出本金`,
+      },
+      {
+        code: 'advance_reimburse_cap',
+        name: '垫付本金与报销回款及转支出守恒校验',
+        passed: Number(advanceViolation[0]?.cnt ?? 0) === 0,
+        summary:
+          Number(advanceViolation[0]?.cnt ?? 0) === 0
+            ? '全部垫付流水满足「已报销 + 转消费 ≤ 垫付本金」且回款流水一一对应'
+            : `发现 ${advanceViolation[0]?.cnt} 笔垫付报销守恒异常`,
       },
     ];
 
@@ -262,14 +313,20 @@ adminReconcileImportsRoutes.post(
     await db.transaction(async (tx) => {
       await tx.exec(
         `UPDATE public.monthly_budgets mb
-         SET cached_spent_cents = COALESCE((
-           SELECT SUM(t.amount_cents)
+         SET cached_spent_cents = GREATEST(0, COALESCE((
+           SELECT SUM(
+             CASE
+               WHEN COALESCE(t.tx_kind, 'regular') = 'regular' AND t.direction = 'expense' THEN t.amount_cents
+               WHEN t.tx_kind = 'advance_out' THEN COALESCE(t.converted_expense_cents, 0)
+               WHEN t.tx_kind = 'refund' THEN -t.amount_cents
+               ELSE 0
+             END
+           )
            FROM public.transactions t
            WHERE t.ledger_id = mb.ledger_id
              AND t.budget_month = mb.year_month
              AND t.bucket_code = mb.bucket_code
-             AND t.direction = 'expense'
-         ), 0),
+         ), 0)),
          updated_at = now()
          WHERE mb.ledger_id = $1`,
         [ledgerId]

@@ -19,11 +19,48 @@ interface ConsoleApiPayload {
     missingItems: string[];
   };
   announcement: { title: string } | null;
+  familyContext?: {
+    hasActiveFamily: boolean;
+    familyId: string | null;
+    familyName: string | null;
+    pendingIncomingTransferCount: number;
+    pendingChangeApprovalCount: number;
+  };
+  goalSummary?: {
+    activeGoalCount: number;
+    pendingActionCount: number;
+  };
+}
+
+interface FamilyOverviewPayload {
+  overview: {
+    isEffectiveInTargetMonth: boolean;
+    familySavingsCents: number;
+    familySalaryCents: number;
+    rentPendingConfirm: boolean;
+    jointRentBudgetCents: number | null;
+    familyEssentialBaselineCents: number | null;
+    familyEstimatedExpenseCents: number | null;
+    familyEstimatedSurplusCents: number | null;
+  } | null;
 }
 
 Page({
   data: {
     currentMonth: new Date().toISOString().slice(0, 7),
+    viewScope: 'personal' as 'personal' | 'family',
+    hasActiveFamily: false,
+    familyName: '',
+    familyPendingTransferCount: 0,
+    familyPendingChangeCount: 0,
+    familySavingsYuan: '0.00',
+    familySalaryYuan: '--',
+    familyExpenseYuan: '--',
+    familySurplusYuan: '--',
+    familyRentPendingConfirm: false,
+    activeGoalCount: 0,
+    pendingActionCount: 0,
+
     announcementTitle: '',
     totalSavingsYuan: '0.00',
     pendingInitialCount: 0,
@@ -61,8 +98,16 @@ Page({
         await loginWithWeChat();
       }
       const data = await requestApi<ConsoleApiPayload>({ path: '/console' });
+      const hasFam = Boolean(data.familyContext?.hasActiveFamily);
       this.setData({
         currentMonth: data.currentMonth,
+        hasActiveFamily: hasFam,
+        viewScope: hasFam ? this.data.viewScope : 'personal',
+        familyName: data.familyContext?.familyName ?? '双人家庭空间',
+        familyPendingTransferCount: data.familyContext?.pendingIncomingTransferCount ?? 0,
+        familyPendingChangeCount: data.familyContext?.pendingChangeApprovalCount ?? 0,
+        activeGoalCount: data.goalSummary?.activeGoalCount ?? 0,
+        pendingActionCount: data.goalSummary?.pendingActionCount ?? 0,
         announcementTitle: data.announcement?.title ?? '',
         totalSavingsYuan: centsToYuanText(data.totalSavingsCents),
         pendingInitialCount: data.pendingInitialAccountCount,
@@ -79,9 +124,29 @@ Page({
         confirmedNecessaryYuan: centsToYuanText(data.runway.confirmedMonthlyNecessaryCents),
         missingItems: data.runway.missingItems,
       });
+
+      if (hasFam) {
+        const famOv = await requestApi<FamilyOverviewPayload>({
+          path: `/family/overview?month=${data.currentMonth}`,
+        });
+        if (famOv.overview) {
+          this.setData({
+            familySavingsYuan: centsToYuanText(famOv.overview.familySavingsCents),
+            familySalaryYuan: centsToYuanText(famOv.overview.familySalaryCents),
+            familyExpenseYuan: centsToYuanText(famOv.overview.familyEstimatedExpenseCents),
+            familySurplusYuan: centsToYuanText(famOv.overview.familyEstimatedSurplusCents),
+            familyRentPendingConfirm: Boolean(famOv.overview.rentPendingConfirm),
+          });
+        }
+      }
     } catch {
       // Redirect handled by requestApi or offline dev notice
     }
+  },
+
+  onSwitchScope(e: WechatMiniprogram.BaseEvent) {
+    const scope = (e.currentTarget.dataset as { scope: 'personal' | 'family' }).scope;
+    this.setData({ viewScope: scope });
   },
 
   onToggleRunwayModal() {
@@ -103,6 +168,22 @@ Page({
   onGoPlan() {
     this.setData({ showRunwayModal: false });
     wx.switchTab({ url: '/pages/plan/index' });
+  },
+
+  onGoGoals() {
+    wx.switchTab({ url: '/pages/goals/index' });
+  },
+
+  onGoFamily() {
+    wx.navigateTo({ url: '/pages/family/index' });
+  },
+
+  onGoSimulator() {
+    wx.navigateTo({ url: '/pages/simulator/index' });
+  },
+
+  onGoAiReview() {
+    wx.navigateTo({ url: '/pages/ai-review/index' });
   },
 
   onGoFinanceAccounts() {

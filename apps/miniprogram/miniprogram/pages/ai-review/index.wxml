@@ -1,0 +1,119 @@
+<view class="page-shell">
+  <view class="top-row">
+    <picker mode="date" fields="month" value="{{reviewMonth}}" bindchange="onMonthChange">
+      <view class="month-pill tabular-num">{{reviewMonth}} ▾</view>
+    </picker>
+    <view class="voice-chip" bindtap="onOpenVoice">
+      <image class="voice-btn-icon" src="/assets/voice/yuyin.png" mode="aspectFit" />
+      <text>语音提问</text>
+    </view>
+  </view>
+
+  <view class="card">
+    <view class="card-title">数据授权范围与 {{minRecordedDays}} 天实记防幻觉门控</view>
+    <view class="gate-note">
+      仅读取你勾选授权的维度；任一维度当月不同自然日实记少于 {{minRecordedDays}} 天时，硬性拦截趋势判断，不猜测未记数据。
+    </view>
+
+    <view class="scope-list">
+      <view class="scope-row" data-key="scopeFinance" bindtap="onToggleScope">
+        <checkbox checked="{{scopeFinance}}" color="#1D6B52" />
+        <text class="scope-name">个人财务与 5 大预算桶</text>
+        <text class="pill {{liveDays.finance >= minRecordedDays ? 'pill-sage' : 'pill-warn'}} tabular-num">
+          已记 {{liveDays.finance}}/{{minRecordedDays}} 天
+        </text>
+      </view>
+
+      <view wx:if="{{hasActiveFamily}}" class="scope-row" data-key="scopeFamily" bindtap="onToggleScope">
+        <checkbox checked="{{scopeFamily}}" color="#1D6B52" />
+        <text class="scope-name">双人家庭共同账单（{{partnerSharesSummaryToAi ? '含伴侣授权总额摘要' : '零读取伴侣私账'}}）</text>
+        <text class="pill {{liveDays.family >= minRecordedDays ? 'pill-sage' : 'pill-warn'}} tabular-num">
+          已记 {{liveDays.family}}/{{minRecordedDays}} 天
+        </text>
+      </view>
+
+      <view class="scope-row" data-key="scopeCareer" bindtap="onToggleScope">
+        <checkbox checked="{{scopeCareer}}" color="#1D6B52" />
+        <text class="scope-name">职业成长与目标行动</text>
+        <text class="pill {{liveDays.career >= minRecordedDays ? 'pill-sage' : 'pill-warn'}} tabular-num">
+          已记 {{liveDays.career}}/{{minRecordedDays}} 天
+        </text>
+      </view>
+
+      <view class="scope-row" data-key="scopeHealth" bindtap="onToggleScope">
+        <checkbox checked="{{scopeHealth}}" color="#1D6B52" />
+        <text class="scope-name">时间与精力打卡</text>
+        <text class="pill {{liveDays.health >= minRecordedDays ? 'pill-sage' : 'pill-warn'}} tabular-num">
+          已记 {{liveDays.health}}/{{minRecordedDays}} 天
+        </text>
+      </view>
+    </view>
+
+    <view class="field-row mt-12">
+      <view class="field-label">本月重点关注问题（选填，自动脱敏）</view>
+      <input class="field-input" value="{{questionInput}}" bindinput="onQuestionInput" placeholder="例如：弹性出行预算是否挤压了年度储蓄进度？" />
+    </view>
+
+    <view class="btn-primary" bindtap="onGenerateReview">
+      {{generating ? '正在生成月度客观复盘...' : (versions.length > 0 ? '重新生成新版本复盘（保留历史快照）' : '生成月度客观复盘')}}
+    </view>
+  </view>
+
+  <block wx:if="{{versions.length > 0}}">
+    <view class="card">
+      <view class="ver-head">
+        <picker range="{{versions}}" range-key="versionLabel" value="{{selectedVersionIdx}}" bindchange="onVersionChange">
+          <view class="pill pill-sage tabular-num">{{versions[selectedVersionIdx].versionLabel}} ▾</view>
+        </picker>
+        <text class="basis-btn" bindtap="onToggleSnapshotModal">查看冻结预算依据 →</text>
+      </view>
+
+      <view class="headline">{{versions[selectedVersionIdx].summaryHeadline}}</view>
+      <view class="privacy-foot">{{versions[selectedVersionIdx].privacyAssurance}}</view>
+
+      <view wx:for="{{versions[selectedVersionIdx].scopeAnalyses}}" wx:key="scope" class="analysis-box {{item.gateBlocked ? 'analysis-blocked' : ''}}">
+        <view class="analysis-top">
+          <text class="analysis-title">{{item.scopeLabel}}</text>
+          <text class="pill {{item.gateBlocked ? 'pill-warn' : 'pill-sage'}} tabular-num">
+            {{item.gateBlocked ? '门控拦截' : '数据达标'}} · {{item.recordedDays}}/{{item.requiredDays}} 天
+          </text>
+        </view>
+        <view class="analysis-conc">{{item.conclusion}}</view>
+        <view wx:for="{{item.evidence}}" wx:for-item="ev" wx:key="*this" class="analysis-ev">· {{ev}}</view>
+      </view>
+    </view>
+
+    <view class="card">
+      <view class="card-title">下月行动微调草稿（需手动确认，绝不自动改账本）</view>
+      <view wx:for="{{versions[selectedVersionIdx].actionDrafts}}" wx:key="title" class="draft-row">
+        <view class="draft-main">
+          <view class="draft-title">{{item.title}}</view>
+          <view class="draft-reason">{{item.reason}}</view>
+        </view>
+        <view wx:if="{{item.adopted}}" class="pill pill-sage">已采纳</view>
+        <view wx:else class="btn-outline sm-btn" data-index="{{index}}" bindtap="onAdoptDraft">采纳</view>
+      </view>
+    </view>
+
+    <view wx:if="{{showSnapshotModal}}" class="modal-mask" bindtap="onToggleSnapshotModal">
+      <view class="card modal-box" catchtap="noop">
+        <view class="card-title">v{{versions[selectedVersionIdx].versionNo}} 复盘冻结预算快照</view>
+        <view class="snap-line tabular-num">生成时点生效月薪：¥{{versions[selectedVersionIdx].snapshotSalaryYuan}}</view>
+        <view class="snap-line tabular-num">生成时点已确认净支出：¥{{versions[selectedVersionIdx].snapshotExpenseYuan}}</view>
+        <view wx:for="{{versions[selectedVersionIdx].snapshotBuckets}}" wx:key="name" class="snap-bucket tabular-num">
+          <text>{{item.name}}（{{item.ratioPercentText}}%）</text>
+          <text>已用 ¥{{item.spentYuan}} / 预算 ¥{{item.budgetYuan}}</text>
+        </view>
+        <view class="snap-hint">后续修改年度或单月预算比例不会篡改本历史复盘版本的快照依据。</view>
+        <view class="btn-primary mt-12" bindtap="onToggleSnapshotModal">关闭</view>
+      </view>
+    </view>
+  </block>
+
+  <voice-drawer
+    visible="{{voiceVisible}}"
+    entryModule="ai"
+    bind:close="onCloseVoice"
+    bind:draftconfirmed="onVoiceDraftConfirmed"
+  />
+</view>

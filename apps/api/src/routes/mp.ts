@@ -1,8 +1,11 @@
 import { Hono } from 'hono';
 import { type AppVariables, requireMpAuth } from '../middleware/auth';
 import { mpAccountRoutes } from './mp/accounts.routes';
+import { mpAiReviewRoutes } from './mp/ai-reviews.routes';
 import { mpAuthBootstrapRoutes } from './mp/auth-bootstrap.routes';
 import { mpConsoleRoutes } from './mp/console.routes';
+import { mpFamilyRoutes } from './mp/family.routes';
+import { mpGoalRoutes } from './mp/goals.routes';
 import { mpImportRoutes } from './mp/imports.routes';
 import { mpProfileBudgetRoutes } from './mp/profile-budget.routes';
 import { mpTransactionRoutes } from './mp/transactions.routes';
@@ -37,3 +40,6 @@ mpRoutes.route('/', mpAccountRoutes);
 mpRoutes.route('/', mpTransactionRoutes);
 mpRoutes.route('/', mpImportRoutes);
 mpRoutes.route('/', mpVoiceAiRoutes);
+mpRoutes.route('/', mpGoalRoutes);
+mpRoutes.route('/', mpFamilyRoutes);
+mpRoutes.route('/', mpAiReviewRoutes);

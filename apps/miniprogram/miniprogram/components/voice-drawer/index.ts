@@ -109,7 +109,14 @@ function loadCategoryChoices(): CategoryChoice[] {
 
 interface UiVoiceCard {
   cardId: string;
-  recordType: 'expense' | 'income' | 'profile_draft';
+  recordType:
+    | 'expense'
+    | 'income'
+    | 'profile_draft'
+    | 'goal_draft'
+    | 'simulator_draft'
+    | 'family_draft'
+    | 'ai_question';
   title: string;
   amountYuan: string;
   categoryCode: string;
@@ -119,6 +126,8 @@ interface UiVoiceCard {
   displayName: string;
   roleTitle: string;
   salaryEffectiveMonth: string;
+  stage2Draft?: Record<string, unknown> | null;
+  deductFromLumpSum: boolean;
   categoryNeedsConfirm: boolean;
   isComplete: boolean;
   reason: string;
@@ -127,7 +136,14 @@ interface UiVoiceCard {
 
 interface ServerVoiceCard {
   cardId: string;
-  recordType: 'expense' | 'income' | 'profile_draft';
+  recordType:
+    | 'expense'
+    | 'income'
+    | 'profile_draft'
+    | 'goal_draft'
+    | 'simulator_draft'
+    | 'family_draft'
+    | 'ai_question';
   title: string;
   amountCents: number | null;
   categoryCode: string;
@@ -140,6 +156,7 @@ interface ServerVoiceCard {
     netSalaryCents?: number | null;
     salaryEffectiveMonth?: string | null;
   } | null;
+  stage2Draft?: Record<string, unknown> | null;
   categoryNeedsConfirm?: boolean;
   isComplete: boolean;
   reason: string;
@@ -163,6 +180,18 @@ function evaluateCardComplete(card: UiVoiceCard): boolean {
       card.roleTitle.trim().length > 0 ||
       yuanInputToCents(card.amountYuan) > 0
     );
+  }
+  if (
+    card.recordType === 'goal_draft' ||
+    card.recordType === 'simulator_draft' ||
+    card.recordType === 'ai_question'
+  ) {
+    return card.title.trim().length > 0;
+  }
+  if (card.recordType === 'family_draft') {
+    const kind = card.stage2Draft?.familyEntryKind;
+    if (kind === 'wish') return card.title.trim().length > 0;
+    return card.title.trim().length > 0 && yuanInputToCents(card.amountYuan) > 0;
   }
   return (
     card.title.trim().length > 0 &&
@@ -198,6 +227,8 @@ function mapServerResponseToUiCards(
         displayName: c.profileDraft?.displayName ?? '',
         roleTitle: c.profileDraft?.roleTitle ?? '',
         salaryEffectiveMonth: c.profileDraft?.salaryEffectiveMonth || curMonth,
+        stage2Draft: c.stage2Draft ?? null,
+        deductFromLumpSum: false,
         categoryNeedsConfirm: Boolean(c.categoryNeedsConfirm),
         isComplete: false,
         reason: c.reason,
@@ -222,6 +253,8 @@ function mapServerResponseToUiCards(
       displayName: '',
       roleTitle: '',
       salaryEffectiveMonth: curMonth,
+      stage2Draft: null,
+      deductFromLumpSum: false,
       categoryNeedsConfirm: false,
       isComplete: false,
       reason: `自动归入「${item.category} · ${item.subCategory}」`,
@@ -255,6 +288,10 @@ Component({
     defaultAccountId: {
       type: String,
       value: '',
+    },
+    hasActiveLumpSum: {
+      type: Boolean,
+      value: false,
     },
   },
   data: {
@@ -520,6 +557,8 @@ Component({
           displayName: '',
           roleTitle: '',
           salaryEffectiveMonth: curMonth,
+          stage2Draft: null,
+          deductFromLumpSum: false,
           categoryNeedsConfirm: false,
           isComplete: false,
           reason: '请核对分类并补齐金额后保存',
@@ -572,6 +611,14 @@ Component({
       cards[ds.index] = updated;
       this.setData({ cards });
     },
+    onToggleCardLumpSum(e: WechatMiniprogram.BaseEvent) {
+      const idx = Number((e.currentTarget.dataset as { index: number }).index);
+      const cards = [...this.data.cards];
+      const target = cards[idx];
+      if (!target || target.locked) return;
+      cards[idx] = { ...target, deductFromLumpSum: !target.deductFromLumpSum };
+      this.setData({ cards });
+    },
     onDeleteCard(e: WechatMiniprogram.BaseEvent) {
       const idx = Number((e.currentTarget.dataset as { index: number }).index);
       const cards = this.data.cards.filter((_, i) => i !== idx);
@@ -604,6 +651,30 @@ Component({
         const cards = [...this.data.cards];
         cards[idx] = { ...card, isComplete: true, locked: true };
         this.setData({ cards });
+        return true;
+      }
+
+      if (
+        card.recordType === 'goal_draft' ||
+        card.recordType === 'simulator_draft' ||
+        card.recordType === 'family_draft' ||
+        card.recordType === 'ai_question'
+      ) {
+        if (!evaluateCardComplete(card)) {
+          wx.showToast({ title: '请补齐草稿内容与金额', icon: 'none' });
+          return false;
+        }
+        const cards = [...this.data.cards];
+        cards[idx] = { ...card, isComplete: true, locked: true };
+        this.setData({ cards });
+        this.triggerEvent('draftconfirmed', {
+          recordType: card.recordType,
+          title: card.title.trim(),
+          amountCents: yuanInputToCents(card.amountYuan),
+          categoryCode: card.categoryCode,
+          subCategory: card.subCategory,
+          stage2Draft: card.stage2Draft ?? {},
+        });
         return true;
       }
 
@@ -642,6 +713,7 @@ Component({
           accountId,
           title: card.title.trim(),
           source: 'voice',
+          deductFromLumpSum: card.recordType === 'expense' && Boolean(card.deductFromLumpSum),
         },
       });
 

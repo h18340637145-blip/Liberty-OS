@@ -1,0 +1,6 @@
+{
+  "navigationBarTitleText": "Liberty AI · 月度客观复盘",
+  "usingComponents": {
+    "voice-drawer": "../../components/voice-drawer/index"
+  }
+}

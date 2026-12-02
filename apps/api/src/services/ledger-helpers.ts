@@ -59,14 +59,18 @@ export async function loadAccountsWithBalance(db: DbQueryExecutor, ledgerId: str
   );
 
   const txs = await db.query<{
+    id: string;
     account_id: string;
     counterparty_account_id: string | null;
     direction: 'income' | 'expense' | 'self_transfer';
     amount_cents: number;
     occurred_at: Date | string;
   }>(
-    `SELECT account_id, counterparty_account_id, direction, amount_cents, occurred_at
-     FROM public.transactions WHERE ledger_id = $1`,
+    `SELECT DISTINCT id, account_id, counterparty_account_id, direction, amount_cents, occurred_at
+     FROM public.transactions
+     WHERE ledger_id = $1
+        OR account_id IN (SELECT id FROM public.accounts WHERE ledger_id = $1)
+        OR counterparty_account_id IN (SELECT id FROM public.accounts WHERE ledger_id = $1)`,
     [ledgerId]
   );
 

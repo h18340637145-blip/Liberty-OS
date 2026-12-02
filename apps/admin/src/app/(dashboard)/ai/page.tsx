@@ -46,6 +46,27 @@ interface AiUsageLogRow {
   created_at: string;
 }
 
+interface AiReviewsSummaryPayload {
+  metrics: {
+    totalReviews: number;
+    gatePassedCount: number;
+    gateBlockedCount: number;
+    regeneratedCount: number;
+    avgLatencyMs: number;
+  };
+  reviews: Array<{
+    id: string;
+    userIdMasked: string;
+    reviewMonth: string;
+    versionNo: number;
+    authorizedScopes: string[];
+    recordedDaysByScope: Record<string, number>;
+    gatePassed: boolean;
+    modelName: string;
+    createdAt: string;
+  }>;
+}
+
 function parseKeywords(raw: string[] | string): string[] {
   if (Array.isArray(raw)) return raw;
   try {
@@ -86,6 +107,11 @@ export default function AiGovernancePage() {
   const logsQuery = useQuery({
     queryKey: ['admin-ai-logs'],
     queryFn: () => adminFetch<{ logs: AiUsageLogRow[] }>('/ai/logs'),
+  });
+
+  const reviewsSummaryQuery = useQuery({
+    queryKey: ['admin-ai-reviews-summary'],
+    queryFn: () => adminFetch<AiReviewsSummaryPayload>('/ai/reviews-summary'),
   });
 
   useEffect(() => {
@@ -311,7 +337,7 @@ export default function AiGovernancePage() {
             />
           </label>
           <label className="block text-xs font-medium text-[#5b645e]">
-            高阶月度复盘模型（二期预留）
+            高阶月度客观复盘模型（7天实记门控）
             <input
               type="text"
               value={proModel}
@@ -363,6 +389,90 @@ export default function AiGovernancePage() {
             />
           </label>
         </div>
+      </section>
+
+      <section className="space-y-4 rounded-2xl border border-[#e1ded4] bg-[#fdfcf9] p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold text-[#18201b]">
+              二期 · Liberty AI 月度复盘门控与快照版本监控（零财务明文）
+            </h2>
+            <p className="mt-0.5 text-xs text-[#5b645e]">
+              仅统计 7 天自然日实记门控放行/拦截与预算快照重算版本数，严格不采集任何用户复盘正文与金额明细。
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2 text-xs tabular-nums">
+            <span className="rounded-full bg-[#efede6] px-3 py-1 font-semibold">
+              总复盘 {reviewsSummaryQuery.data?.metrics.totalReviews ?? 0} 次
+            </span>
+            <span className="rounded-full bg-[#e5f1ec] px-3 py-1 font-semibold text-[#1d6b52]">
+              达标通过 {reviewsSummaryQuery.data?.metrics.gatePassedCount ?? 0} 次
+            </span>
+            <span className="rounded-full bg-[#faeae3] px-3 py-1 font-semibold text-[#b85d3b]">
+              7天门控拦截 {reviewsSummaryQuery.data?.metrics.gateBlockedCount ?? 0} 次
+            </span>
+            <span className="rounded-full bg-[#efede6] px-3 py-1 font-semibold">
+              多版本重算 {reviewsSummaryQuery.data?.metrics.regeneratedCount ?? 0} 次 · 均耗{' '}
+              {reviewsSummaryQuery.data?.metrics.avgLatencyMs ?? 0} ms
+            </span>
+          </div>
+        </div>
+
+        <ResponsiveDataTable
+          caption="Liberty AI 月度客观复盘门控状态与快照版本脱敏监控表"
+          rowKey={(r) => r.id}
+          emptyText="当前暂无用户生成的月度客观复盘记录"
+          rowHeader={{
+            header: '复盘版本 ID',
+            render: (r) => <span className="font-mono text-xs">{r.id}</span>,
+          }}
+          columns={[
+            {
+              header: '脱敏用户 / 复盘月 / 版本',
+              render: (r) => (
+                <span className="tabular-nums text-xs font-semibold">
+                  <code>{r.userIdMasked}</code> · {r.reviewMonth} · v{r.versionNo}
+                </span>
+              ),
+            },
+            {
+              header: '授权读取维度',
+              render: (r) => (
+                <span className="font-mono text-xs">{(r.authorizedScopes ?? []).join(', ')}</span>
+              ),
+            },
+            {
+              header: '当月实记自然日天数',
+              render: (r) => (
+                <span className="tabular-nums text-xs text-[#5b645e]">
+                  财务 {r.recordedDaysByScope?.finance ?? 0}天 · 家庭 {r.recordedDaysByScope?.family ?? 0}天 · 职业{' '}
+                  {r.recordedDaysByScope?.career ?? 0}天 · 精力 {r.recordedDaysByScope?.health ?? 0}天
+                </span>
+              ),
+            },
+            {
+              header: '7天硬门控判定',
+              render: (r) => (
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                    r.gatePassed ? 'bg-[#e5f1ec] text-[#1d6b52]' : 'bg-[#faeae3] text-[#b85d3b]'
+                  }`}
+                >
+                  {r.gatePassed ? '全维度达标放行' : '未满门控拦截猜测'}
+                </span>
+              ),
+            },
+            {
+              header: '模型 / 生成时间',
+              render: (r) => (
+                <span className="tabular-nums text-xs text-[#5b645e]">
+                  <code>{r.modelName}</code> · {formatAdminDateTime(r.createdAt)}
+                </span>
+              ),
+            },
+          ]}
+          rows={reviewsSummaryQuery.data?.reviews ?? []}
+        />
       </section>
 
       <ResponsiveDataTable

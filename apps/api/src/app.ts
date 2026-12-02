@@ -33,7 +33,8 @@ export function createApp(db: DbAdapter): Hono<{ Variables: AppVariables }> {
     const caps = getRuntimeCapabilities(db.driver);
     return c.json({
       name: 'LIBERTY OS Unified API',
-      version: '1.1.0',
+      version: '1.2.0',
+      stage: 'stage-2',
       drivers: {
         db: caps.dbDriver,
         storage: caps.storageDriver,

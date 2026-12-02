@@ -71,6 +71,8 @@ Page({
     voiceVisible: false,
 
     direction: 'expense' as 'expense' | 'income' | 'self_transfer',
+    txKind: 'regular' as 'regular' | 'refund' | 'advance_out',
+    refundBudgetMonth: new Date().toISOString().slice(0, 7),
     amountYuan: '',
     occurredOn: new Date().toISOString().slice(0, 10),
     titleInput: '',
@@ -125,6 +127,18 @@ Page({
     annualIncomeYuan: '0.00',
     gameBudgetText: '',
     bucketProgress: [] as BucketProgressView[],
+    pendingAdvances: [] as Array<{
+      id: string;
+      title: string;
+      occurredOn: string;
+      principalYuan: string;
+      reimbursedYuan: string;
+      remainingYuan: string;
+    }>,
+    settlingAdvanceId: '',
+    settlingAdvanceTitle: '',
+    settlingRemainingYuan: '0.00',
+    reimburseInputYuan: '',
     lumpMode: 'full' as 'full' | 'diff',
     lumpTotalInputYuan: '',
     lumpPreviewDiffYuan: '0.00',
@@ -273,6 +287,14 @@ Page({
           monthCashflowIncomeCents: number;
           annualIncomeCents: number;
         };
+        pendingAdvances?: Array<{
+          id: string;
+          title: string;
+          occurredOn: string;
+          principalCents: number;
+          reimbursedCents: number;
+          remainingCents: number;
+        }>;
       }>({ path: `/finance/summary?month=${this.data.selectedMonth}` });
 
       const itemizedCents = Number(res.monthlyExpenseReport.itemizedExpenseCents);
@@ -301,6 +323,14 @@ Page({
           monthBudgetYuan: centsToYuanText(b.monthlyAmountCents),
           yearSpentYuan: centsToYuanText(b.yearCumulativeSpentCents),
           annualRolloverYuan: centsToYuanText(b.annualRolloverCents),
+        })),
+        pendingAdvances: (res.pendingAdvances ?? []).map((a) => ({
+          id: a.id,
+          title: a.title,
+          occurredOn: a.occurredOn,
+          principalYuan: centsToYuanText(a.principalCents),
+          reimbursedYuan: centsToYuanText(a.reimbursedCents),
+          remainingYuan: centsToYuanText(a.remainingCents),
         })),
       });
     } catch {
@@ -331,6 +361,7 @@ Page({
     const first = pool[0]!;
     this.setData({
       direction: dir,
+      txKind: 'regular',
       categoryOptions: pool,
       selectedCatIdx: 0,
       currentCategoryCode: first.code,
@@ -338,6 +369,27 @@ Page({
       selectedSubIdx: 0,
       aiAdviceReason: '',
     });
+  },
+
+  onTxKindTap(e: WechatMiniprogram.BaseEvent) {
+    const kind = (e.currentTarget.dataset as { kind: 'regular' | 'refund' | 'advance_out' }).kind;
+    const nextDir = kind === 'refund' ? 'income' : 'expense';
+    const pool = this.data.expenseCategories;
+    const first = pool[0]!;
+    this.setData({
+      txKind: kind,
+      direction: nextDir,
+      categoryOptions: pool,
+      selectedCatIdx: 0,
+      currentCategoryCode: first.code,
+      subCategoryOptions: first.subCategories,
+      selectedSubIdx: 0,
+      aiAdviceReason: '',
+    });
+  },
+
+  onRefundMonthChange(e: WechatMiniprogram.PickerChange) {
+    this.setData({ refundBudgetMonth: String(e.detail.value) });
   },
 
   onAmountInput(e: WechatMiniprogram.Input) {
@@ -440,7 +492,7 @@ Page({
       wx.showToast({ title: '请先在「账户校准」页签添加账户', icon: 'none' });
       return;
     }
-    if (this.data.direction === 'expense' && this.data.hasActiveLumpSum) {
+    if (this.data.direction === 'expense' && this.data.txKind === 'regular' && this.data.hasActiveLumpSum) {
       this.setData({ showLumpDedupeModal: true });
       return;
     }
@@ -473,12 +525,14 @@ Page({
         data: {
           idempotencyKey: `manual_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
           direction: this.data.direction,
+          txKind: this.data.txKind,
           amountCents: yuanInputToCents(this.data.amountYuan),
           categoryCode: this.data.direction === 'self_transfer' ? 'lifestyle' : cat.code,
           subCategoryName: this.data.direction === 'self_transfer' ? '账户互转' : sub,
           occurredOn: this.data.occurredOn,
+          budgetMonth: this.data.txKind === 'refund' ? this.data.refundBudgetMonth : undefined,
           bonusPeriod:
-            this.data.direction === 'income' && cat.code === 'bonus'
+            this.data.direction === 'income' && this.data.txKind === 'regular' && cat.code === 'bonus'
               ? this.data.bonusPeriodOptions[this.data.selectedBonusIdx]
               : null,
           accountId: acc.id,
@@ -495,11 +549,73 @@ Page({
               : null,
         },
       });
-      this.setData({ amountYuan: '', titleInput: '', aiAdviceReason: '' });
+      this.setData({ amountYuan: '', titleInput: '', aiAdviceReason: '', txKind: 'regular' });
       wx.showToast({ title: '记账成功', icon: 'success' });
       await this.onReloadAll();
     } catch (err) {
       wx.showToast({ title: err instanceof Error ? err.message : '保存失败', icon: 'none' });
+    }
+  },
+
+  onOpenSettleAdvance(e: WechatMiniprogram.BaseEvent) {
+    const ds = e.currentTarget.dataset as { id: string; title: string; rem: string };
+    this.setData({
+      settlingAdvanceId: ds.id,
+      settlingAdvanceTitle: ds.title,
+      settlingRemainingYuan: ds.rem,
+      reimburseInputYuan: ds.rem,
+    });
+  },
+
+  onCloseSettleAdvance() {
+    this.setData({ settlingAdvanceId: '', settlingAdvanceTitle: '' });
+  },
+
+  onReimburseInput(e: WechatMiniprogram.Input) {
+    this.setData({ reimburseInputYuan: e.detail.value });
+  },
+
+  async onConfirmReimburseArrival() {
+    const cents = yuanInputToCents(this.data.reimburseInputYuan);
+    if (cents <= 0) {
+      wx.showToast({ title: '请输入有效的报销到账金额', icon: 'none' });
+      return;
+    }
+    try {
+      await requestApi({
+        path: `/transactions/${this.data.settlingAdvanceId}/reimburse`,
+        method: 'POST',
+        data: {
+          idempotencyKey: `reimb_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          action: 'reimburse',
+          reimburseAmountCents: cents,
+          receiveAccountId: this.data.accounts[this.data.selectedAccIdx]?.id,
+          occurredOn: new Date().toISOString().slice(0, 10),
+        },
+      });
+      this.setData({ settlingAdvanceId: '' });
+      wx.showToast({ title: '报销回款已入账', icon: 'success' });
+      await this.onReloadAll();
+    } catch (err) {
+      wx.showToast({ title: err instanceof Error ? err.message : '结算失败', icon: 'none' });
+    }
+  },
+
+  async onConvertRemainderToExpense() {
+    try {
+      await requestApi({
+        path: `/transactions/${this.data.settlingAdvanceId}/reimburse`,
+        method: 'POST',
+        data: {
+          idempotencyKey: `conv_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          action: 'convert_remainder_to_expense',
+        },
+      });
+      this.setData({ settlingAdvanceId: '' });
+      wx.showToast({ title: '未报销差额已转支出', icon: 'success' });
+      await this.onReloadAll();
+    } catch (err) {
+      wx.showToast({ title: err instanceof Error ? err.message : '转换失败', icon: 'none' });
     }
   },
 

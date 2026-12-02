@@ -114,6 +114,39 @@
     </view>
   </view>
 
+  <view class="card">
+    <view class="bucket-head" bindtap="onToggleMonthlyEditor">
+      <view class="card-title mb-0">单月独立预算微调 · 游戏独立子预算</view>
+      <text class="pill pill-sage">{{showMonthlyEditor ? '收起 ▴' : '展开 ▾'}}</text>
+    </view>
+    <view wx:if="{{showMonthlyEditor}}" class="monthly-override-body">
+      <view class="plan-auto-note">
+        支持仅修改指定单月的 5 大桶配比（沿用上方计算器当前比例）并设置「生活与娱乐 → 游戏」独立子预算，不影响其他月份与已生成的历史复盘快照。
+      </view>
+      <view class="row-2">
+        <view class="field-row half">
+          <view class="field-label">目标预算月份</view>
+          <picker mode="date" fields="month" value="{{monthlyTargetYm}}" bindchange="onMonthlyTargetYmChange">
+            <view class="field-input tabular-num">{{monthlyTargetYm}}</view>
+          </picker>
+        </view>
+        <view class="field-row half">
+          <view class="field-label">独立游戏子预算（元，选填）</view>
+          <input
+            class="field-input tabular-num"
+            type="digit"
+            value="{{gameSubBudgetYuan}}"
+            bindinput="onGameSubBudgetInput"
+            placeholder="留空则不单设"
+          />
+        </view>
+      </view>
+      <view class="btn-outline" bindtap="onSaveSingleMonthBudget">
+        仅保存 {{monthlyTargetYm}} 单月预算与游戏子额度
+      </view>
+    </view>
+  </view>
+
   <view wx:if="{{confirmOverwriteModal}}" class="modal-mask">
     <view class="card modal-box">
       <view class="card-title">确认覆盖历史月份预算比例？</view>

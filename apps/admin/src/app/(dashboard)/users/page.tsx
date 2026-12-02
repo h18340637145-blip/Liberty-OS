@@ -27,6 +27,8 @@ interface AdminFamilySpaceRow {
   memberCount: number;
   pendingTransferCount: number;
   pendingChangeCount: number;
+  voidedCount?: number;
+  archivedAt?: string | null;
   createdAt: string;
 }
 
@@ -34,6 +36,7 @@ export default function UsersGovernancePage() {
   const qc = useQueryClient();
   const [activeTab, setActiveTab] = useState('personal');
   const [statusFilter, setStatusFilter] = useState('');
+  const [familyStatusFilter, setFamilyStatusFilter] = useState('');
   const [unmaskTarget, setUnmaskTarget] = useState<AdminUserRow | null>(null);
   const [unmaskedValue, setUnmaskedValue] = useState<{ userId: string; openid: string } | null>(null);
   const [freezeTarget, setFreezeTarget] = useState<{ row: AdminUserRow; freeze: boolean } | null>(null);
@@ -47,8 +50,11 @@ export default function UsersGovernancePage() {
   });
 
   const familiesQuery = useQuery({
-    queryKey: ['admin-families'],
-    queryFn: () => adminFetch<{ schemaReady: boolean; spaces: AdminFamilySpaceRow[] }>('/families'),
+    queryKey: ['admin-families', familyStatusFilter],
+    queryFn: () =>
+      adminFetch<{ schemaReady: boolean; spaces: AdminFamilySpaceRow[] }>(
+        `/families${familyStatusFilter ? `?status=${encodeURIComponent(familyStatusFilter)}` : ''}`
+      ),
   });
 
   const unmaskMutation = useMutation({
@@ -211,22 +217,41 @@ export default function UsersGovernancePage() {
           },
           {
             id: 'family-stage2',
-            label: '二期扩展 · 双人家庭空间脱敏诊断表',
+            label: '二期 · 双人家庭空间脱敏诊断表',
             content: (
               <div className="space-y-4">
-                <div className="rounded-2xl border border-[#e1ded4] bg-[#fdfcf9] p-4 text-xs text-[#5b645e]">
-                  底层表 <code>family_spaces</code>、<code>family_members</code>、
-                  <code>family_internal_transfers</code>、<code>family_change_requests</code> 已建表就绪（状态：
-                  <strong className="text-[#1d6b52]">
-                    {familiesQuery.data?.schemaReady ? '已就绪' : '待迁移'}
-                  </strong>
-                  ）。遵循 PRD §12 约束，管理员仅做只读在途状态诊断，不得代替用户批准任何业务改账。
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#e1ded4] bg-[#fdfcf9] p-4 text-xs text-[#5b645e]">
+                  <div>
+                    底层表 <code>family_spaces</code>、<code>family_members</code>、
+                    <code>family_internal_transfers</code>、<code>family_change_requests</code> 运行状态：
+                    <strong className="ml-1 text-[#1d6b52]">
+                      {familiesQuery.data?.schemaReady ? '协作中（隐私隔离生效）' : '待迁移'}
+                    </strong>
+                    。遵循 PRD §12 约束，管理员仅做只读在途与归档诊断，严禁代替用户审批任何业务改账。
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span>空间状态筛选：</span>
+                    {(['', 'active', 'archived'] as const).map((st) => (
+                      <button
+                        key={st || 'all-fam'}
+                        type="button"
+                        onClick={() => setFamilyStatusFilter(st)}
+                        className={`rounded-lg px-3 py-1 text-xs font-semibold ${
+                          familyStatusFilter === st
+                            ? 'bg-[#1d6b52] text-white'
+                            : 'border border-[#d4d0c4] bg-[#f5f4ef] text-[#5b645e]'
+                        }`}
+                      >
+                        {st === '' ? '全部' : st === 'active' ? '协作中' : '只读归档'}
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
                 <ResponsiveDataTable
-                  caption="双人家庭共同空间、在途内部转账与改账审批脱敏诊断表"
+                  caption="双人家庭共同空间、在途内部转账、改账审批与退出归档脱敏诊断表"
                   rowKey={(r) => r.id}
-                  emptyText="当前暂无已创建的双人家庭共同空间（二期小程序入口开放后自动汇入）"
+                  emptyText="当前筛选条件下暂无双人家庭空间记录"
                   rowHeader={{
                     header: '家庭空间 ID',
                     render: (r) => <span className="font-mono text-xs">{r.id}</span>,
@@ -247,24 +272,33 @@ export default function UsersGovernancePage() {
                     {
                       header: '活跃成员 / 状态',
                       render: (r) => (
-                        <span className="tabular-nums text-xs">
+                        <span
+                          className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold tabular-nums ${
+                            r.status === 'active'
+                              ? 'bg-[#e5f1ec] text-[#1d6b52]'
+                              : 'bg-[#efede6] text-[#5b645e]'
+                          }`}
+                        >
                           {r.memberCount}/2 人 · {r.status === 'active' ? '协作中' : '只读归档'}
                         </span>
                       ),
                     },
                     {
-                      header: '待确认收款 / 待批改账',
+                      header: '在途确认 / 退出自动作废',
                       render: (r) => (
                         <span className="tabular-nums text-xs">
-                          在途转账 {r.pendingTransferCount} 笔 · 待批改账 {r.pendingChangeCount} 笔
+                          在途转账 {r.pendingTransferCount} 笔 · 待批改账 {r.pendingChangeCount} 笔 · 退出作废{' '}
+                          {r.voidedCount ?? 0} 项
                         </span>
                       ),
                     },
                     {
-                      header: '创建时间',
+                      header: '创建 / 归档时间',
                       render: (r) => (
                         <span className="tabular-nums text-xs text-[#5b645e]">
-                          {formatAdminDateTime(r.createdAt)}
+                          {r.archivedAt
+                            ? `归档于 ${formatAdminDateTime(r.archivedAt)}`
+                            : formatAdminDateTime(r.createdAt)}
                         </span>
                       ),
                     },

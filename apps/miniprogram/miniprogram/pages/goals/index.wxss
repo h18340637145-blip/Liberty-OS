@@ -1,0 +1,192 @@
+.top-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 20rpx;
+}
+
+.page-title {
+  font-size: 36rpx;
+  font-weight: 700;
+}
+
+.page-sub {
+  font-size: 22rpx;
+  color: #5a625c;
+  margin-top: 4rpx;
+}
+
+.voice-chip {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  background: #e4f0eb;
+  color: #174c3c;
+  border: 1rpx solid #bbdccf;
+  border-radius: 999rpx;
+  padding: 12rpx 22rpx;
+  font-size: 24rpx;
+  font-weight: 600;
+}
+
+.voice-btn-icon {
+  width: 32rpx;
+  height: 32rpx;
+}
+
+.sub-tabs {
+  display: flex;
+  background: #eeece4;
+  border-radius: 16rpx;
+  padding: 6rpx;
+  margin-bottom: 22rpx;
+}
+
+.sub-tab {
+  flex: 1;
+  text-align: center;
+  padding: 14rpx 0;
+  font-size: 25rpx;
+  color: #5a625c;
+  border-radius: 12rpx;
+}
+
+.sub-tab-on {
+  background: #fdfcf9;
+  color: #1d6b52;
+  font-weight: 600;
+}
+
+.row-2 {
+  display: flex;
+  gap: 16rpx;
+}
+
+.half {
+  flex: 1;
+}
+
+.row-3 {
+  display: flex;
+  gap: 12rpx;
+}
+
+.third {
+  flex: 1;
+}
+
+.goal-item {
+  padding: 20rpx 0;
+  border-bottom: 1rpx solid #e2dfd5;
+}
+
+.goal-lv-annual {
+  padding-left: 16rpx;
+}
+
+.goal-lv-quarterly {
+  padding-left: 32rpx;
+}
+
+.goal-lv-monthly {
+  padding-left: 48rpx;
+}
+
+.goal-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+}
+
+.goal-name {
+  font-size: 28rpx;
+  font-weight: 600;
+  margin-top: 8rpx;
+}
+
+.goal-pct {
+  font-size: 32rpx;
+  font-weight: 700;
+  color: #1d6b52;
+}
+
+.prog-track {
+  height: 12rpx;
+  background: #eeece4;
+  border-radius: 999rpx;
+  overflow: hidden;
+  margin: 12rpx 0 10rpx;
+}
+
+.prog-fill {
+  height: 100%;
+  background: #1d6b52;
+  border-radius: 999rpx;
+}
+
+.goal-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 23rpx;
+  color: #5a625c;
+}
+
+.goal-del {
+  color: #b85d3b;
+}
+
+.goal-dates {
+  font-size: 21rpx;
+  color: #88908a;
+  margin-top: 4rpx;
+}
+
+.ml-8 {
+  margin-left: 8rpx;
+}
+
+.action-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 14rpx;
+  padding: 18rpx 0;
+  border-bottom: 1rpx solid #e2dfd5;
+}
+
+.action-body {
+  flex: 1;
+}
+
+.action-title {
+  font-size: 28rpx;
+  font-weight: 600;
+}
+
+.action-done {
+  text-decoration: line-through;
+  color: #88908a;
+}
+
+.action-crumb {
+  font-size: 22rpx;
+  color: #1d6b52;
+  margin-top: 4rpx;
+}
+
+.action-date {
+  font-size: 22rpx;
+  color: #88908a;
+  margin-top: 2rpx;
+}
+
+.vision-line {
+  font-size: 26rpx;
+  color: #5a625c;
+  margin-bottom: 8rpx;
+}
+
+.empty-hint {
+  color: #88908a;
+  font-size: 25rpx;
+  padding: 16rpx 0;
+}

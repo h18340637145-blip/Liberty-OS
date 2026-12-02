@@ -1,0 +1,47 @@
+.hub-head {
+  margin-bottom: 24rpx;
+}
+
+.hub-title {
+  font-size: 38rpx;
+  font-weight: 700;
+}
+
+.hub-sub {
+  font-size: 23rpx;
+  color: #5a625c;
+  margin-top: 6rpx;
+}
+
+.module-card {
+  transition: opacity 0.15s ease;
+}
+
+.module-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 12rpx;
+}
+
+.module-name {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: #1c221e;
+}
+
+.module-desc {
+  font-size: 24rpx;
+  color: #5a625c;
+  line-height: 1.55;
+}
+
+.section-divider {
+  font-size: 23rpx;
+  color: #88908a;
+  margin: 28rpx 0 16rpx;
+}
+
+.module-muted {
+  opacity: 0.72;
+}

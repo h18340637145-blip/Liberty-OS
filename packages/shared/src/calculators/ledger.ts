@@ -221,3 +221,92 @@ export function deductFromLumpSumResidual(
   }
   return currentResidualCents - newItemCents;
 }
+
+export type TransactionKind =
+  | 'regular'
+  | 'refund'
+  | 'advance_out'
+  | 'reimbursement_in'
+  | 'family_transfer'
+  | 'calibration_diff';
+
+export interface BucketExpenseCalcRow {
+  direction: 'income' | 'expense' | 'self_transfer';
+  txKind?: TransactionKind;
+  amountCents: number;
+  convertedExpenseCents?: number;
+}
+
+/**
+ * PRD §4 跨月退款与垫付转本人消费对预算桶支出的净额计算：
+ * - 普通消费 (direction='expense' & txKind='regular' 或 calibration_diff)：+amountCents
+ * - 垫付转本人消费 (txKind='advance_out' & convertedExpenseCents > 0)：+convertedExpenseCents（不重复扣现金流）
+ * - 关联原消费归属月的退款 (txKind='refund')：-amountCents（最低冲减至 0）
+ */
+export function computeBucketNetExpenseCents(rows: readonly BucketExpenseCalcRow[]): number {
+  let grossExpense = 0;
+  let refundOffset = 0;
+
+  for (const r of rows) {
+    const kind = r.txKind ?? 'regular';
+    if (kind === 'refund') {
+      refundOffset += r.amountCents;
+    } else if (kind === 'advance_out') {
+      if ((r.convertedExpenseCents ?? 0) > 0) {
+        grossExpense += r.convertedExpenseCents ?? 0;
+      }
+    } else if (r.direction === 'expense' && (kind === 'regular' || kind === 'calibration_diff')) {
+      grossExpense += r.amountCents;
+    }
+  }
+
+  return Math.max(0, grossExpense - refundOffset);
+}
+
+/**
+ * PRD §4 垫付报销与剩余转本人消费核定（防止超本金报销或重复调整现金流）
+ */
+export function computeAdvanceSettlementUpdate(params: {
+  principalCents: number;
+  currentReimbursedCents: number;
+  currentConvertedExpenseCents: number;
+  action: 'reimburse' | 'convert_remainder_to_expense';
+  reimburseAmountCents?: number;
+}): {
+  nextReimbursedCents: number;
+  nextConvertedExpenseCents: number;
+  addedConvertedExpenseCents: number;
+  nextStatus: 'pending' | 'partial' | 'settled' | 'converted_expense';
+} {
+  const remaining = params.principalCents - params.currentReimbursedCents - params.currentConvertedExpenseCents;
+  if (remaining <= 0) {
+    throw new Error('ADVANCE_ALREADY_SETTLED');
+  }
+
+  if (params.action === 'convert_remainder_to_expense') {
+    const nextConverted = params.currentConvertedExpenseCents + remaining;
+    return {
+      nextReimbursedCents: params.currentReimbursedCents,
+      nextConvertedExpenseCents: nextConverted,
+      addedConvertedExpenseCents: remaining,
+      nextStatus: 'converted_expense',
+    };
+  }
+
+  const reimb = Math.round(params.reimburseAmountCents ?? 0);
+  if (reimb <= 0) {
+    throw new Error('INVALID_REIMBURSE_AMOUNT');
+  }
+  if (reimb > remaining) {
+    throw new Error('REIMBURSE_EXCEEDS_REMAINING');
+  }
+
+  const nextReimbursed = params.currentReimbursedCents + reimb;
+  const nextRemaining = params.principalCents - nextReimbursed - params.currentConvertedExpenseCents;
+  return {
+    nextReimbursedCents: nextReimbursed,
+    nextConvertedExpenseCents: params.currentConvertedExpenseCents,
+    addedConvertedExpenseCents: 0,
+    nextStatus: nextRemaining === 0 ? 'settled' : 'partial',
+  };
+}

@@ -4,6 +4,17 @@
     <text class="ann-text">{{announcementTitle}}</text>
   </view>
 
+  <view
+    wx:if="{{familyPendingTransferCount > 0 || familyPendingChangeCount > 0}}"
+    class="lump-todo-bar"
+    bindtap="onGoFamily"
+  >
+    <text class="pill pill-warn">家庭待办</text>
+    <text class="lump-todo-text tabular-num">
+      {{familyPendingTransferCount > 0 ? ('有 ' + familyPendingTransferCount + ' 笔内部转账待你确认收款 ') : ''}}{{familyPendingChangeCount > 0 ? ('有 ' + familyPendingChangeCount + ' 项共同记录待审批') : ''}} →
+    </text>
+  </view>
+
   <view wx:if="{{lumpSumCalibrationPending}}" class="lump-todo-bar" bindtap="onGoFinanceAccounts">
     <text class="pill pill-warn">待校准</text>
     <text class="lump-todo-text tabular-num">当月存在月度补录差额 ¥{{lumpSumResidualYuan}}，建议校准账户余额 →</text>
@@ -12,11 +23,28 @@
   <view class="header-bar">
     <view>
       <view class="greeting">人生控制台 · {{currentMonth}}</view>
-      <view class="sub-greeting">清晰看见储蓄厚度、当月结余与经济安全边际</view>
+      <view class="sub-greeting">清晰看见储蓄厚度、当月结余与长期规划进度</view>
     </view>
     <view class="voice-fab" bindtap="onOpenVoice">
       <image class="voice-btn-icon" src="/assets/voice/yuyin.png" mode="aspectFit" />
       <text>语音录入</text>
+    </view>
+  </view>
+
+  <view wx:if="{{hasActiveFamily}}" class="scope-switch">
+    <view
+      class="scope-pill {{viewScope === 'personal' ? 'scope-pill-on' : ''}}"
+      data-scope="personal"
+      bindtap="onSwitchScope"
+    >
+      个人口径
+    </view>
+    <view
+      class="scope-pill {{viewScope === 'family' ? 'scope-pill-on' : ''}}"
+      data-scope="family"
+      bindtap="onSwitchScope"
+    >
+      {{familyName}}（2人家庭）
     </view>
   </view>
 
@@ -35,39 +63,89 @@
     </view>
   </view>
 
-  <view class="card kpi-hero">
-    <view class="kpi-head">
-      <text class="kpi-label">当前已确认储蓄汇总</text>
-      <text wx:if="{{pendingInitialCount > 0}}" class="pill pill-warn" bindtap="onGoFinanceAccounts">
-        {{pendingInitialCount}} 个账户待补期初
-      </text>
-      <text wx:elif="{{lumpSumCalibrationPending}}" class="pill pill-warn" bindtap="onGoFinanceAccounts">
-        补录后建议校准账户
-      </text>
-    </view>
-    <view class="kpi-value tabular-num">¥ {{totalSavingsYuan}}</view>
-    <view class="kpi-foot">仅计入已完成期初或直接校准的储蓄账户，不含待补期初账户</view>
-  </view>
-
-  <view class="kpi-row">
-    <view class="card kpi-half">
-      <view class="kpi-label">预计月剩余</view>
-      <view wx:if="{{surplusPendingReason}}" class="kpi-pending" bindtap="onGoPlan">
-        {{surplusPendingReason}}
+  <block wx:if="{{viewScope === 'family' && hasActiveFamily}}">
+    <view class="card kpi-hero">
+      <view class="kpi-head">
+        <text class="kpi-label">{{familyName}} · 双方已确认储蓄汇总</text>
+        <text class="pill pill-sage" bindtap="onGoFamily">进入家庭空间 →</text>
       </view>
-      <view wx:else class="kpi-mid tabular-num">¥ {{estimatedSurplusYuan}}</view>
-      <view class="kpi-foot tabular-num">
-        月薪 ¥{{salaryYuan}} - 预算支出 ¥{{estimatedExpenseYuan}}
-      </view>
+      <view class="kpi-value tabular-num">¥ {{familySavingsYuan}}</view>
+      <view class="kpi-foot">严格隔离私人明细，仅汇总双方已确认储蓄总额</view>
     </view>
 
-    <view class="card kpi-half" bindtap="onToggleRunwayModal">
-      <view class="kpi-label">经济安全周期</view>
-      <view wx:if="{{runwayStatus === 'ready'}}" class="kpi-mid tabular-num">
-        {{runwayMonths}} 个月
+    <view class="kpi-row">
+      <view class="card kpi-half" bindtap="onGoFamily">
+        <view class="kpi-label">家庭预计月剩余</view>
+        <view wx:if="{{familyRentPendingConfirm}}" class="kpi-pending">
+          家庭房租待确认 →
+        </view>
+        <view wx:else class="kpi-mid tabular-num">¥ {{familySurplusYuan}}</view>
+        <view class="kpi-foot tabular-num">
+          家庭月收入 ¥{{familySalaryYuan}} - 共同替换后预算 ¥{{familyExpenseYuan}}
+        </view>
       </view>
-      <view wx:else class="kpi-pending">待补充（点击查看缺项）</view>
-      <view class="kpi-foot">点击查看储备与摊销统计依据</view>
+      <view class="card kpi-half" bindtap="onGoGoals">
+        <view class="kpi-label">进行中目标与行动</view>
+        <view class="kpi-mid tabular-num">{{activeGoalCount}} 项</view>
+        <view class="kpi-foot tabular-num">待打卡行动 {{pendingActionCount}} 条 →</view>
+      </view>
+    </view>
+  </block>
+
+  <block wx:else>
+    <view class="card kpi-hero">
+      <view class="kpi-head">
+        <text class="kpi-label">当前已确认储蓄汇总</text>
+        <text wx:if="{{pendingInitialCount > 0}}" class="pill pill-warn" bindtap="onGoFinanceAccounts">
+          {{pendingInitialCount}} 个账户待补期初
+        </text>
+        <text wx:elif="{{lumpSumCalibrationPending}}" class="pill pill-warn" bindtap="onGoFinanceAccounts">
+          补录后建议校准账户
+        </text>
+      </view>
+      <view class="kpi-value tabular-num">¥ {{totalSavingsYuan}}</view>
+      <view class="kpi-foot">仅计入已完成期初或直接校准的储蓄账户，不含待补期初账户</view>
+    </view>
+
+    <view class="kpi-row">
+      <view class="card kpi-half">
+        <view class="kpi-label">预计月剩余</view>
+        <view wx:if="{{surplusPendingReason}}" class="kpi-pending" bindtap="onGoPlan">
+          {{surplusPendingReason}}
+        </view>
+        <view wx:else class="kpi-mid tabular-num">¥ {{estimatedSurplusYuan}}</view>
+        <view class="kpi-foot tabular-num">
+          月薪 ¥{{salaryYuan}} - 预算支出 ¥{{estimatedExpenseYuan}}
+        </view>
+      </view>
+
+      <view class="card kpi-half" bindtap="onToggleRunwayModal">
+        <view class="kpi-label">经济安全周期</view>
+        <view wx:if="{{runwayStatus === 'ready'}}" class="kpi-mid tabular-num">
+          {{runwayMonths}} 个月
+        </view>
+        <view wx:else class="kpi-pending">待补充（点击查看缺项）</view>
+        <view class="kpi-foot">点击查看储备与摊销统计依据</view>
+      </view>
+    </view>
+  </block>
+
+  <view class="stage2-strip">
+    <view class="stage2-card" bindtap="onGoGoals">
+      <view class="stage2-title">人生规划树</view>
+      <view class="stage2-sub tabular-num">{{activeGoalCount}} 个目标 · {{pendingActionCount}} 待办</view>
+    </view>
+    <view class="stage2-card" bindtap="onGoSimulator">
+      <view class="stage2-title">未来模拟器</view>
+      <view class="stage2-sub">1~10年只读沙盒</view>
+    </view>
+    <view class="stage2-card" bindtap="onGoFamily">
+      <view class="stage2-title">双人家庭</view>
+      <view class="stage2-sub">{{hasActiveFamily ? '共同账单与分摊' : '微信好友直邀'}}</view>
+    </view>
+    <view class="stage2-card" bindtap="onGoAiReview">
+      <view class="stage2-title">AI 月度复盘</view>
+      <view class="stage2-sub">7天实记防幻觉</view>
     </view>
   </view>
 

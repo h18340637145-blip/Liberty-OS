@@ -17,6 +17,58 @@ adminAiGovernanceRoutes.get('/ai/logs', async (c) => {
   return c.json({ logs });
 });
 
+// PRD §12 Stage 2 Extension: Privacy-safe Liberty AI Monthly Review Gate & Version Diagnostics
+adminAiGovernanceRoutes.get('/ai/reviews-summary', async (c) => {
+  const db = c.get('db');
+  const [reviews, avgLatencyRows] = await Promise.all([
+    db.query<{
+      id: string;
+      user_id: string;
+      review_month: string;
+      version_no: number;
+      authorized_scopes: string[];
+      recorded_days_by_scope: Record<string, number>;
+      gate_passed: boolean;
+      model_name: string;
+      created_at: string;
+    }>(
+      `SELECT id, user_id, review_month, version_no, authorized_scopes,
+              recorded_days_by_scope, gate_passed, model_name, created_at
+       FROM public.ai_monthly_reviews
+       ORDER BY created_at DESC LIMIT 100`
+    ),
+    db.query<{ avg_ms: number | string | null }>(
+      "SELECT COALESCE(ROUND(AVG(latency_ms)), 0) AS avg_ms FROM public.ai_usage_logs WHERE task_type = '月度客观复盘'"
+    ),
+  ]);
+
+  const totalReviews = reviews.length;
+  const gatePassedCount = reviews.filter((r) => Boolean(r.gate_passed)).length;
+  const gateBlockedCount = totalReviews - gatePassedCount;
+  const regeneratedCount = reviews.filter((r) => Number(r.version_no) > 1).length;
+
+  return c.json({
+    metrics: {
+      totalReviews,
+      gatePassedCount,
+      gateBlockedCount,
+      regeneratedCount,
+      avgLatencyMs: Number(avgLatencyRows[0]?.avg_ms ?? 0),
+    },
+    reviews: reviews.map((r) => ({
+      id: r.id,
+      userIdMasked: `${r.user_id.slice(0, 6)}***${r.user_id.slice(-3)}`,
+      reviewMonth: r.review_month.trim(),
+      versionNo: Number(r.version_no),
+      authorizedScopes: r.authorized_scopes,
+      recordedDaysByScope: r.recorded_days_by_scope,
+      gatePassed: Boolean(r.gate_passed),
+      modelName: r.model_name,
+      createdAt: r.created_at,
+    })),
+  });
+});
+
 adminAiGovernanceRoutes.get('/ai/settings', async (c) => {
   const db = c.get('db');
   const caps = getRuntimeCapabilities(db.driver);
