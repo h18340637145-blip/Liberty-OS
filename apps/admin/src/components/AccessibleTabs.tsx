@@ -115,7 +115,7 @@ export function AccessibleTabs({ ariaLabel, tabs, activeId, onChange }: Accessib
               tabIndex={selected ? 0 : undefined}
               {...(!selected ? ({ hidden: 'until-found' } as Record<string, string>) : {})}
             >
-              <div className="pt-5">{tab.content}</div>
+              <div className={selected ? 'mwg-tabpanel-inner pt-5' : 'pt-5'}>{tab.content}</div>
             </div>
           );
         })}

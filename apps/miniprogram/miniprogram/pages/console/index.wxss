@@ -50,13 +50,19 @@
   display: flex;
   align-items: center;
   gap: 10rpx;
-  background: #e4f0eb;
-  color: #174c3c;
-  border: 1rpx solid #bbdccf;
+  background: var(--brand-sage-soft);
+  color: #133629;
+  border: 1rpx solid #bdd8cb;
   border-radius: 999rpx;
-  padding: 14rpx 24rpx;
+  padding: 14rpx 26rpx;
   font-size: 25rpx;
   font-weight: 600;
+  transition: transform 150ms var(--ease-out), background-color 150ms ease;
+}
+
+.voice-fab:active {
+  transform: scale(0.96);
+  transition-duration: 90ms;
 }
 
 .voice-btn-icon {
@@ -92,9 +98,9 @@
 }
 
 .kpi-hero {
-  background: linear-gradient(135deg, #1d6b52 0%, #15513d 100%);
-  color: #ffffff;
-  border: none;
+  background-color: var(--bg-ink-hero);
+  color: #fcfbf8;
+  border: 1rpx solid rgba(255, 255, 255, 0.14);
 }
 
 .kpi-head {
@@ -104,12 +110,13 @@
 }
 
 .kpi-hero .kpi-label {
-  color: rgba(255, 255, 255, 0.85);
+  color: rgba(252, 251, 248, 0.84);
 }
 
 .kpi-value {
   font-size: 56rpx;
   font-weight: 700;
+  letter-spacing: -0.025em;
   margin: 16rpx 0 8rpx;
 }
 

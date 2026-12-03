@@ -1,42 +1,60 @@
 page {
-  --bg-canvas: #f5f4ef;
-  --bg-card: #fdfcf9;
-  --bg-subtle: #eeece4;
-  --ink-primary: #1c221e;
-  --ink-secondary: #5a625c;
-  --ink-muted: #88908a;
-  --brand-sage: #1d6b52;
-  --brand-sage-soft: #e4f0eb;
-  --accent-amber: #b85d3b;
-  --accent-amber-soft: #faeae3;
-  --border-hairline: #e2dfd5;
+  /* design-taste-frontend: 94% warm neutral paper & ink palette, zero violet */
+  --bg-canvas: #f4f2ec;
+  --bg-card: #fcfbf8;
+  --bg-subtle: #ebe8df;
+  --bg-ink-hero: #133629;
+  --bg-ink-deficit: #6e2f1a;
+  --ink-primary: #151c17;
+  --ink-secondary: #515b54;
+  --ink-muted: #78827b;
+  --brand-sage: #175c45;
+  --brand-sage-soft: #e2efe9;
+  --accent-amber: #a84d2d;
+  --accent-amber-soft: #f9e8e1;
+  --border-hairline: #dfdcd2;
+
+  /* emil-design-eng: strong custom curves */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-enter: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 
   background-color: var(--bg-canvas);
   color: var(--ink-primary);
   font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", sans-serif;
   font-size: 28rpx;
-  line-height: 1.5;
+  line-height: 1.55;
+  box-sizing: border-box;
+  -webkit-font-smoothing: antialiased;
+}
+
+view,
+text,
+input,
+button,
+scroll-view {
   box-sizing: border-box;
 }
 
+/* Equal left and right content edges */
 .page-shell {
-  padding: 24rpx 28rpx 180rpx;
+  padding: 28rpx 32rpx calc(176rpx + env(safe-area-inset-bottom));
 }
 
 .card {
   background-color: var(--bg-card);
   border: 1rpx solid var(--border-hairline);
   border-radius: 24rpx;
-  padding: 28rpx;
+  padding: 30rpx;
   margin-bottom: 24rpx;
-  box-shadow: 0 4rpx 16rpx rgba(28, 34, 30, 0.03);
 }
 
 .card-title {
   font-size: 30rpx;
   font-weight: 600;
+  letter-spacing: -0.015em;
   color: var(--ink-primary);
-  margin-bottom: 16rpx;
+  margin-bottom: 18rpx;
 }
 
 .tabular-num {
@@ -46,10 +64,12 @@ page {
 .pill {
   display: inline-flex;
   align-items: center;
-  padding: 4rpx 16rpx;
+  padding: 6rpx 18rpx;
   border-radius: 999rpx;
   font-size: 22rpx;
   font-weight: 500;
+  background-color: var(--bg-subtle);
+  color: var(--ink-secondary);
 }
 
 .pill-sage {
@@ -62,35 +82,68 @@ page {
   color: var(--accent-amber);
 }
 
+/* Unified 88rpx (44px) button system + tactile scale(0.97) press */
+.btn-primary,
+.btn-outline,
+.btn-danger {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 88rpx;
+  border-radius: 16rpx;
+  padding: 20rpx 28rpx;
+  text-align: center;
+  transition:
+    transform 150ms var(--ease-out),
+    background-color 150ms ease,
+    border-color 150ms ease,
+    opacity 150ms ease;
+}
+
 .btn-primary {
   background-color: var(--brand-sage);
   color: #ffffff;
-  border-radius: 16rpx;
   font-size: 28rpx;
   font-weight: 600;
-  padding: 20rpx 28rpx;
-  text-align: center;
 }
 
 .btn-outline {
   background-color: transparent;
   color: var(--brand-sage);
   border: 1rpx solid var(--brand-sage);
-  border-radius: 16rpx;
   font-size: 26rpx;
   font-weight: 500;
-  padding: 18rpx 24rpx;
-  text-align: center;
 }
 
 .btn-danger {
   background-color: var(--accent-amber);
   color: #ffffff;
-  border-radius: 16rpx;
   font-size: 26rpx;
   font-weight: 600;
-  padding: 18rpx 24rpx;
-  text-align: center;
+}
+
+.btn-primary:active,
+.btn-outline:active,
+.btn-danger:active {
+  transform: scale(0.97);
+  transition-duration: 90ms;
+}
+
+/* Interactive linked cards & voice chips: crisp tactile press */
+.tap-card,
+.voice-chip {
+  transition: transform 160ms var(--ease-out), border-color 160ms ease, background-color 160ms ease;
+}
+
+.tap-card:active {
+  transform: scale(0.982);
+  border-color: #c8c3b5;
+  transition-duration: 90ms;
+}
+
+.voice-chip:active {
+  transform: scale(0.96);
+  transition-duration: 90ms;
 }
 
 .field-row {
@@ -99,14 +152,101 @@ page {
 
 .field-label {
   font-size: 24rpx;
+  font-weight: 500;
   color: var(--ink-secondary);
   margin-bottom: 8rpx;
 }
 
 .field-input {
+  min-height: 84rpx;
   background-color: var(--bg-subtle);
+  border: 1rpx solid transparent;
   border-radius: 14rpx;
-  padding: 18rpx 20rpx;
+  padding: 18rpx 22rpx;
   font-size: 28rpx;
   color: var(--ink-primary);
+  transition: border-color 140ms var(--ease-out), background-color 140ms ease;
+}
+
+/* First-paint entrance & non-uniform stagger (compositor transform + opacity only) */
+@keyframes mpEnterUp {
+  from {
+    opacity: 0;
+    transform: translateY(14rpx);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.m-hero-enter {
+  animation: mpEnterUp 280ms var(--ease-enter) both;
+}
+
+.m-stagger > view {
+  animation: mpEnterUp 260ms var(--ease-enter) both;
+}
+
+.m-stagger > view:nth-child(1) {
+  animation-delay: 0ms;
+}
+.m-stagger > view:nth-child(2) {
+  animation-delay: 40ms;
+}
+.m-stagger > view:nth-child(3) {
+  animation-delay: 75ms;
+}
+.m-stagger > view:nth-child(4) {
+  animation-delay: 105ms;
+}
+
+/* Centered modal entrance: scale(0.96) -> scale(1), never scale(0) */
+@keyframes mpModalMaskIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes mpModalBoxIn {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(12rpx);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.modal-mask {
+  animation: mpModalMaskIn 180ms ease both;
+}
+
+.modal-box {
+  transform-origin: center;
+  animation: mpModalBoxIn 220ms var(--ease-out) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .m-hero-enter,
+  .m-stagger > view,
+  .modal-mask,
+  .modal-box {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+
+  .btn-primary,
+  .btn-outline,
+  .btn-danger,
+  .tap-card {
+    transform: none !important;
+    transition-property: opacity, background-color, border-color !important;
+    transition-duration: 120ms !important;
+  }
 }

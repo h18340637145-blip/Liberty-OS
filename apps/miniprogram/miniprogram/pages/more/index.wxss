@@ -14,7 +14,7 @@
 }
 
 .module-card {
-  transition: opacity 0.15s ease;
+  border-color: var(--border-hairline);
 }
 
 .module-top {

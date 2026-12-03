@@ -1,6 +1,6 @@
-<view class="login-wrap">
+<view class="login-wrap m-hero-enter">
   <view class="brand-hero">
-    <text class="brand-badge">LIBERTY OS · 个人规划与记账</text>
+    <text class="brand-badge">Liberty OS · 个人规划与记账</text>
     <text class="brand-title">从容掌控每一笔现金流与安全边际</text>
     <text class="brand-sub">纯粹微信小程序体验 · 温暖留白 · 数据自主可控</text>
   </view>

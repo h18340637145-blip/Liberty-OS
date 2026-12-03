@@ -47,9 +47,9 @@
 }
 
 .hero-fam {
-  background: linear-gradient(135deg, #1d6b52 0%, #15513d 100%);
-  color: #ffffff;
-  border: none;
+  background-color: var(--bg-ink-hero);
+  color: #fcfbf8;
+  border: 1rpx solid rgba(255, 255, 255, 0.14);
 }
 
 .hero-head {
@@ -62,6 +62,7 @@
 .hero-val {
   font-size: 52rpx;
   font-weight: 700;
+  letter-spacing: -0.025em;
   margin: 14rpx 0 8rpx;
 }
 

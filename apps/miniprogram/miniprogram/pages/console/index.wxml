@@ -48,16 +48,16 @@
     </view>
   </view>
 
-  <view class="quick-grid">
-    <view class="quick-card" bindtap="onGoPlan">
+  <view class="quick-grid m-stagger">
+    <view class="quick-card tap-card" bindtap="onGoPlan">
       <view class="quick-title">设定月薪与预算</view>
       <view class="quick-desc">5大桶双向分配</view>
     </view>
-    <view class="quick-card" bindtap="onGoFinanceAccounts">
+    <view class="quick-card tap-card" bindtap="onGoFinanceAccounts">
       <view class="quick-title">资金账户与校准</view>
       <view class="quick-desc">储蓄卡 / 现金</view>
     </view>
-    <view class="quick-card" bindtap="onGoFinanceImport">
+    <view class="quick-card tap-card" bindtap="onGoFinanceImport">
       <view class="quick-title">离线账单导入</view>
       <view class="quick-desc">微信 / 支付宝</view>
     </view>
@@ -130,21 +130,21 @@
     </view>
   </block>
 
-  <view class="stage2-strip">
-    <view class="stage2-card" bindtap="onGoGoals">
-      <view class="stage2-title">人生规划树</view>
+  <view class="stage2-strip m-stagger">
+    <view class="stage2-card tap-card" bindtap="onGoGoals">
+      <view class="stage2-title">人生规划树 →</view>
       <view class="stage2-sub tabular-num">{{activeGoalCount}} 个目标 · {{pendingActionCount}} 待办</view>
     </view>
-    <view class="stage2-card" bindtap="onGoSimulator">
-      <view class="stage2-title">未来模拟器</view>
+    <view class="stage2-card tap-card" bindtap="onGoSimulator">
+      <view class="stage2-title">未来模拟器 →</view>
       <view class="stage2-sub">1~10年只读沙盒</view>
     </view>
-    <view class="stage2-card" bindtap="onGoFamily">
-      <view class="stage2-title">双人家庭</view>
+    <view class="stage2-card tap-card" bindtap="onGoFamily">
+      <view class="stage2-title">双人家庭 →</view>
       <view class="stage2-sub">{{hasActiveFamily ? '共同账单与分摊' : '微信好友直邀'}}</view>
     </view>
-    <view class="stage2-card" bindtap="onGoAiReview">
-      <view class="stage2-title">AI 月度复盘</view>
+    <view class="stage2-card tap-card" bindtap="onGoAiReview">
+      <view class="stage2-title">AI 月度复盘 →</view>
       <view class="stage2-sub">7天实记防幻觉</view>
     </view>
   </view>

@@ -95,7 +95,7 @@
           <text class="goal-pct tabular-num">{{item.progressPercent}}%</text>
         </view>
         <view class="prog-track">
-          <view class="prog-fill" style="width: {{item.progressPercent}}%;"></view>
+          <view class="prog-fill" style="transform: scaleX({{item.progressPercent / 100}});"></view>
         </view>
         <view class="goal-meta tabular-num">
           <text wx:if="{{item.metricType !== 'qualitative_milestone'}}">{{item.metricLabel}}：¥{{item.currentYuan}} / ¥{{item.targetYuan}}</text>

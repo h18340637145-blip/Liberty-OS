@@ -69,7 +69,7 @@ export function ResponsiveDataTable<T>({
               </tr>
             ) : (
               rows.map((row) => (
-                <tr key={rowKey(row)} className="hover:bg-[#f8f7f2]">
+                <tr key={rowKey(row)}>
                   <th scope="row">{rowHeader.render(row)}</th>
                   {columns.map((col, idx) => (
                     <td key={col.header} data-col={idx + 2}>

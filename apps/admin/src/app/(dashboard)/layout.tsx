@@ -14,16 +14,17 @@ import {
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import type { ReactNode } from 'react';
+import { LibertyMark } from '@/components/LibertyMark';
 import { adminFetch, clearStoredAdminToken } from '@/lib/admin-api';
 
 const NAV_ITEMS = [
   { href: '/overview', label: '后台数据总览', icon: Activity },
-  { href: '/users', label: '用户与默认账本', icon: Users },
-  { href: '/reconcile', label: '账单导入与账务核对', icon: FileSpreadsheet },
+  { href: '/users', label: '用户与家庭空间', icon: Users },
+  { href: '/reconcile', label: '导入与账务核对', icon: FileSpreadsheet },
   { href: '/configs', label: '字典与全局参数', icon: Sliders },
-  { href: '/ai', label: 'AI 规则与语音热词', icon: Bot },
-  { href: '/jobs', label: '清理巡检与系统公告', icon: BellRing },
-  { href: '/audit', label: '管理员会话与只读审计', icon: ScrollText },
+  { href: '/ai', label: 'AI 规则与复盘监控', icon: Bot },
+  { href: '/jobs', label: '清理巡检与公告', icon: BellRing },
+  { href: '/audit', label: '管理员会话与审计', icon: ScrollText },
 ] as const;
 
 export default function DashboardLayout({ children }: { children: ReactNode }) {
@@ -52,11 +53,13 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex min-h-screen flex-col md:flex-row">
-      <aside className="w-full shrink-0 border-b border-[#e1ded4] bg-[#fdfcf9] p-5 md:w-64 md:border-r md:border-b-0">
-        <div className="mb-6">
-          <div className="text-xs font-bold tracking-widest text-[#1d6b52] uppercase">LIBERTY OS</div>
-          <div className="mt-0.5 text-base font-bold text-[#18201b]">Web 后台管理系统</div>
-          <div className="mt-1 text-xs text-[#5b645e]">第一阶段 · 脱敏治理与不可篡改审计</div>
+      <aside className="w-full shrink-0 border-b border-[var(--border-subtle)] bg-[var(--surface-card)] p-5 md:w-64 md:border-r md:border-b-0">
+        <div className="mb-6 flex items-start gap-3">
+          <LibertyMark className="mt-0.5 h-8 w-8 shrink-0" />
+          <div>
+            <div className="text-base font-bold tracking-tight text-[var(--ink-strong)]">Liberty OS</div>
+            <div className="text-[13px] font-medium text-[var(--ink-muted)]">脱敏治理与审计工作台</div>
+          </div>
         </div>
 
         <nav aria-label="后台主导航" className="space-y-1">
@@ -68,12 +71,18 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
                 key={item.href}
                 href={item.href}
                 aria-current={active ? 'page' : undefined}
-                className={`flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors ${
+                className={`nav-item-link relative flex min-h-10 items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium ${
                   active
-                    ? 'bg-[#e5f1ec] text-[#1d6b52]'
-                    : 'text-[#5b645e] hover:bg-[#efede6] hover:text-[#18201b]'
+                    ? 'bg-[var(--brand-soft)] font-semibold text-[var(--brand-color)]'
+                    : 'text-[var(--ink-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-strong)]'
                 }`}
               >
+                {active ? (
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-y-2 left-0 w-0.5 rounded-r bg-[var(--brand-color)]"
+                  />
+                ) : null}
                 <Icon className="h-4 w-4 shrink-0" />
                 <span>{item.label}</span>
               </Link>
@@ -81,25 +90,27 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
           })}
         </nav>
 
-        <div className="mt-8 rounded-xl border border-[#e1ded4] bg-[#f5f4ef] p-3.5 text-xs">
-          <div className="font-semibold text-[#18201b]">
+        <div className="mt-8 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] p-3.5 text-[13px]">
+          <div className="font-semibold text-[var(--ink-strong)]">
             当前会话：{sessionQuery.data?.username ?? '校验中...'}
           </div>
-          <div className="mt-0.5 text-[#5b645e]">
-            内置单管理员 · 空闲 {sessionQuery.data?.idleMinutes ?? 30} 分钟自动过期
+          <div className="mt-0.5 text-xs text-[var(--ink-muted)] tabular-nums">
+            单管理员模式 · 空闲 {sessionQuery.data?.idleMinutes ?? 30} 分钟过期
           </div>
           <button
             type="button"
             onClick={() => void handleLogout()}
-            className="mt-3 inline-flex items-center gap-1.5 font-semibold text-[#b85d3b] hover:underline"
+            className="mt-3 inline-flex min-h-8 items-center gap-1.5 text-xs font-semibold text-[var(--danger-terra)] hover:underline"
           >
             <LogOut className="h-3.5 w-3.5" />
-            安全退出登录
+            退出管理会话
           </button>
         </div>
       </aside>
 
-      <main className="flex-1 p-6 md:p-8">{children}</main>
+      <main id="main-content" className="flex-1 px-6 py-7 md:px-10 md:py-8">
+        <div className="mx-auto w-full max-w-[1320px]">{children}</div>
+      </main>
     </div>
   );
 }

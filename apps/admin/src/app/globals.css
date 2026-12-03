@@ -2,28 +2,244 @@
 
 :root {
   color-scheme: light;
-  --brand-color: #1d6b52;
-  --brand-soft: #e5f1ec;
-  --surface-canvas: #f5f4ef;
-  --surface-card: #fdfcf9;
-  --ink-strong: #18201b;
-  --ink-muted: #5b645e;
-  --border-subtle: #e1ded4;
-  --danger-terra: #b85d3b;
+
+  /* design-taste-frontend: 94% warm neutral paper & ink system (zero violet, >=7:1 ink contrast) */
+  --surface-canvas: #f4f2ec;
+  --surface-card: #fcfbf8;
+  --surface-subtle: #ebe8df;
+  --surface-ink-band: #133629;
+  --ink-strong: #151c17;
+  --ink-muted: #515b54;
+  --border-subtle: #dfdcd2;
+  --border-strong: #cbc6b8;
+  --brand-color: #175c45;
+  --brand-hover: #124836;
+  --brand-soft: #e2efe9;
+  --danger-terra: #a84d2d;
+  --danger-hover: #8f3f23;
+  --danger-soft: #f9e8e1;
+
+  /* emil-design-eng: intentional custom easing curves (never ease-in on UI) */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-enter: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@supports (color: color-mix(in oklab, black, transparent)) {
+  :root {
+    --border-subtle: color-mix(in oklab, var(--ink-strong) 12%, transparent);
+    --border-strong: color-mix(in oklab, var(--ink-strong) 22%, transparent);
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
 }
 
 body {
+  margin: 0;
   background-color: var(--surface-canvas);
   color: var(--ink-strong);
   accent-color: var(--brand-color);
-  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Inter", sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Inter", sans-serif;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3 {
+  letter-spacing: -0.022em;
+  text-wrap: balance;
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
 
-/* Modal dialog scroll containment without mutating html/body overflow */
+/* Skip link: out of layout until first Tab, never shifts header/sidebar */
+.skip-link {
+  position: fixed;
+  top: 0.75rem;
+  left: 0.75rem;
+  z-index: 60;
+  padding: 0.55rem 1rem;
+  border-radius: 0.625rem;
+  background: var(--ink-strong);
+  color: var(--surface-card);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-decoration: none;
+  transform: translateY(-160%);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.skip-link:focus-visible {
+  transform: translateY(0);
+  opacity: 1;
+  pointer-events: auto;
+  outline: 2px solid var(--brand-color);
+  outline-offset: 2px;
+}
+
+/* Instant crisp focus ring (zero sluggish transition on focus-visible) */
+:focus-visible {
+  outline: 2px solid var(--brand-color);
+  outline-offset: 2px;
+  transition: none;
+}
+
+/* Form controls: 140ms field focus ring */
+input:not([type="checkbox"]):not([type="radio"]),
+select,
+textarea {
+  transition: border-color 140ms var(--ease-out), box-shadow 140ms var(--ease-out), background-color 140ms ease;
+}
+
+input:not([type="checkbox"]):not([type="radio"]):focus,
+select:focus,
+textarea:focus {
+  border-color: var(--brand-color);
+  box-shadow: 0 0 0 3px rgba(23, 92, 69, 0.13);
+  outline: none;
+}
+
+/* Buttons & interactive controls: exact properties only, never transition: all */
+button:not(:disabled),
+.ui-pressable {
+  transition:
+    transform 150ms var(--ease-out),
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease,
+    opacity 150ms ease;
+}
+
+button:active:not(:disabled),
+.ui-pressable:active {
+  transform: scale(0.97);
+  transition-duration: 90ms;
+}
+
+/* Blur-masked button label swap for async state changes */
+.btn-label-morph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  transition: filter 180ms ease, opacity 180ms ease;
+}
+
+.btn-label-morph.is-busy {
+  filter: blur(1.5px);
+  opacity: 0.8;
+}
+
+/* Gate all hover movement strictly to fine pointer devices */
+@media (hover: hover) and (pointer: fine) {
+  .m-card-link {
+    transition: transform 180ms var(--ease-out), border-color 180ms ease, box-shadow 180ms ease;
+  }
+
+  .m-card-link:hover {
+    transform: translateY(-2px);
+    border-color: var(--border-strong);
+    box-shadow: 0 8px 24px rgba(21, 28, 23, 0.05);
+  }
+
+  .m-card-link:active {
+    transform: scale(0.985);
+    transition-duration: 90ms;
+  }
+
+  .m-arrow {
+    display: inline-block;
+    transition: transform 150ms var(--ease-out);
+  }
+
+  .m-card-link:hover .m-arrow,
+  a:hover .m-arrow,
+  button:hover .m-arrow {
+    transform: translateX(3px);
+  }
+
+  .nav-item-link {
+    transition: background-color 140ms ease, color 140ms ease, transform 140ms var(--ease-out);
+  }
+}
+
+/* First-paint editorial hero & non-uniform KPI stagger (once on mount, never on scroll) */
+@keyframes libertyEnterUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.enter-hero {
+  animation: libertyEnterUp 280ms var(--ease-enter) both;
+}
+
+.enter-stagger > * {
+  animation: libertyEnterUp 280ms var(--ease-enter) both;
+}
+
+.enter-stagger > *:nth-child(1) {
+  animation-delay: 0ms;
+}
+.enter-stagger > *:nth-child(2) {
+  animation-delay: 40ms;
+}
+.enter-stagger > *:nth-child(3) {
+  animation-delay: 75ms;
+}
+.enter-stagger > *:nth-child(4) {
+  animation-delay: 105ms;
+}
+.enter-stagger > *:nth-child(5) {
+  animation-delay: 130ms;
+}
+.enter-stagger > *:nth-child(6) {
+  animation-delay: 150ms;
+}
+
+/* Modal <dialog>: centered origin, never scale(0), asymmetric enter (220ms) / exit (160ms) */
+dialog {
+  transform-origin: center;
+  opacity: 0;
+  transform: scale(0.96) translateY(6px);
+  transition:
+    opacity 160ms var(--ease-out),
+    transform 160ms var(--ease-out),
+    overlay 160ms var(--ease-out) allow-discrete,
+    display 160ms var(--ease-out) allow-discrete;
+}
+
+dialog[open] {
+  opacity: 1;
+  transform: scale(1) translateY(0);
+  transition:
+    opacity 220ms var(--ease-out),
+    transform 220ms var(--ease-out),
+    overlay 220ms var(--ease-out) allow-discrete,
+    display 220ms var(--ease-out) allow-discrete;
+}
+
+@starting-style {
+  dialog[open] {
+    opacity: 0;
+    transform: scale(0.96) translateY(6px);
+  }
+}
+
 dialog:modal {
   overscroll-behavior: contain;
 }
@@ -31,15 +247,37 @@ dialog:modal {
 dialog::backdrop {
   overflow: hidden;
   overscroll-behavior: contain;
-  background-color: rgba(24, 32, 27, 0.48);
+  background-color: rgba(21, 28, 23, 0);
+  backdrop-filter: blur(0px);
+  transition:
+    background-color 160ms ease,
+    backdrop-filter 160ms ease,
+    overlay 160ms allow-discrete,
+    display 160ms allow-discrete;
+}
+
+dialog[open]::backdrop {
+  background-color: rgba(21, 28, 23, 0.44);
   backdrop-filter: blur(2px);
+  transition:
+    background-color 220ms ease,
+    backdrop-filter 220ms ease,
+    overlay 220ms allow-discrete,
+    display 220ms allow-discrete;
+}
+
+@starting-style {
+  dialog[open]::backdrop {
+    background-color: rgba(21, 28, 23, 0);
+    backdrop-filter: blur(0px);
+  }
 }
 
 /* Container-query semantic responsive data table */
 .table-wrapper {
   overflow: auto;
   max-inline-size: 100%;
-  max-block-size: min(560px, 75vh);
+  max-block-size: min(580px, 75vh);
   container-type: inline-size;
   border: 1px solid var(--border-subtle);
   border-radius: 0.875rem;
@@ -57,15 +295,25 @@ dialog::backdrop {
   position: sticky;
   inset-block-start: 0;
   z-index: 2;
-  background: #efede6;
+  background: var(--surface-subtle);
+}
+
+.table-wrapper thead th {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--ink-strong);
 }
 
 .table-wrapper th,
 .table-wrapper td {
-  padding: 0.75rem 1rem;
+  padding: 0.78rem 1rem;
   text-align: left;
   border-block-end: 1px solid var(--border-subtle);
   white-space: nowrap;
+}
+
+.table-wrapper tbody tr {
+  transition: background-color 120ms ease;
 }
 
 .table-wrapper tbody th {
@@ -74,6 +322,14 @@ dialog::backdrop {
   z-index: 1;
   background: var(--surface-card);
   font-weight: 600;
+  transition: background-color 120ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .table-wrapper tbody tr:hover,
+  .table-wrapper tbody tr:hover th {
+    background-color: #f6f4ee;
+  }
 }
 
 @container (width < 600px) {
@@ -102,7 +358,7 @@ dialog::backdrop {
     position: sticky;
     inset-block-start: 0;
     z-index: 2;
-    background: #efede6;
+    background: var(--surface-subtle);
   }
 
   .table-wrapper td[data-col="2"]::before {
@@ -137,9 +393,10 @@ dialog::backdrop {
   }
 }
 
-/* Accessible Tabs: underline via pseudo-element border, zero dimension shift */
+/* Accessible Tabs: compositor-only scaleX underline + subtle tabpanel settle */
 .mwg-tablist {
   display: flex;
+  gap: 0.25rem;
   overflow-x: auto;
   border-block-end: 1px solid var(--border-subtle);
   scroll-snap-type: inline proximity;
@@ -148,22 +405,71 @@ dialog::backdrop {
 .mwg-tab {
   flex: none;
   position: relative;
+  min-height: 2.75rem;
   padding: 0.65rem 1.15rem;
   font-size: 0.875rem;
+  font-weight: 500;
   color: var(--ink-muted);
   cursor: pointer;
   scroll-snap-align: start;
 }
 
+.mwg-tab::after {
+  content: "";
+  position: absolute;
+  inset: auto 0.5rem -1px;
+  height: 2px;
+  background-color: var(--brand-color);
+  transform: scaleX(0);
+  transform-origin: center;
+  transition: transform 200ms var(--ease-out);
+}
+
 .mwg-tab[aria-selected="true"] {
   color: var(--brand-color);
+  font-weight: 600;
 }
 
 .mwg-tab[aria-selected="true"]::after {
-  content: "";
-  position: absolute;
-  inset: auto 0 0;
-  border-block-end: 3px solid var(--brand-color);
+  transform: scaleX(1);
+}
+
+.mwg-tabpanel-inner {
+  opacity: 1;
+  transform: translateY(0);
+  transition: opacity 180ms var(--ease-out), transform 180ms var(--ease-out);
+}
+
+@starting-style {
+  .mwg-tabpanel-inner {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+/* Reduced motion: keep gentle opacity/color comprehension cues, remove all transform movement */
+@media (prefers-reduced-motion: reduce) {
+  .enter-hero,
+  .enter-stagger > * {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+
+  button:not(:disabled),
+  button:active:not(:disabled),
+  .ui-pressable,
+  .m-card-link,
+  .m-card-link:hover,
+  .m-arrow,
+  dialog,
+  dialog[open],
+  .mwg-tab::after,
+  .mwg-tabpanel-inner {
+    transform: none !important;
+    transition-property: opacity, background-color, border-color, color !important;
+    transition-duration: 120ms !important;
+  }
 }
 
 /* Progressive enhancement fallback for older browsers without accent-color */
@@ -203,13 +509,13 @@ dialog::backdrop {
   }
 
   label.branded-check input[type="checkbox"]:focus-visible + span::before {
-    outline: 2px solid #18201b;
+    outline: 2px solid #151c17;
     outline-offset: 2px;
   }
 
   label.branded-check input[type="checkbox"]:checked + span::before {
-    background-color: var(--brand-color, #1d6b52);
-    border-color: var(--brand-color, #1d6b52);
+    background-color: var(--brand-color, #175c45);
+    border-color: var(--brand-color, #175c45);
   }
 
   label.branded-check input[type="checkbox"]:checked + span::after {

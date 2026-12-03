@@ -52,13 +52,14 @@
 }
 
 .hero-sim {
-  background: linear-gradient(135deg, #1d6b52 0%, #15513d 100%);
-  color: #ffffff;
-  border: none;
+  background-color: var(--bg-ink-hero);
+  color: #fcfbf8;
+  border: 1rpx solid rgba(255, 255, 255, 0.14);
+  transition: background-color 220ms ease;
 }
 
 .hero-deficit {
-  background: linear-gradient(135deg, #9e4526 0%, #7d331a 100%);
+  background-color: var(--bg-ink-deficit);
 }
 
 .hero-top {
@@ -69,12 +70,13 @@
 
 .hero-label {
   font-size: 24rpx;
-  color: rgba(255, 255, 255, 0.85);
+  color: rgba(252, 251, 248, 0.85);
 }
 
 .hero-val {
   font-size: 52rpx;
   font-weight: 700;
+  letter-spacing: -0.025em;
   margin: 14rpx 0 8rpx;
 }
 

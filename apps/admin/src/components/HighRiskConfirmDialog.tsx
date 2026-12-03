@@ -133,11 +133,13 @@ export function HighRiskConfirmDialog({
           type="button"
           disabled={!canSubmit || loading}
           onClick={() => void onConfirm(reason.trim())}
-          className={`rounded-xl px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 ${
-            danger ? 'bg-[#b85d3b] hover:bg-[#9e4d2f]' : 'bg-[#1d6b52] hover:bg-[#16533f]'
+          className={`min-h-10 rounded-xl px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 ${
+            danger ? 'bg-[var(--danger-terra)] hover:bg-[var(--danger-hover)]' : 'bg-[var(--brand-color)] hover:bg-[var(--brand-hover)]'
           }`}
         >
-          {loading ? '执行中...' : confirmLabel}
+          <span className={`btn-label-morph ${loading ? 'is-busy' : ''}`}>
+            {loading ? '正在执行并记审计…' : confirmLabel}
+          </span>
         </button>
       </div>
     </dialog>

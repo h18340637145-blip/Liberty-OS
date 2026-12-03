@@ -1,5 +1,6 @@
-<view wx:if="{{visible}}" class="drawer-mask" bindtap="onClose">
+<view class="drawer-mask {{visible ? 'is-open' : ''}}" bindtap="onClose">
   <view class="drawer-sheet" catchtap="noop">
+    <view class="sheet-grabber"></view>
     <view class="drawer-header">
       <view>
         <text class="drawer-title">AI 语音快记</text>
@@ -16,11 +17,14 @@
         catchtouchend="onStopRecord"
         catchtouchcancel="onCancelRecord"
       >
-        <image
-          class="record-icon"
-          src="{{recording ? '/assets/voice/yuyin_1.png' : '/assets/voice/yuyin.png'}}"
-          mode="aspectFit"
-        />
+        <view class="record-icon-wrap">
+          <view wx:if="{{recording}}" class="record-pulse-ring"></view>
+          <image
+            class="record-icon"
+            src="{{recording ? '/assets/voice/yuyin_1.png' : '/assets/voice/yuyin.png'}}"
+            mode="aspectFit"
+          />
+        </view>
         <text>{{recording ? '松开结束录音（≤30秒）' : (uploading ? '正在上传录音…' : (transcribing ? '正在转写语音…' : (parsing ? '正在解析收支明细…' : '按住说话')))}}</text>
       </view>
       <view class="transcript-row">

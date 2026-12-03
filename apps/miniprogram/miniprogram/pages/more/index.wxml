@@ -1,12 +1,12 @@
-<view class="page-shell">
+<view class="page-shell m-stagger">
   <view class="hub-head">
     <view class="hub-title">更多人生模块</view>
     <view class="hub-sub">第二阶段核心能力已全面就绪：沙盒推演 · 双人协作 · 月度复盘</view>
   </view>
 
-  <view class="card module-card" bindtap="onGoSimulator">
+  <view class="card module-card tap-card" bindtap="onGoSimulator">
     <view class="module-top">
-      <text class="module-name">未来人生模拟器</text>
+      <text class="module-name">未来人生模拟器 →</text>
       <text class="pill pill-sage">只读沙盒</text>
     </view>
     <view class="module-desc">
@@ -14,9 +14,9 @@
     </view>
   </view>
 
-  <view class="card module-card" bindtap="onGoFamily">
+  <view class="card module-card tap-card" bindtap="onGoFamily">
     <view class="module-top">
-      <text class="module-name">{{familyName}}（仅限 2 人）</text>
+      <text class="module-name">{{familyName}}（仅限 2 人） →</text>
       <text wx:if="{{pendingFamilyActions > 0}}" class="pill pill-warn tabular-num">
         {{pendingFamilyActions}} 项待确认
       </text>
@@ -27,9 +27,9 @@
     </view>
   </view>
 
-  <view class="card module-card" bindtap="onGoAiReview">
+  <view class="card module-card tap-card" bindtap="onGoAiReview">
     <view class="module-top">
-      <text class="module-name">Liberty AI 月度客观复盘</text>
+      <text class="module-name">Liberty AI 月度客观复盘 →</text>
       <text class="pill pill-sage">7天实记门控</text>
     </view>
     <view class="module-desc">

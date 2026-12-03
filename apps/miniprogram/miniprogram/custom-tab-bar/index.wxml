@@ -8,6 +8,6 @@
     bindtap="switchTab"
   >
     <text class="tab-label">{{item.text}}</text>
-    <view wx:if="{{selected === index}}" class="tab-dot"></view>
+    <view class="tab-dot"></view>
   </view>
 </view>
