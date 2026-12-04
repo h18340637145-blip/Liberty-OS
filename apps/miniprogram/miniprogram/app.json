@@ -3,6 +3,7 @@
     "pages/console/index",
     "pages/finance/index",
     "pages/goals/index",
+    "pages/goal-calendar/index",
     "pages/more/index",
     "pages/plan/index",
     "pages/simulator/index",

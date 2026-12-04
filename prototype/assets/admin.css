@@ -1,5 +1,6 @@
 /* ==========================================================================
    LIBERTY OS — Web Admin Management System Styles (PRD §11–17)
+   Warm Paper & Forest Ink Editorial System + Responsive Semantic Data Tables
    ========================================================================== */
 
 .admin-login-screen {
@@ -7,15 +8,15 @@
   display: grid;
   place-items: center;
   padding: 24px;
-  background: radial-gradient(circle at top left, #e9f2ee 0%, var(--bg-canvas) 55%);
+  background: var(--bg-canvas);
 }
 
 .admin-login-card {
-  width: min(440px, 100%);
+  width: min(448px, 100%);
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-xl);
-  padding: 28px;
+  padding: 28px 30px;
   box-shadow: var(--shadow-md);
   display: flex;
   flex-direction: column;
@@ -25,12 +26,12 @@
 .admin-shell {
   min-height: 100vh;
   display: grid;
-  grid-template-columns: 248px 1fr;
+  grid-template-columns: 256px 1fr;
 }
 
 .admin-sidebar {
-  background: #18211e;
-  color: #e4ebe8;
+  background: var(--forest-solid);
+  color: #e6eee9;
   padding: 18px 14px;
   display: flex;
   flex-direction: column;
@@ -43,21 +44,23 @@
 
 .admin-logo {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 4px 8px 12px;
-  border-bottom: 1px solid rgb(255 255 255 / 0.1);
+  align-items: center;
+  gap: 10px;
+  padding: 4px 8px 14px;
+  border-bottom: 1px solid rgb(255 255 255 / 0.12);
 }
 
 .admin-logo strong {
-  font-size: 16px;
+  display: block;
+  font-size: 15px;
   letter-spacing: 0.05em;
   color: #ffffff;
 }
 
 .admin-logo span {
+  display: block;
   font-size: 11px;
-  color: #9bb0a7;
+  color: var(--forest-ink-muted);
 }
 
 .admin-nav {
@@ -74,33 +77,42 @@
   width: 100%;
   border: 0;
   background: transparent;
-  color: #c5d3cd;
+  color: #cad9d2;
   padding: 10px 11px;
   border-radius: var(--radius-sm);
   text-align: left;
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 550;
+  transition: transform 130ms var(--ease-out), background-color 150ms var(--ease-out), color 150ms var(--ease-out);
 }
 
-.admin-nav-btn:hover {
-  background: rgb(255 255 255 / 0.08);
-  color: #ffffff;
+.admin-nav-btn:active {
+  transform: scale(0.98);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .admin-nav-btn:hover {
+    background: rgb(255 255 255 / 0.08);
+    color: #ffffff;
+  }
 }
 
 .admin-nav-btn.active {
-  background: var(--brand);
+  background: #1e523e;
   color: #ffffff;
+  font-weight: 650;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.14);
 }
 
 .admin-side-foot {
   margin-top: auto;
   padding-top: 12px;
-  border-top: 1px solid rgb(255 255 255 / 0.1);
+  border-top: 1px solid rgb(255 255 255 / 0.12);
   display: flex;
   flex-direction: column;
   gap: 8px;
   font-size: 11.5px;
-  color: #9bb0a7;
+  color: var(--forest-ink-muted);
 }
 
 .admin-main {
@@ -113,7 +125,7 @@
   position: sticky;
   top: 0;
   z-index: 10;
-  background: rgb(255 255 255 / 0.94);
+  background: rgb(252 251 248 / 0.94);
   backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--border-subtle);
   padding: 12px 24px;
@@ -148,11 +160,11 @@
   display: flex;
   flex-direction: column;
   gap: 18px;
-  max-width: 1360px;
+  max-width: 1380px;
   width: 100%;
 }
 
-/* Cards & Grids */
+/* Panels & Metric Grids */
 .panel {
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
@@ -175,7 +187,7 @@
 .panel-title {
   margin: 0;
   font-size: 15px;
-  font-weight: 600;
+  font-weight: 650;
 }
 
 .panel-sub {
@@ -243,7 +255,7 @@
 .table-wrapper {
   overflow: auto;
   max-inline-size: 100%;
-  max-block-size: min(520px, 70vh);
+  max-block-size: min(540px, 72vh);
   container-type: inline-size;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
@@ -273,7 +285,7 @@ table.data-table {
 
 .data-table thead th {
   background: var(--bg-subtle);
-  font-weight: 600;
+  font-weight: 650;
   color: var(--ink-secondary);
   white-space: nowrap;
 }
@@ -282,14 +294,16 @@ table.data-table {
   position: sticky;
   inset-inline-start: 0;
   background: var(--bg-surface);
-  font-weight: 600;
+  font-weight: 650;
   white-space: nowrap;
   z-index: 1;
 }
 
-.data-table tbody tr:hover td,
-.data-table tbody tr:hover th {
-  background: #f8f9f7;
+@media (hover: hover) and (pointer: fine) {
+  .data-table tbody tr:hover td,
+  .data-table tbody tr:hover th {
+    background: #f5f3ec;
+  }
 }
 
 @container (width < 620px) {
@@ -322,16 +336,9 @@ table.data-table {
 
   table.data-table td::before {
     content: attr(data-label) "：";
-    font-weight: 600;
+    font-weight: 650;
     color: var(--ink-secondary);
   }
-}
-
-/* Chart & Diff boxes */
-.admin-chart {
-  width: 100%;
-  height: 175px;
-  display: block;
 }
 
 .diff-grid {

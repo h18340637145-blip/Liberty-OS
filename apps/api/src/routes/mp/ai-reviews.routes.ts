@@ -49,7 +49,7 @@ async function collectRecordedDatesByScope(params: {
 }> {
   const { db, userId, ledgerId, reviewMonth } = params;
 
-  const [financeTxDates, familyRows, goalActionDates, workLogDates, healthLogDates] = await Promise.all([
+  const [financeTxDates, familyRows, goalMarkDates, workLogDates, healthLogDates] = await Promise.all([
     db.query<{ occurred_on: string }>(
       `SELECT DISTINCT occurred_on
        FROM public.transactions
@@ -71,14 +71,14 @@ async function collectRecordedDatesByScope(params: {
        LIMIT 1`,
       [userId]
     ),
-    db.query<{ scheduled_date: string; scope: string; dimension: string | null }>(
-      `SELECT ga.scheduled_date, lg.scope, lv.dimension
-       FROM public.goal_actions ga
-       JOIN public.life_goals lg ON lg.id = ga.goal_id
+    // PRD §9: 职业/健康/家庭目标实记日改以「月度目标日历」已主动保存记录日为准（不再读取已退出的 goal_actions）
+    db.query<{ mark_date: string; scope: string; dimension: string | null }>(
+      `SELECT gdm.mark_date, lg.scope, lv.dimension
+       FROM public.goal_daily_marks gdm
+       JOIN public.life_goals lg ON lg.id = gdm.goal_id
        LEFT JOIN public.life_visions lv ON lv.id = lg.vision_id
-       WHERE ga.user_id = $1
-         AND ga.status = 'done'
-         AND to_char(ga.scheduled_date, 'YYYY-MM') = $2`,
+       WHERE gdm.user_id = $1
+         AND to_char(gdm.mark_date, 'YYYY-MM') = $2`,
       [userId, reviewMonth]
     ),
     db.query<{ record_date: string }>(
@@ -101,11 +101,11 @@ async function collectRecordedDatesByScope(params: {
   const careerDates = workLogDates.map((r) => toIsoDate(r.record_date));
   const healthDates = healthLogDates.map((r) => toIsoDate(r.record_date));
 
-  for (const ga of goalActionDates) {
-    const d = toIsoDate(ga.scheduled_date);
-    if (ga.scope === 'family' || ga.dimension === 'family') familyDates.push(d);
-    if (ga.dimension === 'career') careerDates.push(d);
-    if (ga.dimension === 'health') healthDates.push(d);
+  for (const gm of goalMarkDates) {
+    const d = toIsoDate(gm.mark_date);
+    if (gm.scope === 'family' || gm.dimension === 'family') familyDates.push(d);
+    if (gm.dimension === 'career') careerDates.push(d);
+    if (gm.dimension === 'health') healthDates.push(d);
   }
 
   let activeFamilyInfo: {
@@ -659,29 +659,11 @@ mpAiReviewRoutes.post(
     const rev = revRows[0];
     if (!rev) return c.json({ error: 'REVIEW_NOT_FOUND', message: '未找到该月度复盘报告' }, 404);
 
-    let targetGoalId = body.goalId ?? null;
-    if (!targetGoalId) {
-      const latestGoal = await db.query<{ id: string }>(
-        "SELECT id FROM public.life_goals WHERE user_id = $1 AND status = 'active' ORDER BY created_at DESC LIMIT 1",
-        [mp.userId]
-      );
-      targetGoalId = latestGoal[0]?.id ?? null;
-    }
-
-    let createdActionId: string | null = null;
-    if (targetGoalId) {
-      createdActionId = `act_${randomUUID().slice(0, 12)}`;
-      const scheduledDate = body.scheduledDate ?? new Date().toISOString().slice(0, 10);
-      await db.exec(
-        `INSERT INTO public.goal_actions (id, goal_id, user_id, title, scheduled_date, status)
-         VALUES ($1, $2, $3, $4, $5, 'todo')`,
-        [createdActionId, targetGoalId, mp.userId, body.title, scheduledDate]
-      );
-    }
-
+    const adoptedAt = new Date().toISOString();
+    // PRD §9: 采纳结果仅保存在复盘记录中，不再写入已退出的 goal_actions；日常达成在月度目标日历中标记
     const updatedDrafts = Array.isArray(rev.action_drafts)
       ? rev.action_drafts.map((d, idx) =>
-          idx === body.draftIndex ? { ...d, adopted: true, adoptedActionId: createdActionId } : d
+          idx === body.draftIndex ? { ...d, adopted: true, adoptedAt } : d
         )
       : [];
     await db.exec('UPDATE public.ai_monthly_reviews SET action_drafts = $2 WHERE id = $1 AND user_id = $3', [
@@ -693,8 +675,8 @@ mpAiReviewRoutes.post(
     return c.json({
       ok: true,
       adopted: true,
-      createdActionId,
-      targetGoalId,
+      savedInReviewOnly: true,
+      adoptedAt,
       prefillTitle: body.title,
     });
   }

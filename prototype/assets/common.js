@@ -1,11 +1,23 @@
 /* ==========================================================================
-   LIBERTY OS Prototype — Shared Utilities
-   - Native <dialog> light-dismiss fallback (Safari / !closedBy)
+   LIBERTY OS Prototype — Shared Utilities, SVG Icons & Cross-Tab Sync Bridge
+   - Native <dialog> light-dismiss fallback & returnValue reset (MWG)
+   - Native <input type="checkbox" switch> progressive enhancement (MWG)
    - IME-safe Enter-to-submit helper (isComposing || keyCode === 229)
-   - Currency / Percentage formatters, Toast, CSV download
+   - Shared localStorage bridge between Admin & Mini Program prototypes
    ========================================================================== */
 
 (function () {
+  if (typeof HTMLInputElement !== 'undefined' && !('switch' in HTMLInputElement.prototype)) {
+    document.documentElement.classList.add('no-native-switch');
+  }
+
+  function enhanceSwitches(root) {
+    if (typeof HTMLInputElement === 'undefined' || 'switch' in HTMLInputElement.prototype) return;
+    (root || document).querySelectorAll('input[type="checkbox"][switch]').forEach((el) => {
+      el.setAttribute('role', 'switch');
+    });
+  }
+
   function fmtYuan(n, decimals) {
     const val = Number(n || 0);
     const fixed = typeof decimals === 'number' ? decimals : (Number.isInteger(val) ? 0 : 2);
@@ -51,6 +63,31 @@
     );
   }
 
+  function libertyMarkSvg(size, light) {
+    const s = size || 22;
+    const stroke = light ? '#fcfbf8' : '#133629';
+    const accent = light ? '#7fd6b3' : '#175c45';
+    return `<svg width="${s}" height="${s}" viewBox="0 0 28 28" fill="none" aria-hidden="true" style="flex-shrink:0;">
+      <rect x="2" y="2" width="24" height="24" rx="7" stroke="${stroke}" stroke-width="2" />
+      <path d="M9.5 8.5V18.5H18.5" stroke="${stroke}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+      <circle cx="18" cy="10" r="2.5" fill="${accent}" />
+    </svg>`;
+  }
+
+  function micIconSvg(size) {
+    const s = size || 16;
+    return `<svg width="${s}" height="${s}" viewBox="0 0 20 20" fill="none" aria-hidden="true" style="flex-shrink:0;">
+      <rect x="7" y="2.5" width="6" height="9.5" rx="3" stroke="currentColor" stroke-width="1.7" />
+      <path d="M4.5 9.5a5.5 5.5 0 0 0 11 0M10 15v2.5M7.5 17.5h5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+    </svg>`;
+  }
+
+  function progressBarHtml(ratio0to100, color) {
+    const clamped = Math.max(0, Math.min(100, Number(ratio0to100 || 0))) / 100;
+    const style = `--p:${clamped.toFixed(4)};${color ? 'background:' + color + ';' : ''}`;
+    return `<div class="progress-track"><div class="progress-fill" style="${style}"></div></div>`;
+  }
+
   function showToast(message, type) {
     let stack = document.getElementById('liberty-toast-stack');
     if (!stack) {
@@ -66,9 +103,10 @@
     stack.appendChild(item);
     setTimeout(() => {
       item.style.opacity = '0';
-      item.style.transition = 'opacity 0.2s ease';
-      setTimeout(() => item.remove(), 220);
-    }, 3000);
+      item.style.transform = 'translateY(4px)';
+      item.style.transition = 'opacity 180ms ease, transform 180ms ease';
+      setTimeout(() => item.remove(), 200);
+    }, 3200);
   }
 
   // Modern Web Guidance: light-dismiss fallback when <dialog closedby> is unsupported
@@ -77,7 +115,6 @@
     dialog.dataset.enhanced = '1';
 
     dialog.addEventListener('close', () => {
-      // Clear returnValue after close listeners run so stale values never leak
       queueMicrotask(() => {
         dialog.returnValue = '';
       });
@@ -101,7 +138,6 @@
     }
   }
 
-  // Modern Web Guidance: IME-safe Enter submission (handles Safari keyCode 229 ordering quirk)
   function bindImeSafeEnter(el, onSubmit, options) {
     if (!el) return;
     const multiline = options && options.multiline;
@@ -116,7 +152,6 @@
     });
   }
 
-  // Accessible tabs keyboard & selection helper
   function bindTablist(container, onSelect) {
     if (!container) return;
     const tabs = Array.from(container.querySelectorAll('[role="tab"]'));
@@ -194,16 +229,40 @@
     });
   }
 
+  // Shared bridge so Admin config/announcements/emergency-fallback sync live with Mini Program!
+  const BRIDGE_KEY = 'liberty_proto_bridge_20261204';
+  function readBridge() {
+    try {
+      const raw = localStorage.getItem(BRIDGE_KEY);
+      return raw ? JSON.parse(raw) : {};
+    } catch (_) {
+      return {};
+    }
+  }
+  function writeBridge(patch) {
+    try {
+      const next = { ...readBridge(), ...patch, updatedAt: Date.now() };
+      localStorage.setItem(BRIDGE_KEY, JSON.stringify(next));
+    } catch (_) {}
+  }
+
   window.LibertyUtils = {
     fmtYuan,
     fmtSignedYuan,
     escapeHtml,
     nowTimestamp,
+    libertyMarkSvg,
+    micIconSvg,
+    progressBarHtml,
+    enhanceSwitches,
     showToast,
     attachDialogEnhancements,
     bindImeSafeEnter,
     bindTablist,
     downloadCsv,
     syncRangeFallback,
+    readBridge,
+    writeBridge,
+    BRIDGE_KEY,
   };
 })();

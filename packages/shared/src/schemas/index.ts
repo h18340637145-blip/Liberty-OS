@@ -67,44 +67,96 @@ export const CalibrateAccountSchema = z.object({
   note: z.string().trim().max(120).optional(),
 });
 
-export const CreateTransactionSchema = z.object({
-  idempotencyKey: z.string().trim().min(4).max(120),
-  direction: z.enum(['income', 'expense', 'self_transfer']),
-  txKind: z.enum(['regular', 'refund', 'advance_out']).default('regular'),
-  linkedTxId: z.string().trim().max(64).nullable().optional(),
-  amountCents: z.number().int().positive(),
-  categoryCode: z.string().trim().min(1).max(40),
-  subCategoryName: z.string().trim().min(1).max(40),
-  occurredOn: IsoDateSchema,
-  budgetMonth: YearMonthSchema.optional(),
-  bonusPeriod: z.string().trim().max(16).nullable().optional(), // e.g. '2026-Q1' or '2026'
-  accountId: z.string().min(1),
-  counterpartyAccountId: z.string().nullable().optional(),
-  title: z.string().trim().min(1).max(120),
-  note: z.string().trim().max(240).optional(),
-  source: z.enum(['manual', 'voice', 'import']).default('manual'),
-  deductFromLumpSum: z.boolean().default(false),
-  tags: z.array(z.string().max(32)).max(10).default([]),
-  beneficiary: z.string().trim().max(32).nullable().optional(),
-  subscription: z
-    .object({
-      cycle: z.enum(['monthly', 'quarterly', 'yearly']),
-      nextRenewalDate: IsoDateSchema.nullable().optional(),
-    })
-    .nullable()
-    .optional(),
-});
+export const WorkAdvanceCategoryCodeSchema = z.enum([
+  'adv_transport',
+  'adv_dining',
+  'adv_supplies',
+  'adv_labor',
+]);
 
-export const ReimburseAdvanceSchema = z.object({
-  idempotencyKey: z.string().trim().min(4).max(120),
-  action: z.enum(['reimburse', 'convert_remainder_to_expense']),
-  reimburseAmountCents: z.number().int().positive().optional(),
-  receiveAccountId: z.string().trim().min(1).optional(),
-  occurredOn: IsoDateSchema.optional(),
-  expenseCategoryCode: z.string().trim().min(1).max(40).optional(),
-  expenseSubCategoryName: z.string().trim().min(1).max(40).optional(),
-  note: z.string().trim().max(200).optional(),
-});
+export const CreateTransactionSchema = z
+  .object({
+    idempotencyKey: z.string().trim().min(4).max(120),
+    direction: z.enum(['income', 'expense', 'self_transfer']),
+    txKind: z.enum(['regular', 'advance_out']).default('regular'),
+    linkedTxId: z.string().trim().max(64).nullable().optional(),
+    amountCents: z.number().int().positive(),
+    categoryCode: z.string().trim().max(40).optional().default(''),
+    subCategoryName: z.string().trim().max(40).optional().default(''),
+    advanceCategoryCode: WorkAdvanceCategoryCodeSchema.nullable().optional(),
+    occurredOn: IsoDateSchema,
+    budgetMonth: YearMonthSchema.optional(),
+    bonusPeriod: z.string().trim().max(16).nullable().optional(), // e.g. '2026-Q1' or '2026'
+    accountId: z.string().min(1),
+    counterpartyAccountId: z.string().nullable().optional(),
+    title: z.string().trim().min(1).max(120),
+    note: z.string().trim().max(240).optional(),
+    source: z.enum(['manual', 'voice', 'import']).default('manual'),
+    deductFromLumpSum: z.boolean().default(false),
+    tags: z.array(z.string().max(32)).max(10).default([]),
+    beneficiary: z.string().trim().max(32).nullable().optional(),
+    subscription: z
+      .object({
+        cycle: z.enum(['monthly', 'quarterly', 'yearly']),
+        nextRenewalDate: IsoDateSchema.nullable().optional(),
+      })
+      .nullable()
+      .optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.txKind === 'advance_out') {
+      if (data.direction !== 'expense') {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['direction'],
+          message: '工作垫付须以支出方向记录付款',
+        });
+      }
+      if (!data.advanceCategoryCode) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['advanceCategoryCode'],
+          message: '新建工作垫付必须选择专用分类（交通、餐饮、用品或用工）',
+        });
+      }
+    } else {
+      if (!data.categoryCode) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['categoryCode'],
+          message: '请选择记账分类',
+        });
+      }
+      if (!data.subCategoryName) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['subCategoryName'],
+          message: '请选择二级分类',
+        });
+      }
+    }
+  });
+
+export const ReimburseAdvanceSchema = z
+  .object({
+    idempotencyKey: z.string().trim().min(4).max(120),
+    action: z.enum(['reimburse', 'convert_remainder_to_expense']),
+    reimburseAmountCents: z.number().int().positive().optional(),
+    receiveAccountId: z.string().trim().min(1).optional(),
+    occurredOn: IsoDateSchema.optional(),
+    expenseCategoryCode: z.string().trim().min(1).max(40).optional(),
+    expenseSubCategoryName: z.string().trim().min(1).max(40).optional(),
+    note: z.string().trim().max(200).optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.action === 'convert_remainder_to_expense' && !data.expenseCategoryCode) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['expenseCategoryCode'],
+        message: '将剩余垫付转为本人消费时，必须选择一个普通支出分类',
+      });
+    }
+  });
 
 export const SupplementModeSchema = z.enum(['full', 'diff']);
 export type SupplementMode = z.infer<typeof SupplementModeSchema>;
@@ -191,23 +243,51 @@ export const UpsertVisionSchema = z.object({
   targetYear: z.number().int().min(2020).max(2100).nullable().optional(),
 });
 
-export const CreateGoalSchema = z.object({
-  visionId: z.string().trim().max(64).nullable().optional(),
-  parentGoalId: z.string().trim().max(64).nullable().optional(),
-  level: z.enum(['five_year', 'annual', 'quarterly', 'monthly']),
-  scope: z.enum(['personal', 'family']).default('personal'),
-  title: z.string().trim().min(1).max(160),
-  metricType: z
-    .enum(['total_savings_stock', 'period_net_savings', 'income_target', 'qualitative_milestone'])
-    .default('qualitative_milestone'),
-  targetCents: z.number().int().min(0).nullable().optional(),
-  periodKey: z.string().trim().min(4).max(16),
-  startDate: IsoDateSchema,
-  endDate: IsoDateSchema,
-});
+export const CreateGoalSchema = z
+  .object({
+    visionId: z.string().trim().max(64).nullable().optional(),
+    parentGoalId: z.string().trim().max(64).nullable().optional(),
+    level: z.enum(['five_year', 'annual', 'quarterly', 'monthly']),
+    scope: z.enum(['personal', 'family']).default('personal'),
+    title: z.string().trim().min(1).max(160),
+    quantifyByAmount: z.boolean().default(false),
+    metricType: z
+      .enum(['total_savings_stock', 'period_net_savings', 'income_target', 'qualitative_milestone'])
+      .default('qualitative_milestone'),
+    targetCents: z.number().int().min(0).nullable().optional(),
+    periodKey: z.string().trim().min(4).max(16),
+    startDate: IsoDateSchema,
+    endDate: IsoDateSchema,
+  })
+  .superRefine((data, ctx) => {
+    if (data.quantifyByAmount) {
+      if (data.metricType === 'qualitative_milestone') {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['metricType'],
+          message: '开启用金额量化后，请选择有效的金额统计口径',
+        });
+      }
+      if (data.targetCents === null || data.targetCents === undefined || data.targetCents <= 0) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['targetCents'],
+          message: '开启用金额量化后，目标金额必须大于 0',
+        });
+      }
+    }
+    if (data.level === 'monthly' && data.startDate.slice(0, 7) !== data.endDate.slice(0, 7)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['endDate'],
+        message: '月度目标的起止日期须落在同一个自然月内',
+      });
+    }
+  });
 
 export const UpdateGoalSchema = z.object({
   title: z.string().trim().min(1).max(160).optional(),
+  quantifyByAmount: z.boolean().optional(),
   metricType: z
     .enum(['total_savings_stock', 'period_net_savings', 'income_target', 'qualitative_milestone'])
     .optional(),
@@ -215,6 +295,18 @@ export const UpdateGoalSchema = z.object({
   startDate: IsoDateSchema.optional(),
   endDate: IsoDateSchema.optional(),
   status: z.enum(['active', 'completed', 'archived']).optional(),
+});
+
+export const SaveGoalCalendarMarksSchema = z.object({
+  marks: z
+    .array(
+      z.object({
+        date: IsoDateSchema,
+        status: z.enum(['achieved', 'missed', 'unmarked']),
+      })
+    )
+    .min(1)
+    .max(31),
 });
 
 export const CreateGoalActionSchema = z.object({

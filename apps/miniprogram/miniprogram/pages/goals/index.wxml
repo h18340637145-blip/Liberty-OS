@@ -2,7 +2,7 @@
   <view class="top-head">
     <view>
       <view class="page-title">人生规划 · 目标树</view>
-      <view class="page-sub">五年→年度→季度→月度自上而下拆解，双口径防重联动账本</view>
+      <view class="page-sub">五年→年度→季度→月度目标日历汇总，按需可选金额量化</view>
     </view>
     <view class="voice-chip" bindtap="onOpenVoice">
       <image class="voice-btn-icon" src="/assets/voice/yuyin.png" mode="aspectFit" />
@@ -11,12 +11,11 @@
   </view>
 
   <view class="sub-tabs">
-    <view class="sub-tab {{activeSubTab === 'tree' ? 'sub-tab-on' : ''}}" data-tab="tree" bindtap="onSwitchSubTab">四层目标树</view>
-    <view class="sub-tab {{activeSubTab === 'actions' ? 'sub-tab-on' : ''}}" data-tab="actions" bindtap="onSwitchSubTab">行动溯源清单</view>
+    <view class="sub-tab {{activeSubTab === 'tree' ? 'sub-tab-on' : ''}}" data-tab="tree" bindtap="onSwitchSubTab">目标进度树</view>
     <view class="sub-tab {{activeSubTab === 'visions' ? 'sub-tab-on' : ''}}" data-tab="visions" bindtap="onSwitchSubTab">四大人生愿景</view>
   </view>
 
-  <!-- Sub-tab 1: 4-Level Goal Tree -->
+  <!-- Sub-tab 1: 4-Level Goal Tree + Monthly Goal Calendar Entry -->
   <view wx:if="{{activeSubTab === 'tree'}}">
     <view class="card">
       <view class="card-title">新增/拆解目标（严格校验上级时间边界）</view>
@@ -44,19 +43,28 @@
 
       <view class="field-row">
         <view class="field-label">目标名称</view>
-        <input class="field-input" value="{{goalTitle}}" bindinput="onGoalTitleInput" placeholder="例如：2026 年度净储蓄增量 10 万" />
+        <input class="field-input" value="{{goalTitle}}" bindinput="onGoalTitleInput" placeholder="例如：2026-12 每日保持 30 分钟运动 / 年度储备计划" />
       </view>
 
-      <view class="row-2">
+      <!-- PRD §3: Optional Amount Quantification Switch (default OFF) -->
+      <view class="switch-row">
+        <view>
+          <view class="switch-title">用金额量化</view>
+          <view class="switch-desc">默认关闭；开启后将独立核算账本金额完成率，不影响日历进度</view>
+        </view>
+        <switch checked="{{quantifyByAmount}}" color="#175c45" bindchange="onToggleQuantify" />
+      </view>
+
+      <view wx:if="{{quantifyByAmount}}" class="row-2">
         <view class="field-row half">
-          <view class="field-label">量化考核口径</view>
+          <view class="field-label">金额考核口径</view>
           <picker range="{{metricOptions}}" value="{{selectedMetricIdx}}" bindchange="onMetricChange">
             <view class="field-input">{{metricOptions[selectedMetricIdx]}}</view>
           </picker>
         </view>
         <view class="field-row half">
-          <view class="field-label">目标金额（元，里程碑免填）</view>
-          <input class="field-input tabular-num" type="digit" value="{{goalTargetYuan}}" bindinput="onGoalTargetInput" placeholder="例如：100000" />
+          <view class="field-label">目标金额（元，须大于 0）</view>
+          <input class="field-input tabular-num" type="digit" value="{{goalTargetYuan}}" bindinput="onGoalTargetInput" placeholder="例如：10000" />
         </view>
       </view>
 
@@ -83,70 +91,61 @@
     </view>
 
     <view class="card">
-      <view class="card-title">当前目标树进度（共 {{goals.length}} 项 · 源流水唯一 ID 去重）</view>
-      <view wx:if="{{goals.length === 0}}" class="empty-hint">尚未建立目标，可从上方添加五年或年度目标开始拆解。</view>
-      <view wx:for="{{goals}}" wx:key="id" class="goal-item goal-lv-{{item.level}}">
+      <view class="card-title">当前目标树进度（共 {{goals.length}} 项 · 点击月度目标进入日历标记）</view>
+      <view wx:if="{{goals.length === 0}}" class="empty-hint">尚未建立目标，可从上方添加五年或年度目标开始逐层拆解。</view>
+      <view
+        wx:for="{{goals}}"
+        wx:key="id"
+        class="goal-item goal-lv-{{item.level}} {{item.level === 'monthly' ? 'goal-monthly-card tap-card' : ''}}"
+        data-id="{{item.id}}"
+        data-level="{{item.level}}"
+        bindtap="onOpenGoalCalendar"
+      >
         <view class="goal-head">
-          <view>
+          <view class="goal-head-left">
             <text class="pill pill-sage">{{item.levelLabel}}</text>
             <text wx:if="{{item.scope === 'family'}}" class="pill pill-warn ml-8">家庭共同</text>
+            <text wx:if="{{item.level === 'monthly'}}" class="pill ml-8">点击进日历 →</text>
             <view class="goal-name">{{item.title}}</view>
           </view>
-          <text class="goal-pct tabular-num">{{item.progressPercent}}%</text>
+          <view class="goal-pct-col tabular-num">
+            <text wx:if="{{item.calendarState === 'ready'}}" class="goal-pct">{{item.calendarPercent}}%</text>
+            <text wx:else class="pill">{{item.calendarEmptyLabel}}</text>
+          </view>
         </view>
-        <view class="prog-track">
-          <view class="prog-fill" style="transform: scaleX({{item.progressPercent / 100}});"></view>
+
+        <view wx:if="{{item.calendarState === 'ready'}}" class="prog-track">
+          <view class="prog-fill" style="transform: scaleX({{item.calendarPercent / 100}});"></view>
         </view>
+
         <view class="goal-meta tabular-num">
-          <text wx:if="{{item.metricType !== 'qualitative_milestone'}}">{{item.metricLabel}}：¥{{item.currentYuan}} / ¥{{item.targetYuan}}</text>
-          <text wx:else>关联行动完成：{{item.completedActions}} / {{item.totalActions}} 项</text>
-          <text class="goal-del" data-id="{{item.id}}" bindtap="onDeleteGoal">删除</text>
+          <text wx:if="{{item.calendarState === 'ready'}}">
+            日历进度：✓ {{item.achievedDays}} / {{item.plannedDays}} 天{{item.missedDays > 0 ? ('（× ' + item.missedDays + ' 天）') : ''}}
+          </text>
+          <text wx:else class="muted-meta">待拆解月度目标，拆解并标记日历后自动汇总</text>
+          <view class="goal-ops">
+            <text class="goal-op-link" data-id="{{item.id}}" catchtap="onOpenEditAmountModal">金额开关</text>
+            <text class="goal-del" data-id="{{item.id}}" data-title="{{item.title}}" catchtap="onDeleteGoal">删除</text>
+          </view>
         </view>
+
+        <view wx:if="{{item.hasAmountProgress}}" class="amount-box tabular-num">
+          <view class="amount-box-top">
+            <text class="amount-tag">金额指标 · {{item.metricLabel}}</text>
+            <text class="amount-pct">{{item.amountProgressPercent}}%</text>
+          </view>
+          <view class="amount-nums">账本实绩 ¥{{item.currentYuan}} / 目标 ¥{{item.targetYuan}}</view>
+          <view class="amount-track">
+            <view class="amount-fill" style="transform: scaleX({{item.amountProgressPercent / 100}});"></view>
+          </view>
+        </view>
+
         <view class="goal-dates tabular-num">周期 {{item.periodKey}}（{{item.startDate}} ~ {{item.endDate}}）</view>
       </view>
     </view>
   </view>
 
-  <!-- Sub-tab 2: Action Timeline with Lineage Trace -->
-  <view wx:if="{{activeSubTab === 'actions'}}">
-    <view class="card">
-      <view class="card-title">落到每日/每周可执行行动</view>
-      <view class="field-row">
-        <view class="field-label">关联所属目标</view>
-        <picker range="{{goals}}" range-key="title" value="{{actionGoalIdx}}" bindchange="onActionGoalChange">
-          <view class="field-input">{{goals[actionGoalIdx].title || '请先在目标树创建目标'}}</view>
-        </picker>
-      </view>
-      <view class="row-2">
-        <view class="field-row half">
-          <view class="field-label">行动内容</view>
-          <input class="field-input" value="{{actionTitle}}" bindinput="onActionTitleInput" placeholder="例如：发薪日转入储备卡" />
-        </view>
-        <view class="field-row half">
-          <view class="field-label">计划执行日</view>
-          <picker mode="date" value="{{actionDate}}" bindchange="onActionDateChange">
-            <view class="field-input tabular-num">{{actionDate}}</view>
-          </picker>
-        </view>
-      </view>
-      <view class="btn-primary" bindtap="onCreateAction">添加行动项</view>
-    </view>
-
-    <view class="card">
-      <view class="card-title">行动时间轴与链路溯源（{{actions.length}} 条）</view>
-      <view wx:if="{{actions.length === 0}}" class="empty-hint">暂无行动项，可在上方拆解或从 AI 月度复盘一键采纳。</view>
-      <view wx:for="{{actions}}" wx:key="id" class="action-row" data-id="{{item.id}}" data-status="{{item.status}}" bindtap="onToggleActionDone">
-        <checkbox checked="{{item.status === 'done'}}" color="#1D6B52" />
-        <view class="action-body">
-          <view class="action-title {{item.status === 'done' ? 'action-done' : ''}}">{{item.title}}</view>
-          <view class="action-crumb">溯源：{{item.breadcrumbText || '独立目标'}}</view>
-          <view class="action-date tabular-num">计划日期：{{item.scheduledDate}}</view>
-        </view>
-      </view>
-    </view>
-  </view>
-
-  <!-- Sub-tab 3: 4 Life Visions -->
+  <!-- Sub-tab 2: 4 Life Visions -->
   <view wx:if="{{activeSubTab === 'visions'}}">
     <view class="card">
       <view class="card-title">编辑长期愿景与五年北极星</view>
@@ -171,6 +170,38 @@
       <view class="card-title">{{item.label}}</view>
       <view class="vision-line">长期愿景：{{item.visionStatement || '待填写'}}</view>
       <view class="vision-line">五年目标：{{item.fiveYearGoal || '待填写'}}</view>
+    </view>
+  </view>
+
+  <!-- Modal: Toggle Amount Quantification on Existing Goal -->
+  <view wx:if="{{editingGoalId}}" class="modal-mask" bindtap="onCloseEditAmountModal">
+    <view class="card modal-box" catchtap="noop">
+      <view class="card-title">金额量化设置 · {{editingGoalTitle}}</view>
+      <view class="switch-row">
+        <view>
+          <view class="switch-title">用金额量化</view>
+          <view class="switch-desc">关闭后隐藏金额指标，已有月度目标日历标记完整保留</view>
+        </view>
+        <switch checked="{{editQuantifyByAmount}}" color="#175c45" bindchange="onToggleEditQuantify" />
+      </view>
+
+      <view wx:if="{{editQuantifyByAmount}}" class="row-2">
+        <view class="field-row half">
+          <view class="field-label">金额考核口径</view>
+          <picker range="{{metricOptions}}" value="{{editMetricIdx}}" bindchange="onEditMetricChange">
+            <view class="field-input">{{metricOptions[editMetricIdx]}}</view>
+          </picker>
+        </view>
+        <view class="field-row half">
+          <view class="field-label">目标金额（元）</view>
+          <input class="field-input tabular-num" type="digit" value="{{editTargetYuan}}" bindinput="onEditTargetInput" placeholder="大于 0" />
+        </view>
+      </view>
+
+      <view class="modal-actions">
+        <view class="btn-outline" bindtap="onCloseEditAmountModal">取消</view>
+        <view class="btn-primary" bindtap="onSaveEditAmount">保存设置</view>
+      </view>
     </view>
   </view>
 

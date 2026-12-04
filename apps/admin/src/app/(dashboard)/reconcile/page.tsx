@@ -224,7 +224,7 @@ export default function ReconcileGovernancePage() {
       <header>
         <h1 className="text-2xl font-bold text-[#18201b]">账务核对、账单导入与数据处理中心</h1>
         <p className="mt-1 text-sm text-[#5b645e]">
-          支持全量 6 项只读一致性校验（含二期跨月退款冲减上限与垫付报销守恒校验）、受控派生汇总缓存重算（严禁手工篡改用户原始流水金额）、聚合报表导出留痕及解析模板热发布。
+          支持全量 6 项只读一致性校验（含历史退款与原付款删除一致性、工作垫付四分类与报销转支出守恒校验）、受控派生汇总缓存重算（严禁手工篡改用户原始流水金额）、聚合报表导出留痕及解析模板热发布。
         </p>
       </header>
 

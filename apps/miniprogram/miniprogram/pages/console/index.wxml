@@ -85,9 +85,9 @@
         </view>
       </view>
       <view class="card kpi-half" bindtap="onGoGoals">
-        <view class="kpi-label">进行中目标与行动</view>
+        <view class="kpi-label">人生目标与月度日历</view>
         <view class="kpi-mid tabular-num">{{activeGoalCount}} 项</view>
-        <view class="kpi-foot tabular-num">待打卡行动 {{pendingActionCount}} 条 →</view>
+        <view class="kpi-foot tabular-num">{{monthlyCalendarSummaryText}} →</view>
       </view>
     </view>
   </block>
@@ -133,7 +133,7 @@
   <view class="stage2-strip m-stagger">
     <view class="stage2-card tap-card" bindtap="onGoGoals">
       <view class="stage2-title">人生规划树 →</view>
-      <view class="stage2-sub tabular-num">{{activeGoalCount}} 个目标 · {{pendingActionCount}} 待办</view>
+      <view class="stage2-sub tabular-num">{{monthlyCalendarSummaryText}}</view>
     </view>
     <view class="stage2-card tap-card" bindtap="onGoSimulator">
       <view class="stage2-title">未来模拟器 →</view>

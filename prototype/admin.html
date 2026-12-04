@@ -3,63 +3,71 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>LIBERTY Admin · Web 端后台管理系统原型</title>
+  <title>LIBERTY Admin · Web 端后台管理系统原型（2026-12-04 PRD 对齐版）</title>
   <link rel="stylesheet" href="./assets/tokens.css" />
   <link rel="stylesheet" href="./assets/admin.css" />
 </head>
 <body>
-  <!-- 独立内置固定管理员登录屏 -->
+  <!-- 独立内置固定管理员登录屏（PRD §11） -->
   <main id="admin-login-view" class="admin-login-screen">
     <section class="admin-login-card" aria-labelledby="login-heading">
-      <div>
-        <span class="badge badge-blue">LIBERTY Admin · B 端运维后台</span>
-        <h1 id="login-heading" style="margin:8px 0 4px;font-size:22px;">内置固定管理员登录</h1>
-        <p style="margin:0;font-size:12.5px;color:var(--ink-secondary);">与微信小程序 C 端认证完全隔离，凭证由服务端环境变量（<code>ADMIN_USERNAME</code> / <code>ADMIN_PASSWORD_HASH</code>）读取。</p>
+      <div style="display:flex;align-items:center;gap:10px;">
+        <span id="login-brand-mark"></span>
+        <div>
+          <span class="badge badge-brand">LIBERTY Admin · B 端治理平台</span>
+          <h1 id="login-heading" style="margin:6px 0 2px;font-size:21px;">固定管理员身份验证</h1>
+        </div>
       </div>
+      <p style="margin:0;font-size:12.5px;color:var(--ink-secondary);">
+        通过服务端环境配置的固定管理员账号与 <code>scrypt</code> 口令哈希校验；管理令牌与小程序令牌受众（<code>aud</code>）独立隔离。
+      </p>
 
       <div class="callout callout-brand" style="font-size:12px;">
-        <strong>极简管理端约定：</strong>暂不引入多管理员账号、RBAC 角色权限或外部管理员管理系统；无开放注册与找回密码入口，修改凭证请直接更新服务端环境变量。
+        <strong>登录安全规则（PRD §11）：</strong>连续 5 次验证失败锁定 15 分钟；会话按签发时设定的期限到期；后台所有敏感核对与配置变更均同事务写入不可篡改审计表。
       </div>
 
       <form id="admin-login-form" method="post" action="#" style="display:flex;flex-direction:column;gap:12px;">
         <div class="field">
-          <label for="adm-user">内置管理员账号</label>
+          <label for="adm-user">管理员账号</label>
           <input id="adm-user" name="username" class="input" autocomplete="username" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="next" value="admin" required />
         </div>
         <div class="field">
           <div style="display:flex;justify-content:space-between;align-items:center;">
-            <label for="adm-pass">管理员密码（演示口令：<code>liberty-admin</code>）</label>
-            <button type="button" class="btn btn-sm" id="btn-toggle-pass-vis" aria-pressed="false" aria-describedby="pass-vis-warn" style="padding:2px 8px;font-size:11px;">显示密码</button>
+            <label for="adm-pass">口令（演示口令：<code>liberty-admin</code>）</label>
+            <button type="button" class="btn btn-xs" id="btn-toggle-pass-vis" aria-pressed="false" aria-describedby="pass-vis-warn">显示口令</button>
           </div>
-          <span id="pass-vis-warn" class="visually-hidden">提示：切换后将在屏幕上明文显示输入的密码。</span>
+          <span id="pass-vis-warn" class="visually-hidden">提示：切换后将在屏幕上明文显示输入的管理员口令。</span>
           <input id="adm-pass" name="password" type="password" class="input" autocomplete="current-password" enterkeyhint="done" value="liberty-admin" required />
         </div>
         <div id="login-feedback" role="status" aria-live="polite"></div>
-        <button type="submit" class="btn btn-primary" style="width:100%;padding:10px;">安全登录后台</button>
+        <button type="submit" class="btn btn-primary" style="width:100%;padding:10px;">验证并进入后台总览</button>
         <div style="display:flex;gap:8px;">
-          <button type="button" class="btn btn-sm" id="btn-test-wrong-pass" style="flex:1;">测试输错密码冷却（5 次锁 15 分钟）</button>
+          <button type="button" class="btn btn-sm" id="btn-test-wrong-pass" style="flex:1;">模拟输错口令（5次锁15分钟）</button>
           <a class="btn btn-sm" href="./index.html">返回总览</a>
         </div>
       </form>
     </section>
   </main>
 
-  <!-- 后台管理主框架 -->
+  <!-- 后台管理主框架（PRD §11–17） -->
   <div id="admin-shell-view" class="admin-shell" hidden>
-    <aside class="admin-sidebar" aria-label="后台导航菜单">
+    <aside class="admin-sidebar" aria-label="后台 7 大治理模块导航">
       <div class="admin-logo">
-        <strong>LIBERTY ADMIN</strong>
-        <span>Web 端后台管理系统（PRD §11–17）</span>
+        <span id="sidebar-brand-mark"></span>
+        <div>
+          <strong>LIBERTY ADMIN</strong>
+          <span>Web 管理后台（PRD §11–17）</span>
+        </div>
       </div>
 
-      <nav class="admin-nav" id="admin-nav" aria-label="业务治理模块"></nav>
+      <nav class="admin-nav" id="admin-nav" aria-label="治理模块菜单"></nav>
 
       <div class="admin-side-foot">
-        <div>当前账号：<strong style="color:#fff;">admin</strong>（环境变量固定）</div>
-        <div>模式：无多管理员 / 无 RBAC</div>
+        <div>当前身份：<strong style="color:#fff;">admin</strong>（scrypt 校验）</div>
+        <div>双端联动：公告/分类启停/降级实时同步小程序</div>
         <div style="display:flex;gap:6px;margin-top:4px;">
-          <a class="btn btn-sm" href="./index.html" style="flex:1;background:#24312d;color:#fff;border-color:#354640;">原型总览</a>
-          <a class="btn btn-sm" href="./miniprogram.html" style="flex:1;background:#24312d;color:#fff;border-color:#354640;">小程序端</a>
+          <a class="btn btn-xs" href="./index.html" style="flex:1;background:#1e4a38;color:#fff;border-color:#2e6650;">原型总览</a>
+          <a class="btn btn-xs" href="./miniprogram.html" style="flex:1;background:#1e4a38;color:#fff;border-color:#2e6650;">小程序端</a>
         </div>
       </div>
     </aside>
@@ -68,11 +76,11 @@
       <header class="admin-topbar">
         <div class="admin-topbar-left">
           <h1 class="admin-topbar-title" id="admin-page-title">后台数据总览</h1>
-          <span class="badge badge-brand">生产环境 · CloudBase PG</span>
+          <span class="badge badge-brand">2026-12-04 PRD 对齐</span>
         </div>
         <div class="admin-topbar-right">
-          <span class="badge badge-amber" id="admin-alert-pill">待处理告警 3</span>
-          <span class="badge badge-muted">内置管理员 · 空闲 30 分钟登出</span>
+          <span class="badge badge-amber" id="admin-alert-pill">待核对项 3</span>
+          <span class="badge badge-muted">独立管理令牌 · 按期失效</span>
           <button type="button" class="btn btn-sm" id="btn-admin-logout">退出登录</button>
         </div>
       </header>
@@ -81,7 +89,7 @@
     </div>
   </div>
 
-  <!-- 后台通用详情抽屉 / 高危二次确认 / Diff 对比原生模态框 -->
+  <!-- 后台原生无障碍确认 / Diff 快照弹窗 -->
   <dialog id="admin-modal" class="app-dialog dialog-wide" closedby="any" aria-labelledby="admin-modal-title">
     <div class="dialog-head">
       <h1 id="admin-modal-title" class="dialog-title">操作确认</h1>

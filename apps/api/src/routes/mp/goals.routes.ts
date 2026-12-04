@@ -1,29 +1,59 @@
 import { randomUUID } from 'node:crypto';
 import { zValidator } from '@hono/zod-validator';
 import {
-  CreateGoalActionSchema,
   CreateGoalSchema,
-  UpdateGoalActionSchema,
+  SaveGoalCalendarMarksSchema,
   UpdateGoalSchema,
   UpsertVisionSchema,
   computeGoalProgress,
+  computeGoalTreeWithCalendar,
   computeTotalSavingsCents,
+  validateGoalAmountQuantification,
+  validateGoalCalendarMarkDate,
   validateGoalHierarchyAndBounds,
 } from '@liberty/shared';
-import type { GoalFlowRecord, GoalLevel, GoalMetricType, GoalNodeInput } from '@liberty/shared';
+import type {
+  GoalDailyMarkInput,
+  GoalDailyMarkStatus,
+  GoalFlowRecord,
+  GoalLevel,
+  GoalMetricType,
+  GoalNodeInput,
+  GoalTreeNodeWithProgress,
+} from '@liberty/shared';
 import { Hono } from 'hono';
-import type { AppVariables } from '../../middleware/auth';
+import type { DbQueryExecutor } from '../../db/client';
+import type { AppVariables, MpAuthContext } from '../../middleware/auth';
 import { loadAccountsWithBalance, toIsoDate } from '../../services/ledger-helpers';
 
 export const mpGoalRoutes = new Hono<{ Variables: AppVariables }>();
 
 const DEFAULT_DIMENSIONS = ['finance', 'career', 'family', 'health'] as const;
 
-mpGoalRoutes.get('/goals/tree', async (c) => {
-  const db = c.get('db');
-  const mp = c.get('mpUser')!;
+function getChinaTodayIso(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
 
-  const [visionRows, goalRows, actionRows, accounts, personalTxs, activeFamilyRows] = await Promise.all([
+interface HydratedGoalTreeNode extends GoalNodeInput {
+  visionId: string | null;
+  quantifyByAmount: boolean;
+  calendarProgress: GoalTreeNodeWithProgress['calendarProgress'];
+  amountProgress: GoalTreeNodeWithProgress['amountProgress'];
+  childAnnualSummaries?: GoalTreeNodeWithProgress['childAnnualSummaries'];
+  progress: {
+    currentCents: number | null;
+    targetCents: number | null;
+    progressPercent: number;
+  };
+}
+
+async function loadHydratedGoalTree(db: DbQueryExecutor, mp: MpAuthContext) {
+  const [visionRows, goalRows, markRows, accounts, personalTxs, activeFamilyRows] = await Promise.all([
     db.query<{
       id: string;
       dimension: string;
@@ -39,6 +69,7 @@ mpGoalRoutes.get('/goals/tree', async (c) => {
       level: GoalLevel;
       scope: 'personal' | 'family';
       title: string;
+      quantify_by_amount: boolean;
       metric_type: GoalMetricType;
       target_cents: number | null;
       period_key: string;
@@ -47,13 +78,13 @@ mpGoalRoutes.get('/goals/tree', async (c) => {
       status: 'active' | 'completed' | 'archived';
     }>('SELECT * FROM public.life_goals WHERE user_id = $1 ORDER BY start_date ASC, created_at ASC', [mp.userId]),
     db.query<{
-      id: string;
       goal_id: string;
-      title: string;
-      scheduled_date: string;
-      status: 'todo' | 'done' | 'skipped';
-      completed_at: string | null;
-    }>('SELECT * FROM public.goal_actions WHERE user_id = $1 ORDER BY scheduled_date ASC, created_at ASC', [mp.userId]),
+      mark_date: string;
+      status: GoalDailyMarkStatus;
+    }>(
+      'SELECT goal_id, mark_date, status FROM public.goal_daily_marks WHERE user_id = $1 ORDER BY mark_date ASC',
+      [mp.userId]
+    ),
     loadAccountsWithBalance(db, mp.ledgerId),
     db.query<{
       id: string;
@@ -158,76 +189,88 @@ mpGoalRoutes.get('/goals/tree', async (c) => {
     };
   });
 
-  const actionCalcList = actionRows.map((a) => ({
-    id: a.id,
-    goalId: a.goal_id,
-    status: a.status,
+  const goalInputs: GoalNodeInput[] = goalRows.map((g) => ({
+    id: g.id,
+    parentGoalId: g.parent_goal_id,
+    level: g.level,
+    scope: g.scope,
+    title: g.title,
+    quantifyByAmount: Boolean(g.quantify_by_amount),
+    metricType: g.metric_type,
+    targetCents: g.target_cents !== null ? Number(g.target_cents) : null,
+    periodKey: g.period_key,
+    startDate: toIsoDate(g.start_date),
+    endDate: toIsoDate(g.end_date),
+    status: g.status,
   }));
 
-  const normalizedGoals: Array<
-    GoalNodeInput & {
-      visionId: string | null;
-      progress: ReturnType<typeof computeGoalProgress>;
+  const dailyMarks: GoalDailyMarkInput[] = markRows.map((m) => ({
+    goalId: m.goal_id,
+    markDate: toIsoDate(m.mark_date),
+    status: m.status,
+  }));
+
+  const computedList = computeGoalTreeWithCalendar({
+    goals: goalInputs,
+    dailyMarks,
+    confirmedSavingsStockCents: savings.totalSavingsCents,
+    flows,
+  });
+  const computedById = new Map(computedList.map((item) => [item.goalId, item]));
+  const rawById = new Map(goalRows.map((r) => [r.id, r]));
+
+  const goals: HydratedGoalTreeNode[] = goalInputs.map((node) => {
+    const computed = computedById.get(node.id)!;
+    let amountProgress = computed.amountProgress;
+
+    if (
+      amountProgress &&
+      node.scope === 'family' &&
+      node.metricType === 'total_savings_stock'
+    ) {
+      const famProg = computeGoalProgress({
+        goal: node,
+        confirmedSavingsStockCents: familySavingsStockCents,
+        flows,
+      });
+      amountProgress = {
+        metricType: 'total_savings_stock',
+        currentCents: famProg.currentCents ?? 0,
+        targetCents: node.targetCents!,
+        progressPercent: famProg.progressPercent,
+        countedTxIds: famProg.countedTxIds,
+      };
     }
-  > = goalRows.map((g) => {
-    const node: GoalNodeInput = {
-      id: g.id,
-      parentGoalId: g.parent_goal_id,
-      level: g.level,
-      scope: g.scope,
-      title: g.title,
-      metricType: g.metric_type,
-      targetCents: g.target_cents !== null ? Number(g.target_cents) : null,
-      periodKey: g.period_key,
-      startDate: toIsoDate(g.start_date),
-      endDate: toIsoDate(g.end_date),
-      status: g.status,
-    };
-    const progress = computeGoalProgress({
-      goal: node,
-      confirmedSavingsStockCents: g.scope === 'family' ? familySavingsStockCents : savings.totalSavingsCents,
-      flows,
-      actions: actionCalcList,
-    });
+
     return {
       ...node,
-      visionId: g.vision_id,
-      progress,
+      visionId: rawById.get(node.id)?.vision_id ?? null,
+      quantifyByAmount: Boolean(node.quantifyByAmount),
+      calendarProgress: computed.calendarProgress,
+      amountProgress,
+      ...(computed.childAnnualSummaries ? { childAnnualSummaries: computed.childAnnualSummaries } : {}),
+      progress: {
+        currentCents: amountProgress?.currentCents ?? null,
+        targetCents: amountProgress?.targetCents ?? null,
+        progressPercent: amountProgress?.progressPercent ?? computed.calendarProgress.progressPercent ?? 0,
+      },
     };
   });
 
-  const goalById = new Map(normalizedGoals.map((g) => [g.id, g]));
+  return { visions, goals, dailyMarks };
+}
 
-  function buildGoalLineage(goalId: string): Array<{ id: string; level: GoalLevel; title: string }> {
-    const chain: Array<{ id: string; level: GoalLevel; title: string }> = [];
-    let cur = goalById.get(goalId);
-    let guard = 0;
-    while (cur && guard < 8) {
-      chain.unshift({ id: cur.id, level: cur.level, title: cur.title });
-      cur = cur.parentGoalId ? goalById.get(cur.parentGoalId) : undefined;
-      guard++;
-    }
-    return chain;
-  }
-
-  const actionsWithLineage = actionRows.map((a) => {
-    const lineage = buildGoalLineage(a.goal_id);
-    return {
-      id: a.id,
-      goalId: a.goal_id,
-      title: a.title,
-      scheduledDate: toIsoDate(a.scheduled_date),
-      status: a.status,
-      completedAt: a.completed_at,
-      lineage,
-      breadcrumbText: lineage.map((x) => x.title).join(' → '),
-    };
-  });
+mpGoalRoutes.get('/goals/tree', async (c) => {
+  const db = c.get('db');
+  const mp = c.get('mpUser')!;
+  const { visions, goals } = await loadHydratedGoalTree(db, mp);
 
   return c.json({
+    today: getChinaTodayIso(),
     visions,
-    goals: normalizedGoals,
-    actions: actionsWithLineage,
+    goals,
+    // Retired from active progress/UI per 2026-12-04 PRD §3; preserved as empty array for backward compat
+    actions: [],
   });
 });
 
@@ -278,21 +321,34 @@ mpGoalRoutes.post('/goals', zValidator('json', CreateGoalSchema), async (c) => {
     };
   }
 
-  const check = validateGoalHierarchyAndBounds({
+  const hierarchyCheck = validateGoalHierarchyAndBounds({
     level: body.level,
     startDate: body.startDate,
     endDate: body.endDate,
     parentGoal,
   });
-  if (!check.valid) {
-    return c.json({ error: check.code, message: check.message }, 400);
+  if (!hierarchyCheck.valid) {
+    return c.json({ error: hierarchyCheck.code, message: hierarchyCheck.message }, 400);
   }
+
+  const quantifyByAmount = Boolean(body.quantifyByAmount);
+  const amountCheck = validateGoalAmountQuantification({
+    quantifyByAmount,
+    metricType: body.metricType,
+    targetCents: body.targetCents ?? null,
+  });
+  if (!amountCheck.valid) {
+    return c.json({ error: amountCheck.code, message: amountCheck.message }, 400);
+  }
+
+  const storedMetricType: GoalMetricType = quantifyByAmount ? body.metricType : 'qualitative_milestone';
+  const storedTargetCents = quantifyByAmount ? (body.targetCents ?? null) : null;
 
   const id = `goal_${randomUUID().slice(0, 12)}`;
   await db.exec(
     `INSERT INTO public.life_goals
-      (id, ledger_id, user_id, vision_id, parent_goal_id, level, scope, title, metric_type, target_cents, period_key, start_date, end_date, status)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'active')`,
+      (id, ledger_id, user_id, vision_id, parent_goal_id, level, scope, title, quantify_by_amount, metric_type, target_cents, period_key, start_date, end_date, status)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'active')`,
     [
       id,
       mp.ledgerId,
@@ -302,15 +358,16 @@ mpGoalRoutes.post('/goals', zValidator('json', CreateGoalSchema), async (c) => {
       body.level,
       body.scope,
       body.title,
-      body.metricType,
-      body.targetCents ?? null,
+      quantifyByAmount,
+      storedMetricType,
+      storedTargetCents,
       body.periodKey,
       body.startDate,
       body.endDate,
     ]
   );
 
-  return c.json({ id, ok: true }, 201);
+  return c.json({ id, ok: true, quantifyByAmount }, 201);
 });
 
 mpGoalRoutes.put('/goals/:id', zValidator('json', UpdateGoalSchema), async (c) => {
@@ -324,6 +381,7 @@ mpGoalRoutes.put('/goals/:id', zValidator('json', UpdateGoalSchema), async (c) =
     parent_goal_id: string | null;
     level: GoalLevel;
     title: string;
+    quantify_by_amount: boolean;
     metric_type: GoalMetricType;
     target_cents: number | null;
     start_date: string;
@@ -336,36 +394,72 @@ mpGoalRoutes.put('/goals/:id', zValidator('json', UpdateGoalSchema), async (c) =
   const nextStart = body.startDate ?? toIsoDate(cur.start_date);
   const nextEnd = body.endDate ?? toIsoDate(cur.end_date);
 
+  let parentGoal: { id: string; level: GoalLevel; startDate: string; endDate: string } | null = null;
   if (cur.parent_goal_id) {
     const pRows = await db.query<{ id: string; level: GoalLevel; start_date: string; end_date: string }>(
       'SELECT id, level, start_date, end_date FROM public.life_goals WHERE id = $1 AND user_id = $2',
       [cur.parent_goal_id, mp.userId]
     );
     if (pRows[0]) {
-      const check = validateGoalHierarchyAndBounds({
-        level: cur.level,
-        startDate: nextStart,
-        endDate: nextEnd,
-        parentGoal: {
-          id: pRows[0].id,
-          level: pRows[0].level,
-          startDate: toIsoDate(pRows[0].start_date),
-          endDate: toIsoDate(pRows[0].end_date),
-        },
-      });
-      if (!check.valid) return c.json({ error: check.code, message: check.message }, 400);
+      parentGoal = {
+        id: pRows[0].id,
+        level: pRows[0].level,
+        startDate: toIsoDate(pRows[0].start_date),
+        endDate: toIsoDate(pRows[0].end_date),
+      };
     }
   }
 
+  const hierarchyCheck = validateGoalHierarchyAndBounds({
+    level: cur.level,
+    startDate: nextStart,
+    endDate: nextEnd,
+    parentGoal,
+  });
+  if (!hierarchyCheck.valid) {
+    return c.json({ error: hierarchyCheck.code, message: hierarchyCheck.message }, 400);
+  }
+
+  const nextQuantify =
+    body.quantifyByAmount !== undefined ? body.quantifyByAmount : Boolean(cur.quantify_by_amount);
+  const candidateMetric = body.metricType ?? cur.metric_type;
+  const candidateTarget =
+    body.targetCents !== undefined
+      ? body.targetCents
+      : cur.target_cents !== null
+        ? Number(cur.target_cents)
+        : null;
+
+  const amountCheck = validateGoalAmountQuantification({
+    quantifyByAmount: nextQuantify,
+    metricType: candidateMetric,
+    targetCents: candidateTarget,
+  });
+  if (!amountCheck.valid) {
+    return c.json({ error: amountCheck.code, message: amountCheck.message }, 400);
+  }
+
+  const storedMetricType: GoalMetricType = nextQuantify ? candidateMetric : 'qualitative_milestone';
+  const storedTargetCents = nextQuantify ? candidateTarget : null;
+
+  // Switching quantify_by_amount or updating goal fields NEVER deletes goal_daily_marks
   await db.exec(
     `UPDATE public.life_goals
-     SET title = $2, metric_type = $3, target_cents = $4, start_date = $5, end_date = $6, status = $7, updated_at = now()
-     WHERE id = $1 AND user_id = $8`,
+     SET title = $2,
+         quantify_by_amount = $3,
+         metric_type = $4,
+         target_cents = $5,
+         start_date = $6,
+         end_date = $7,
+         status = $8,
+         updated_at = now()
+     WHERE id = $1 AND user_id = $9`,
     [
       goalId,
       body.title ?? cur.title,
-      body.metricType ?? cur.metric_type,
-      body.targetCents !== undefined ? body.targetCents : cur.target_cents,
+      nextQuantify,
+      storedMetricType,
+      storedTargetCents,
       nextStart,
       nextEnd,
       body.status ?? cur.status,
@@ -373,7 +467,7 @@ mpGoalRoutes.put('/goals/:id', zValidator('json', UpdateGoalSchema), async (c) =
     ]
   );
 
-  return c.json({ ok: true });
+  return c.json({ ok: true, quantifyByAmount: nextQuantify });
 });
 
 mpGoalRoutes.delete('/goals/:id', async (c) => {
@@ -384,67 +478,157 @@ mpGoalRoutes.delete('/goals/:id', async (c) => {
   return c.json({ ok: true });
 });
 
-mpGoalRoutes.post('/goals/:id/actions', zValidator('json', CreateGoalActionSchema), async (c) => {
+function buildGoalAncestors(
+  goalId: string,
+  goalsById: Map<string, HydratedGoalTreeNode>
+): Array<{
+  id: string;
+  level: GoalLevel;
+  title: string;
+  periodKey: string;
+  calendarProgress: GoalTreeNodeWithProgress['calendarProgress'];
+}> {
+  const ancestors: Array<{
+    id: string;
+    level: GoalLevel;
+    title: string;
+    periodKey: string;
+    calendarProgress: GoalTreeNodeWithProgress['calendarProgress'];
+  }> = [];
+  let cur = goalsById.get(goalId);
+  let guard = 0;
+  while (cur?.parentGoalId && guard < 6) {
+    const parent = goalsById.get(cur.parentGoalId);
+    if (!parent) break;
+    ancestors.push({
+      id: parent.id,
+      level: parent.level,
+      title: parent.title,
+      periodKey: parent.periodKey,
+      calendarProgress: parent.calendarProgress,
+    });
+    cur = parent;
+    guard++;
+  }
+  return ancestors;
+}
+
+/**
+ * PRD §19 月度目标日历读取接口
+ */
+mpGoalRoutes.get('/goals/:id/calendar', async (c) => {
+  const db = c.get('db');
+  const mp = c.get('mpUser')!;
+  const goalId = c.req.param('id');
+
+  const { goals, dailyMarks } = await loadHydratedGoalTree(db, mp);
+  const goalsById = new Map(goals.map((g) => [g.id, g]));
+  const goal = goalsById.get(goalId);
+  if (!goal) {
+    return c.json({ error: 'GOAL_NOT_FOUND', message: '目标不存在' }, 404);
+  }
+  if (goal.level !== 'monthly') {
+    return c.json({ error: 'GOAL_NOT_MONTHLY', message: '仅月度目标支持进入每日达成日历标记' }, 400);
+  }
+
+  const markMap: Record<string, GoalDailyMarkStatus> = {};
+  for (const m of dailyMarks) {
+    if (m.goalId === goal.id && m.markDate >= goal.startDate && m.markDate <= goal.endDate) {
+      markMap[m.markDate] = m.status;
+    }
+  }
+
+  return c.json({
+    goal,
+    yearMonth: goal.startDate.slice(0, 7),
+    today: getChinaTodayIso(),
+    dailyMarks: markMap,
+    calendarProgress: goal.calendarProgress,
+    amountProgress: goal.amountProgress,
+    ancestors: buildGoalAncestors(goal.id, goalsById),
+  });
+});
+
+/**
+ * PRD §19 月度目标日历保存接口（事务批量写入 + 未来/范围外强校验 + 实时回传上级进度）
+ */
+mpGoalRoutes.put('/goals/:id/calendar', zValidator('json', SaveGoalCalendarMarksSchema), async (c) => {
   const db = c.get('db');
   const mp = c.get('mpUser')!;
   const goalId = c.req.param('id');
   const body = c.req.valid('json');
 
-  const gRows = await db.query<{ id: string }>(
-    'SELECT id FROM public.life_goals WHERE id = $1 AND user_id = $2',
-    [goalId, mp.userId]
-  );
-  if (!gRows[0]) {
-    return c.json({ error: 'GOAL_NOT_FOUND', message: '关联目标不存在，请先保存目标' }, 404);
+  const gRows = await db.query<{
+    id: string;
+    level: GoalLevel;
+    start_date: string;
+    end_date: string;
+  }>('SELECT id, level, start_date, end_date FROM public.life_goals WHERE id = $1 AND user_id = $2', [
+    goalId,
+    mp.userId,
+  ]);
+  const targetGoal = gRows[0];
+  if (!targetGoal) {
+    return c.json({ error: 'GOAL_NOT_FOUND', message: '目标不存在' }, 404);
+  }
+  if (targetGoal.level !== 'monthly') {
+    return c.json({ error: 'GOAL_NOT_MONTHLY', message: '仅月度目标支持保存每日达成日历' }, 400);
   }
 
-  const id = `act_${randomUUID().slice(0, 12)}`;
-  await db.exec(
-    `INSERT INTO public.goal_actions (id, goal_id, user_id, title, scheduled_date, status)
-     VALUES ($1, $2, $3, $4, $5, 'todo')`,
-    [id, goalId, mp.userId, body.title, body.scheduledDate]
-  );
+  const startDate = toIsoDate(targetGoal.start_date);
+  const endDate = toIsoDate(targetGoal.end_date);
+  const today = getChinaTodayIso();
 
-  return c.json({ id, ok: true }, 201);
-});
+  for (const item of body.marks) {
+    const valid = validateGoalCalendarMarkDate({
+      markDate: item.date,
+      startDate,
+      endDate,
+      today,
+    });
+    if (!valid.valid) {
+      return c.json({ error: valid.code, message: valid.message }, 400);
+    }
+  }
 
-mpGoalRoutes.put('/goals/actions/:actionId', zValidator('json', UpdateGoalActionSchema), async (c) => {
-  const db = c.get('db');
-  const mp = c.get('mpUser')!;
-  const actionId = c.req.param('actionId');
-  const body = c.req.valid('json');
+  await db.transaction(async (tx) => {
+    for (const item of body.marks) {
+      if (item.status === 'unmarked') {
+        await tx.exec(
+          'DELETE FROM public.goal_daily_marks WHERE goal_id = $1 AND user_id = $2 AND mark_date = $3',
+          [goalId, mp.userId, item.date]
+        );
+      } else {
+        await tx.exec(
+          `INSERT INTO public.goal_daily_marks (id, goal_id, user_id, mark_date, status, updated_at)
+           VALUES ($1, $2, $3, $4, $5, now())
+           ON CONFLICT (goal_id, mark_date)
+           DO UPDATE SET status = EXCLUDED.status, updated_at = now()`,
+          [`gdm_${randomUUID().slice(0, 12)}`, goalId, mp.userId, item.date, item.status]
+        );
+      }
+    }
+  });
 
-  const rows = await db.query<{ title: string; scheduled_date: string; status: string }>(
-    'SELECT title, scheduled_date, status FROM public.goal_actions WHERE id = $1 AND user_id = $2',
-    [actionId, mp.userId]
-  );
-  const cur = rows[0];
-  if (!cur) return c.json({ error: 'ACTION_NOT_FOUND', message: '未找到指定行动项' }, 404);
+  const { goals, dailyMarks } = await loadHydratedGoalTree(db, mp);
+  const goalsById = new Map(goals.map((g) => [g.id, g]));
+  const updatedGoal = goalsById.get(goalId)!;
 
-  const nextStatus = body.status ?? cur.status;
-  const completedAt = nextStatus === 'done' ? new Date().toISOString() : null;
+  const markMap: Record<string, GoalDailyMarkStatus> = {};
+  for (const m of dailyMarks) {
+    if (m.goalId === goalId && m.markDate >= updatedGoal.startDate && m.markDate <= updatedGoal.endDate) {
+      markMap[m.markDate] = m.status;
+    }
+  }
 
-  await db.exec(
-    `UPDATE public.goal_actions
-     SET title = $2, scheduled_date = $3, status = $4, completed_at = $5, updated_at = now()
-     WHERE id = $1 AND user_id = $6`,
-    [
-      actionId,
-      body.title ?? cur.title,
-      body.scheduledDate ?? toIsoDate(cur.scheduled_date),
-      nextStatus,
-      completedAt,
-      mp.userId,
-    ]
-  );
-
-  return c.json({ ok: true, status: nextStatus });
-});
-
-mpGoalRoutes.delete('/goals/actions/:actionId', async (c) => {
-  const db = c.get('db');
-  const mp = c.get('mpUser')!;
-  const actionId = c.req.param('actionId');
-  await db.exec('DELETE FROM public.goal_actions WHERE id = $1 AND user_id = $2', [actionId, mp.userId]);
-  return c.json({ ok: true });
+  return c.json({
+    ok: true,
+    today,
+    yearMonth: updatedGoal.startDate.slice(0, 7),
+    goal: updatedGoal,
+    dailyMarks: markMap,
+    calendarProgress: updatedGoal.calendarProgress,
+    amountProgress: updatedGoal.amountProgress,
+    ancestors: buildGoalAncestors(goalId, goalsById),
+  });
 });

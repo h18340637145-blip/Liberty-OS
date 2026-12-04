@@ -1,0 +1,94 @@
+<view class="page-shell cal-page">
+  <view class="card m-hero-enter">
+    <view class="head-top">
+      <view>
+        <text class="pill pill-sage">月度目标日历</text>
+        <text class="pill ml-8 tabular-num">{{yearMonth}}</text>
+        <view class="cal-title">{{goalTitle || '加载中...'}}</view>
+      </view>
+      <view class="cal-pct tabular-num">{{progressPercent}}%</view>
+    </view>
+
+    <view class="cal-range tabular-num">有效计划周期：{{startDate}} ~ {{endDate}}（今日 {{today}}）</view>
+
+    <view class="prog-track">
+      <view class="prog-fill" style="transform: scaleX({{progressPercent / 100}});"></view>
+    </view>
+
+    <view class="stat-strip tabular-num">
+      <view class="stat-box stat-ok">
+        <view class="stat-num">✓ {{achievedDays}}</view>
+        <view class="stat-lbl">已达成天数</view>
+      </view>
+      <view class="stat-box stat-miss">
+        <view class="stat-num">× {{missedDays}}</view>
+        <view class="stat-lbl">未达成天数</view>
+      </view>
+      <view class="stat-box">
+        <view class="stat-num">{{plannedDays}}</view>
+        <view class="stat-lbl">计划总天数</view>
+      </view>
+    </view>
+
+    <view wx:if="{{hasAmountProgress}}" class="amt-chip tabular-num">
+      <text class="amt-tag">独立金额指标 · {{amountMetricLabel}}</text>
+      <text>¥{{amountCurrentYuan}} / ¥{{amountTargetYuan}}（{{amountProgressPercent}}%）</text>
+    </view>
+  </view>
+
+  <view class="card">
+    <view class="legend-row">
+      <view class="legend-item"><text class="dot dot-ok">✓</text><text>已达成</text></view>
+      <view class="legend-item"><text class="dot dot-miss">×</text><text>未达成</text></view>
+      <view class="legend-item"><text class="dot dot-none"></text><text>未标记</text></view>
+      <view class="legend-item"><text class="dot dot-lock"></text><text>未来/范围外</text></view>
+    </view>
+
+    <view class="week-head">
+      <view wx:for="{{weekdays}}" wx:key="*this" class="week-lbl">{{item}}</view>
+    </view>
+
+    <view class="cal-grid">
+      <view
+        wx:for="{{cells}}"
+        wx:key="key"
+        class="cal-cell {{item.isBlank ? 'cell-blank' : ''}} {{item.locked ? 'cell-locked' : ''}} {{item.status === 'achieved' ? 'cell-achieved' : ''}} {{item.status === 'missed' ? 'cell-missed' : ''}} {{item.isToday ? 'cell-today' : ''}}"
+        data-date="{{item.date}}"
+        data-in-range="{{item.inRange}}"
+        data-is-future="{{item.isFuture}}"
+        data-status="{{item.status}}"
+        bindtap="onTapCell"
+      >
+        <block wx:if="{{!item.isBlank}}">
+          <text class="cell-day tabular-num">{{item.dayNum}}</text>
+          <text class="cell-mark">{{item.locked ? (item.isFuture && item.inRange ? '锁' : '') : item.symbol}}</text>
+        </block>
+      </view>
+    </view>
+
+    <view class="tap-tip">
+      点击有效日期在「未标记 → ✓ 已达成 → × 未达成 → 未标记」间切换；未来日期及起止范围外日期不可提前标记。
+    </view>
+
+    <view class="save-actions">
+      <view wx:if="{{dirtyCount > 0}}" class="btn-outline rev-btn" bindtap="onRevertDraft">撤销 ({{dirtyCount}})</view>
+      <view class="btn-primary save-btn" bindtap="onSaveCalendar">
+        {{saving ? '正在保存...' : (dirtyCount > 0 ? '保存 ' + dirtyCount + ' 项变更并刷新进度树' : '保存日历并刷新进度树')}}
+      </view>
+    </view>
+  </view>
+
+  <view wx:if="{{ancestors.length > 0}}" class="card">
+    <view class="card-title">上级目标并集天数实时联动（同日多目标自动去重）</view>
+    <view wx:for="{{ancestors}}" wx:key="id" class="anc-row">
+      <view>
+        <text class="pill pill-sage">{{item.levelLabel}}</text>
+        <view class="anc-title">{{item.title}}</view>
+      </view>
+      <view class="anc-right tabular-num">
+        <text wx:if="{{item.state === 'ready'}}" class="anc-pct">{{item.achievedDays}} / {{item.plannedDays}} 天 · {{item.progressPercent}}%</text>
+        <text wx:else class="pill">待拆解月度目标</text>
+      </view>
+    </view>
+  </view>
+</view>

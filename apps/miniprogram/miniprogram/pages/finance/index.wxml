@@ -14,31 +14,31 @@
     <text class="lump-remind-text tabular-num">月度补录差额 ¥{{lumpResidualYuan}} 已入月报，点击核对并校准账户余额 →</text>
   </view>
 
-  <view class="sub-tabs">
-    <view class="sub-tab {{activeTab === 'entry' ? 'sub-tab-on' : ''}}" data-tab="entry" bindtap="onSwitchSubTab">记账流水</view>
-    <view class="sub-tab {{activeTab === 'accounts' ? 'sub-tab-on' : ''}}" data-tab="accounts" bindtap="onSwitchSubTab">账户校准</view>
-    <view class="sub-tab {{activeTab === 'budgets' ? 'sub-tab-on' : ''}}" data-tab="budgets" bindtap="onSwitchSubTab">预算补录</view>
-    <view class="sub-tab {{activeTab === 'import' ? 'sub-tab-on' : ''}}" data-tab="import" bindtap="onSwitchSubTab">导入导出</view>
-  </view>
+  <!-- 5 Sub-tabs matching approved 2026-12-04 prototype -->
+  <scroll-view scroll-x class="sub-tabs-scroll" enable-flex="true">
+    <view class="sub-tabs">
+      <view class="sub-tab {{activeTab === 'entry' ? 'sub-tab-on' : ''}}" data-tab="entry" bindtap="onSwitchSubTab">记账流水</view>
+      <view class="sub-tab {{activeTab === 'advances' ? 'sub-tab-on' : ''}}" data-tab="advances" bindtap="onSwitchSubTab">
+        <text>垫付台账</text>
+        <text wx:if="{{pendingAdvances.length > 0}}" class="tab-badge tabular-num">{{pendingAdvances.length}}</text>
+      </view>
+      <view class="sub-tab {{activeTab === 'accounts' ? 'sub-tab-on' : ''}}" data-tab="accounts" bindtap="onSwitchSubTab">账户校准</view>
+      <view class="sub-tab {{activeTab === 'budgets' ? 'sub-tab-on' : ''}}" data-tab="budgets" bindtap="onSwitchSubTab">预算补录</view>
+      <view class="sub-tab {{activeTab === 'import' ? 'sub-tab-on' : ''}}" data-tab="import" bindtap="onSwitchSubTab">导入导出</view>
+    </view>
+  </scroll-view>
 
   <!-- TAB 1: Manual Entry & Transactions -->
   <view wx:if="{{activeTab === 'entry'}}">
     <view class="card">
       <view class="card-title">手动记账 · 智谱 AI 实时分类辅助</view>
 
+      <!-- PRD §4: 4 entries ONLY (支出 / 收入 / 互转 / 工作垫付) -->
       <view class="dir-row">
         <view class="dir-chip {{direction === 'expense' && txKind === 'regular' ? 'dir-on' : ''}}" data-dir="expense" bindtap="onDirectionTap">支出</view>
         <view class="dir-chip {{direction === 'income' && txKind === 'regular' ? 'dir-on' : ''}}" data-dir="income" bindtap="onDirectionTap">收入</view>
         <view class="dir-chip {{direction === 'self_transfer' ? 'dir-on' : ''}}" data-dir="self_transfer" bindtap="onDirectionTap">互转</view>
-        <view class="dir-chip {{txKind === 'refund' ? 'dir-on' : ''}}" data-kind="refund" bindtap="onTxKindTap">跨月退款</view>
-        <view class="dir-chip {{txKind === 'advance_out' ? 'dir-on' : ''}}" data-kind="advance_out" bindtap="onTxKindTap">工作垫付</view>
-      </view>
-
-      <view wx:if="{{txKind === 'refund'}}" class="field-row">
-        <view class="field-label">冲减原消费预算月份（到账现金流按下方发生日期计入，预算按原消费月冲减）</view>
-        <picker mode="date" fields="month" value="{{refundBudgetMonth}}" bindchange="onRefundMonthChange">
-          <view class="field-input tabular-num">{{refundBudgetMonth}}</view>
-        </picker>
+        <view class="dir-chip {{txKind === 'advance_out' ? 'dir-on' : ''}}" bindtap="onSelectAdvanceEntry">工作垫付</view>
       </view>
 
       <view class="row-2">
@@ -55,11 +55,16 @@
       </view>
 
       <view class="field-row">
-        <view class="field-label">消费 / 收入说明</view>
-        <input class="field-input" value="{{titleInput}}" bindinput="onTitleInput" placeholder="例如：父母百万医疗险续费 380 / 盒马买菜" />
+        <view class="field-label">{{txKind === 'advance_out' ? '垫付事由说明' : '消费 / 收入说明'}}</view>
+        <input
+          class="field-input"
+          value="{{titleInput}}"
+          bindinput="onTitleInput"
+          placeholder="{{txKind === 'advance_out' ? '例如：客户拜访打车垫付 / 团建聚餐垫付' : '例如：父母百万医疗险续费 380 / 盒马买菜'}}"
+        />
       </view>
 
-      <view wx:if="{{aiAdviceReason}}" class="ai-bar {{aiAdviceStatus === 'conflict' ? 'ai-bar-conflict' : ''}}">
+      <view wx:if="{{txKind === 'regular' && aiAdviceReason}}" class="ai-bar {{aiAdviceStatus === 'conflict' ? 'ai-bar-conflict' : ''}}">
         <view class="ai-bar-text">
           <text class="ai-tag">{{aiAdviceStatus === 'conflict' ? '分类冲突纠错' : 'AI 建议'}}</text>
           <text>{{aiAdviceReason}}</text>
@@ -67,20 +72,40 @@
         <view class="ai-apply" bindtap="onApplyAiSuggestion">采纳 {{aiSuggestedCat}}·{{aiSuggestedSub}}</view>
       </view>
 
-      <view class="row-2">
-        <view class="field-row half">
-          <view class="field-label">主分类</view>
-          <picker range="{{categoryOptions}}" range-key="name" value="{{selectedCatIdx}}" bindchange="onCategoryChange">
-            <view class="field-input">{{categoryOptions[selectedCatIdx].name || '选择分类'}}</view>
-          </picker>
-        </view>
-        <view class="field-row half">
-          <view class="field-label">细分类</view>
-          <picker range="{{subCategoryOptions}}" value="{{selectedSubIdx}}" bindchange="onSubCategoryChange">
-            <view class="field-input">{{subCategoryOptions[selectedSubIdx] || '选择子类'}}</view>
-          </picker>
+      <!-- Work Advance Dedicated 4 Categories -->
+      <view wx:if="{{txKind === 'advance_out'}}" class="field-row">
+        <view class="field-label">工作垫付专用分类（仅限 4 项，待结额暂不计入个人支出预算）</view>
+        <view class="adv-cat-grid">
+          <view
+            wx:for="{{advanceCategories}}"
+            wx:key="code"
+            class="adv-cat-chip {{advanceCategoryCode === item.code ? 'adv-cat-on' : ''}}"
+            data-code="{{item.code}}"
+            bindtap="onSelectAdvanceCategory"
+          >
+            {{item.name}}
+          </view>
         </view>
       </view>
+
+      <!-- Normal Expense / Income Category Picker -->
+      <block wx:elif="{{direction !== 'self_transfer'}}">
+        <view wx:if="{{diningUnavailableTip}}" class="warn-tip">{{diningUnavailableTip}}</view>
+        <view class="row-2">
+          <view class="field-row half">
+            <view class="field-label">主分类</view>
+            <picker range="{{categoryOptions}}" range-key="name" value="{{selectedCatIdx >= 0 ? selectedCatIdx : 0}}" bindchange="onCategoryChange">
+              <view class="field-input">{{selectedCatIdx >= 0 && categoryOptions[selectedCatIdx] ? categoryOptions[selectedCatIdx].name : '请选择可用分类'}}</view>
+            </picker>
+          </view>
+          <view class="field-row half">
+            <view class="field-label">细分类</view>
+            <picker range="{{subCategoryOptions}}" value="{{selectedSubIdx}}" bindchange="onSubCategoryChange">
+              <view class="field-input">{{subCategoryOptions[selectedSubIdx] || '选择子类'}}</view>
+            </picker>
+          </view>
+        </view>
+      </block>
 
       <view wx:if="{{direction === 'income' && currentCategoryCode === 'bonus'}}" class="field-row">
         <view class="field-label">奖金归属期（计入对应季度与年度收入，不虚增当月常规工资预算）</view>
@@ -104,7 +129,7 @@
         </view>
       </view>
 
-      <view wx:if="{{direction === 'expense'}}" class="sub-toggle-row">
+      <view wx:if="{{direction === 'expense' && txKind === 'regular'}}" class="sub-toggle-row">
         <view class="sub-check" bindtap="onToggleSubscription">
           <checkbox checked="{{isSubscription}}" color="#1D6B52" />
           <text>设为周期续费项（自动折算月必要生活成本）</text>
@@ -114,38 +139,33 @@
         </picker>
       </view>
 
-      <view class="btn-primary" bindtap="onPreSubmitTransaction">确认记入个人账本</view>
+      <view class="btn-primary" bindtap="onPreSubmitTransaction">
+        {{txKind === 'advance_out' ? '记入待报销垫付台账' : '确认记入个人账本'}}
+      </view>
     </view>
 
-    <view wx:if="{{pendingAdvances.length > 0}}" class="card">
-      <view class="card-title">待报销垫付台账（{{pendingAdvances.length}} 笔 · 暂不计入个人支出预算）</view>
-      <view wx:for="{{pendingAdvances}}" wx:key="id" class="tx-row">
-        <view>
-          <view class="tx-title">{{item.title}}</view>
-          <view class="tx-meta tabular-num">{{item.occurredOn}} · 垫付 ¥{{item.principalYuan}} · 已回款 ¥{{item.reimbursedYuan}}</view>
-        </view>
-        <view class="tx-right">
-          <view class="pill pill-warn tabular-num">待结 ¥{{item.remainingYuan}}</view>
-          <view
-            class="cal-link"
-            data-id="{{item.id}}"
-            data-title="{{item.title}}"
-            data-rem="{{item.remainingYuan}}"
-            bindtap="onOpenSettleAdvance"
-          >
-            去结算 →
-          </view>
-        </view>
+    <!-- Quick link banner to dedicated Advances tab -->
+    <view wx:if="{{pendingAdvances.length > 0}}" class="adv-banner tap-card" bindtap="onJumpToAdvancesTab">
+      <view>
+        <text class="pill pill-warn tabular-num">{{pendingAdvances.length}} 笔待结垫付</text>
+        <text class="adv-banner-txt tabular-num">待报销本金 ¥{{totalPendingAdvanceYuan}}（不计个人消费预算）</text>
       </view>
+      <text class="cal-link">去台账结算 →</text>
     </view>
 
     <view class="card">
       <view class="card-title">{{selectedMonth}} 已入账流水（{{transactions.length}} 笔）</view>
+      <view class="refund-rule-tip">发生跨月全额退款时，切至原付款月份删除原付款即可回退当月预算与账户余额，不在退款当月产生收入。</view>
       <view wx:if="{{transactions.length === 0}}" class="empty-hint">本月暂无流水，可手动录入、语音快记或离线导入。</view>
       <view wx:for="{{transactions}}" wx:key="id" class="tx-row">
-        <view>
-          <view class="tx-title">{{item.title}} · {{item.sub_category_name}}</view>
-          <view class="tx-meta tabular-num">{{item.occurredOnText}} · {{item.source}}</view>
+        <view class="tx-left">
+          <view class="tx-title">
+            <text>{{item.title}}</text>
+            <text wx:if="{{item.txKindLabel}}" class="pill ml-8">{{item.txKindLabel}}</text>
+          </view>
+          <view class="tx-meta tabular-num">
+            {{item.occurredOnText}} · {{item.advanceCategoryName ? ('垫付·' + item.advanceCategoryName) : item.sub_category_name}} · {{item.source}}
+          </view>
         </view>
         <view class="tx-right">
           <text class="tx-amt tabular-num {{item.direction === 'income' ? 'amt-inc' : ''}}">
@@ -157,7 +177,65 @@
     </view>
   </view>
 
-  <!-- TAB 2: Accounts & Calibration -->
+  <!-- TAB 2: Dedicated Work Advance Ledger -->
+  <view wx:if="{{activeTab === 'advances'}}">
+    <view class="card">
+      <view class="card-title">待报销垫付总览（暂不计入个人支出预算）</view>
+      <view class="report-line tabular-num">待结笔数：{{pendingAdvances.length}} 笔 ｜ 待报销本金合计：¥{{totalPendingAdvanceYuan}}</view>
+      <view class="refund-rule-tip">报销回款仅恢复收款账户余额不计常规收入；未能全额报销的余款转为本人消费时，须指定普通支出分类（不重复扣减资金账户）。</view>
+    </view>
+
+    <view class="card">
+      <view class="card-title">待结算垫付（{{pendingAdvances.length}} 笔）</view>
+      <view wx:if="{{pendingAdvances.length === 0}}" class="empty-hint">当前无待报销工作垫付，可在「记账流水 → 工作垫付」新建。</view>
+      <view wx:for="{{pendingAdvances}}" wx:key="id" class="tx-row">
+        <view class="tx-left">
+          <view class="tx-title">
+            <text class="pill pill-sage">{{item.advanceCategoryName}}</text>
+            <text class="ml-8">{{item.title}}</text>
+          </view>
+          <view class="tx-meta tabular-num">
+            {{item.occurredOn}} · 本金 ¥{{item.principalYuan}} · 已回款 ¥{{item.reimbursedYuan}}
+          </view>
+        </view>
+        <view class="tx-right">
+          <view class="pill pill-warn tabular-num">待结 ¥{{item.remainingYuan}}</view>
+          <view
+            class="cal-link"
+            data-id="{{item.id}}"
+            data-title="{{item.title}}"
+            data-rem="{{item.remainingYuan}}"
+            data-advcode="{{item.advanceCategoryCode}}"
+            data-advname="{{item.advanceCategoryName}}"
+            bindtap="onOpenSettleAdvance"
+          >
+            去结算 →
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <view wx:if="{{advanceHistory.length > 0}}" class="card">
+      <view class="card-title">已结清 / 已转本人消费历史（{{advanceHistory.length}} 笔）</view>
+      <view wx:for="{{advanceHistory}}" wx:key="id" class="tx-row">
+        <view class="tx-left">
+          <view class="tx-title">
+            <text class="pill">{{item.advanceCategoryName}}</text>
+            <text class="ml-8">{{item.title}}</text>
+          </view>
+          <view class="tx-meta tabular-num">
+            {{item.occurredOn}} · 垫付 ¥{{item.principalYuan}} · 报销 ¥{{item.reimbursedYuan}}
+            <text wx:if="{{item.status === 'converted_expense'}}"> · 转消费 ¥{{item.convertedExpenseYuan}}（{{item.convertedCategoryLabel}}）</text>
+          </view>
+        </view>
+        <view class="tx-right">
+          <text class="pill pill-sage">{{item.statusLabel}}</text>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <!-- TAB 3: Accounts & Calibration -->
   <view wx:if="{{activeTab === 'accounts'}}">
     <view class="card">
       <view class="card-title">我的储蓄与现金账户</view>
@@ -205,7 +283,7 @@
     </view>
   </view>
 
-  <!-- TAB 3: 5-Bucket Progress & Monthly Lump Sum -->
+  <!-- TAB 4: 5-Bucket Progress & Monthly Lump Sum -->
   <view wx:if="{{activeTab === 'budgets'}}">
     <view class="card">
       <view class="card-title">{{selectedMonth}} 月度报表与奖金归属</view>
@@ -270,7 +348,7 @@
     </view>
   </view>
 
-  <!-- TAB 4: Offline Import, CSV Export & Safe Reset -->
+  <!-- TAB 5: Offline Import, CSV Export & Safe Reset -->
   <view wx:if="{{activeTab === 'import'}}">
     <view class="card">
       <view class="card-title">微信会话选择离线账单导入（零支付直连）</view>
@@ -310,6 +388,24 @@
       <view class="card-title">数据自主导出与个人账本安全重置</view>
       <view class="btn-outline mb-16" bindtap="onExportCsv">导出本人全量流水 CSV 并转发『文件传输助手』</view>
       <view class="btn-danger" bindtap="onOpenResetPreview">重置个人默认账本（二次确认）</view>
+    </view>
+  </view>
+
+  <!-- Original Payment Deletion Confirmation Modal (PRD §4) -->
+  <view wx:if="{{deletePreview}}" class="modal-mask" bindtap="onCloseDeleteModal">
+    <view class="card modal-box" catchtap="noop">
+      <view class="card-title">确认删除原付款流水</view>
+      <view class="del-summary tabular-num">
+        <view class="del-kv"><text class="del-k">流水说明</text><text class="del-v">{{deletePreview.title}}</text></view>
+        <view class="del-kv"><text class="del-k">原付款金额</text><text class="del-v">¥{{deletePreview.amountYuan}}</text></view>
+        <view class="del-kv"><text class="del-k">资金账户</text><text class="del-v">{{deletePreview.accountName}}</text></view>
+        <view class="del-kv"><text class="del-k">发生日期 / 归属月</text><text class="del-v">{{deletePreview.occurredOn}}（{{deletePreview.budgetMonth}}）</text></view>
+      </view>
+      <view class="modal-desc">{{deletePreview.summaryMessage}}</view>
+      <view class="modal-actions">
+        <view class="btn-outline" bindtap="onCloseDeleteModal">取消</view>
+        <view class="btn-danger" bindtap="onConfirmDeleteTx">{{deletingTx ? '删除中...' : '确认删除原付款'}}</view>
+      </view>
     </view>
   </view>
 
@@ -374,17 +470,52 @@
     </view>
   </view>
 
-  <!-- Advance Settlement Modal -->
-  <view wx:if="{{settlingAdvanceId}}" class="modal-mask">
-    <view class="card modal-box">
+  <!-- Upgraded Advance Settlement Modal (Reimburse + Convert Remainder with Normal Expense Category) -->
+  <view wx:if="{{settlingAdvanceId}}" class="modal-mask" bindtap="onCloseSettleAdvance">
+    <view class="card modal-box" catchtap="noop">
       <view class="card-title">垫付结算 · {{settlingAdvanceTitle}}</view>
-      <view class="cal-summary tabular-num">当前剩余待报销本金：¥{{settlingRemainingYuan}}</view>
-      <view class="field-row">
-        <view class="field-label">本次报销回款金额（元，上限不超过待报销余额）</view>
-        <input class="field-input tabular-num" type="digit" value="{{reimburseInputYuan}}" bindinput="onReimburseInput" placeholder="输入报销到账金额" />
+      <view class="cal-summary tabular-num">
+        原垫付分类：{{settlingAdvanceCatName}} ｜ 剩余待报销本金：¥{{settlingRemainingYuan}}
       </view>
-      <view class="btn-primary mb-12" bindtap="onConfirmReimburseArrival">确认报销回款入账（不虚增常规收入）</view>
-      <view class="btn-outline mb-12" bindtap="onConvertRemainderToExpense">将未报销余额转为本人消费支出（不二次扣现金）</view>
+
+      <view class="settle-section">
+        <view class="settle-sub-title">方式一：登记报销回款到账（不虚增常规收入）</view>
+        <view class="row-2">
+          <view class="field-row half">
+            <view class="field-label">本次报销金额（元）</view>
+            <input class="field-input tabular-num" type="digit" value="{{reimburseInputYuan}}" bindinput="onReimburseInput" placeholder="不超过待报销额" />
+          </view>
+          <view class="field-row half">
+            <view class="field-label">收款资金账户</view>
+            <picker range="{{accounts}}" range-key="name" value="{{reimburseAccIdx}}" bindchange="onReimburseAccChange">
+              <view class="field-input">{{accounts[reimburseAccIdx].name || '默认账户'}}</view>
+            </picker>
+          </view>
+        </view>
+        <view class="btn-primary" bindtap="onConfirmReimburseArrival">确认报销回款入账</view>
+      </view>
+
+      <view class="settle-divider"></view>
+
+      <view class="settle-section">
+        <view class="settle-sub-title">方式二：剩余 ¥{{settlingRemainingYuan}} 转为本人消费（必选普通支出分类，不二次扣账户余额）</view>
+        <view class="row-2">
+          <view class="field-row half">
+            <view class="field-label">普通支出主分类</view>
+            <picker range="{{expenseCategories}}" range-key="name" value="{{convertCatIdx}}" bindchange="onConvertCatChange">
+              <view class="field-input">{{expenseCategories[convertCatIdx].name || '选择分类'}}</view>
+            </picker>
+          </view>
+          <view class="field-row half">
+            <view class="field-label">细分类</view>
+            <picker range="{{convertSubOptions}}" value="{{convertSubIdx}}" bindchange="onConvertSubChange">
+              <view class="field-input">{{convertSubOptions[convertSubIdx] || '选择子类'}}</view>
+            </picker>
+          </view>
+        </view>
+        <view class="btn-outline mb-12" bindtap="onConvertRemainderToExpense">确认转入所选普通支出分类</view>
+      </view>
+
       <view class="btn-outline" bindtap="onCloseSettleAdvance">暂不处理</view>
     </view>
   </view>

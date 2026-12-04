@@ -53,7 +53,7 @@ describe('LIBERTY OS Stage 2 API Integration Suite (S2-01 ~ S2-08)', () => {
     };
   }
 
-  it('S2-01: enforces goal hierarchy & date bounds, tracks dual-basis savings/income without double counting, and builds action lineage', async () => {
+  it('S2-01: enforces goal hierarchy, monthly calendar union-day progress, optional amount switch, and dual-basis savings/income without double counting', async () => {
     const session = await loginMp('oWxStage2_Goals_01');
     const auth = {
       'Content-Type': 'application/json',
@@ -80,6 +80,7 @@ describe('LIBERTY OS Stage 2 API Integration Suite (S2-01 ~ S2-08)', () => {
       body: JSON.stringify({
         level: 'quarterly',
         title: '孤立季度目标',
+        quantifyByAmount: true,
         metricType: 'income_target',
         targetCents: 3_000_000,
         periodKey: '2026-Q1',
@@ -89,13 +90,31 @@ describe('LIBERTY OS Stage 2 API Integration Suite (S2-01 ~ S2-08)', () => {
     });
     expect(orphanQ.status).toBe(400);
 
-    // Create 5-year -> annual -> quarterly -> monthly chain
+    // Enabling amount quantification with 0 or missing amount must be blocked (400)
+    const badAmountGoal = await app.request('/api/v1/goals', {
+      method: 'POST',
+      headers: auth,
+      body: JSON.stringify({
+        level: 'five_year',
+        title: '空金额量化目标',
+        quantifyByAmount: true,
+        metricType: 'total_savings_stock',
+        targetCents: 0,
+        periodKey: '2026-2030',
+        startDate: '2026-01-01',
+        endDate: '2030-12-31',
+      }),
+    });
+    expect(badAmountGoal.status).toBe(400);
+
+    // Default quantifyByAmount = false allows saving without any amount
     const g5Res = await app.request('/api/v1/goals', {
       method: 'POST',
       headers: auth,
       body: JSON.stringify({
         level: 'five_year',
         title: '五年总储蓄存量 50 万',
+        quantifyByAmount: true,
         metricType: 'total_savings_stock',
         targetCents: 50_000_000,
         periodKey: '2026-2030',
@@ -113,6 +132,7 @@ describe('LIBERTY OS Stage 2 API Integration Suite (S2-01 ~ S2-08)', () => {
         parentGoalId: g5.id,
         level: 'annual',
         title: '2026 年度总收入 15 万',
+        quantifyByAmount: true,
         metricType: 'income_target',
         targetCents: 15_000_000,
         periodKey: '2026',
@@ -123,6 +143,22 @@ describe('LIBERTY OS Stage 2 API Integration Suite (S2-01 ~ S2-08)', () => {
     expect(gAnnRes.status).toBe(201);
     const gAnn = (await gAnnRes.json()) as { id: string };
 
+    // Empty annual goal without monthly breakdown shows pending_monthly_breakdown
+    const gAnnEmptyRes = await app.request('/api/v1/goals', {
+      method: 'POST',
+      headers: auth,
+      body: JSON.stringify({
+        parentGoalId: g5.id,
+        level: 'annual',
+        title: '2027 空白年度',
+        periodKey: '2027',
+        startDate: '2027-01-01',
+        endDate: '2027-12-31',
+      }),
+    });
+    expect(gAnnEmptyRes.status).toBe(201);
+    const gAnnEmpty = (await gAnnEmptyRes.json()) as { id: string };
+
     // Out-of-bounds child date range must be blocked (400)
     const outBoundsRes = await app.request('/api/v1/goals', {
       method: 'POST',
@@ -131,8 +167,6 @@ describe('LIBERTY OS Stage 2 API Integration Suite (S2-01 ~ S2-08)', () => {
         parentGoalId: gAnn.id,
         level: 'quarterly',
         title: '越界季度目标',
-        metricType: 'income_target',
-        targetCents: 4_000_000,
         periodKey: '2027-Q1',
         startDate: '2027-01-01',
         endDate: '2027-03-31',
@@ -147,6 +181,7 @@ describe('LIBERTY OS Stage 2 API Integration Suite (S2-01 ~ S2-08)', () => {
         parentGoalId: gAnn.id,
         level: 'quarterly',
         title: '2026 Q1 收入目标 3.5 万',
+        quantifyByAmount: true,
         metricType: 'income_target',
         targetCents: 3_500_000,
         periodKey: '2026-Q1',
@@ -157,6 +192,159 @@ describe('LIBERTY OS Stage 2 API Integration Suite (S2-01 ~ S2-08)', () => {
     expect(gQ1Res.status).toBe(201);
     const gQ1 = (await gQ1Res.json()) as { id: string };
 
+    // Monthly goal spanning two calendar months must be rejected (400)
+    const crossMonthRes = await app.request('/api/v1/goals', {
+      method: 'POST',
+      headers: auth,
+      body: JSON.stringify({
+        parentGoalId: gQ1.id,
+        level: 'monthly',
+        title: '跨月无效目标',
+        periodKey: '2026-01',
+        startDate: '2026-01-20',
+        endDate: '2026-02-10',
+      }),
+    });
+    expect(crossMonthRes.status).toBe(400);
+
+    // Create Jan (31 days, no amount) + Feb (28 days, no amount) + Mar (quantified net savings)
+    const gJanRes = await app.request('/api/v1/goals', {
+      method: 'POST',
+      headers: auth,
+      body: JSON.stringify({
+        parentGoalId: gQ1.id,
+        level: 'monthly',
+        title: '2026-01 每日运动',
+        periodKey: '2026-01',
+        startDate: '2026-01-01',
+        endDate: '2026-01-31',
+      }),
+    });
+    expect(gJanRes.status).toBe(201);
+    const gJan = (await gJanRes.json()) as { id: string };
+
+    const gFebRes = await app.request('/api/v1/goals', {
+      method: 'POST',
+      headers: auth,
+      body: JSON.stringify({
+        parentGoalId: gQ1.id,
+        level: 'monthly',
+        title: '2026-02 每日运动',
+        periodKey: '2026-02',
+        startDate: '2026-02-01',
+        endDate: '2026-02-28',
+      }),
+    });
+    expect(gFebRes.status).toBe(201);
+    const gFeb = (await gFebRes.json()) as { id: string };
+
+    // Mark 10 days in Jan & 5 days in Feb -> Q1 & Annual both 15/59 = 25%
+    const janMarks = Array.from({ length: 10 }, (_, idx) => ({
+      date: `2026-01-${String(idx + 1).padStart(2, '0')}`,
+      status: 'achieved' as const,
+    }));
+    const janSaveRes = await app.request(`/api/v1/goals/${gJan.id}/calendar`, {
+      method: 'PUT',
+      headers: auth,
+      body: JSON.stringify({ marks: janMarks }),
+    });
+    expect(janSaveRes.status).toBe(200);
+
+    const febMarks = Array.from({ length: 5 }, (_, idx) => ({
+      date: `2026-02-${String(idx + 1).padStart(2, '0')}`,
+      status: 'achieved' as const,
+    }));
+    const febSaveRes = await app.request(`/api/v1/goals/${gFeb.id}/calendar`, {
+      method: 'PUT',
+      headers: auth,
+      body: JSON.stringify({ marks: febMarks }),
+    });
+    expect(febSaveRes.status).toBe(200);
+    const febSaveJson = (await febSaveRes.json()) as {
+      yearMonth: string;
+      today: string;
+      dailyMarks: Record<string, string>;
+      goal: { startDate: string; endDate: string };
+      ancestors: Array<{ id: string; calendarProgress: { plannedDays: number; achievedDays: number; progressPercent: number } }>;
+    };
+    // PUT response must carry the same render contract as GET (yearMonth/today/goal/dailyMarks)
+    expect(febSaveJson.yearMonth).toBe('2026-02');
+    expect(febSaveJson.today).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(febSaveJson.goal.startDate).toBe('2026-02-01');
+    expect(Object.keys(febSaveJson.dailyMarks)).toHaveLength(5);
+    const q1Anc = febSaveJson.ancestors.find((a) => a.id === gQ1.id)!;
+    expect(q1Anc.calendarProgress).toMatchObject({ plannedDays: 59, achievedDays: 15, progressPercent: 25 });
+
+    // Out-of-range date and future date must be rejected (400)
+    const outRangeMark = await app.request(`/api/v1/goals/${gJan.id}/calendar`, {
+      method: 'PUT',
+      headers: auth,
+      body: JSON.stringify({ marks: [{ date: '2026-02-01', status: 'achieved' }] }),
+    });
+    expect(outRangeMark.status).toBe(400);
+
+    const gFutureDec = (await (
+      await app.request('/api/v1/goals', {
+        method: 'POST',
+        headers: auth,
+        body: JSON.stringify({
+          parentGoalId: gAnn.id,
+          level: 'monthly',
+          title: '2026-12 收官复盘',
+          periodKey: '2026-12',
+          startDate: '2026-12-01',
+          endDate: '2026-12-31',
+        }),
+      })
+    ).json()) as { id: string };
+    const futureMark = await app.request(`/api/v1/goals/${gFutureDec.id}/calendar`, {
+      method: 'PUT',
+      headers: auth,
+      body: JSON.stringify({ marks: [{ date: '2026-12-31', status: 'achieved' }] }),
+    });
+    expect(futureMark.status).toBe(400);
+    // Clean up future Dec goal so Q1+Annual remain strictly Jan+Feb+Mar
+    await app.request(`/api/v1/goals/${gFutureDec.id}`, { method: 'DELETE', headers: auth });
+
+    // Flip 2026-01-10 achieved -> missed: Q1 drops 15/59 (25%) -> 14/59 (24%)
+    const missedSave = await app.request(`/api/v1/goals/${gJan.id}/calendar`, {
+      method: 'PUT',
+      headers: auth,
+      body: JSON.stringify({ marks: [{ date: '2026-01-10', status: 'missed' }] }),
+    });
+    expect(missedSave.status).toBe(200);
+    const missedJson = (await missedSave.json()) as {
+      ancestors: Array<{ id: string; calendarProgress: { achievedDays: number; missedDays: number; progressPercent: number } }>;
+    };
+    expect(missedJson.ancestors.find((a) => a.id === gQ1.id)?.calendarProgress).toMatchObject({
+      achievedDays: 14,
+      missedDays: 1,
+      progressPercent: 24,
+    });
+
+    // Toggle quantifyByAmount ON -> OFF on gJan: daily marks MUST remain intact!
+    const enableAmtRes = await app.request(`/api/v1/goals/${gJan.id}`, {
+      method: 'PUT',
+      headers: auth,
+      body: JSON.stringify({ quantifyByAmount: true, metricType: 'period_net_savings', targetCents: 100_000 }),
+    });
+    expect(enableAmtRes.status).toBe(200);
+    const disableAmtRes = await app.request(`/api/v1/goals/${gJan.id}`, {
+      method: 'PUT',
+      headers: auth,
+      body: JSON.stringify({ quantifyByAmount: false }),
+    });
+    expect(disableAmtRes.status).toBe(200);
+    const janCalAfterToggle = (await (
+      await app.request(`/api/v1/goals/${gJan.id}/calendar`, { headers: auth })
+    ).json()) as {
+      calendarProgress: { achievedDays: number; missedDays: number };
+      amountProgress: unknown;
+    };
+    expect(janCalAfterToggle.amountProgress).toBeNull();
+    expect(janCalAfterToggle.calendarProgress.achievedDays).toBe(9);
+    expect(janCalAfterToggle.calendarProgress.missedDays).toBe(1);
+
     const gMarRes = await app.request('/api/v1/goals', {
       method: 'POST',
       headers: auth,
@@ -164,6 +352,7 @@ describe('LIBERTY OS Stage 2 API Integration Suite (S2-01 ~ S2-08)', () => {
         parentGoalId: gQ1.id,
         level: 'monthly',
         title: '2026-03 净储蓄增量 8000 元',
+        quantifyByAmount: true,
         metricType: 'period_net_savings',
         targetCents: 800_000,
         periodKey: '2026-03',
@@ -173,24 +362,6 @@ describe('LIBERTY OS Stage 2 API Integration Suite (S2-01 ~ S2-08)', () => {
     });
     expect(gMarRes.status).toBe(201);
     const gMar = (await gMarRes.json()) as { id: string };
-
-    // Create action under monthly goal & mark done
-    const actRes = await app.request(`/api/v1/goals/${gMar.id}/actions`, {
-      method: 'POST',
-      headers: auth,
-      body: JSON.stringify({
-        title: '3月发薪日自动划转 8000 元至招行储备卡',
-        scheduledDate: '2026-03-10',
-      }),
-    });
-    expect(actRes.status).toBe(201);
-    const act = (await actRes.json()) as { id: string };
-
-    await app.request(`/api/v1/goals/actions/${act.id}`, {
-      method: 'PUT',
-      headers: auth,
-      body: JSON.stringify({ status: 'done' }),
-    });
 
     // Create two accounts (¥100,000 + ¥20,000) & test self_transfer + salary + April Q1 bonus
     const acc1 = (await (
@@ -208,7 +379,6 @@ describe('LIBERTY OS Stage 2 API Integration Suite (S2-01 ~ S2-08)', () => {
       })
     ).json()) as { id: string };
 
-    // March salary +¥11,000, March expense -¥3,000, self-transfer ¥5,000 (must contribute ¥0 to net savings & stock change)
     await app.request('/api/v1/transactions', {
       method: 'POST',
       headers: auth,
@@ -252,7 +422,6 @@ describe('LIBERTY OS Stage 2 API Integration Suite (S2-01 ~ S2-08)', () => {
         title: '划转储备卡',
       }),
     });
-    // April Q1 bonus +¥2,4000 attributed to '2026-Q1' -> counts toward Q1 & 2026 annual income_target ONCE
     await app.request('/api/v1/transactions', {
       method: 'POST',
       headers: auth,
@@ -272,28 +441,31 @@ describe('LIBERTY OS Stage 2 API Integration Suite (S2-01 ~ S2-08)', () => {
     const treeRes = await app.request('/api/v1/goals/tree', { headers: auth });
     expect(treeRes.status).toBe(200);
     const tree = (await treeRes.json()) as {
-      goals: Array<{ id: string; progress: { currentCents: number; progressPercent: number } }>;
-      actions: Array<{ id: string; breadcrumbText: string; status: string }>;
+      goals: Array<{
+        id: string;
+        quantifyByAmount: boolean;
+        calendarProgress: { state: string; emptyLabel: string | null; plannedDays: number; achievedDays: number };
+        amountProgress: { currentCents: number; progressPercent: number } | null;
+      }>;
     };
 
     const g5Node = tree.goals.find((g) => g.id === g5.id)!;
     const gAnnNode = tree.goals.find((g) => g.id === gAnn.id)!;
+    const gAnnEmptyNode = tree.goals.find((g) => g.id === gAnnEmpty.id)!;
     const gQ1Node = tree.goals.find((g) => g.id === gQ1.id)!;
     const gMarNode = tree.goals.find((g) => g.id === gMar.id)!;
 
-    // Stock: 100k + 20k + 11k - 3k + 24k = 152k (15,200,000 cents)
-    expect(g5Node.progress.currentCents).toBe(15_200_000);
-    // Annual & Q1 income: 11k + 24k = 35k (3,500,000 cents, 100% of Q1 target)
-    expect(gQ1Node.progress.currentCents).toBe(3_500_000);
-    expect(gQ1Node.progress.progressPercent).toBe(100);
-    expect(gAnnNode.progress.currentCents).toBe(3_500_000);
-    // March period net savings: +11k - 3k = +8k (self_transfer ignored!)
-    expect(gMarNode.progress.currentCents).toBe(800_000);
-    expect(gMarNode.progress.progressPercent).toBe(100);
-    expect(tree.actions[0]?.breadcrumbText).toContain('五年总储蓄存量 50 万 → 2026 年度总收入 15 万 → 2026 Q1 收入目标 3.5 万 → 2026-03 净储蓄增量 8000 元');
+    expect(gAnnEmptyNode.calendarProgress.state).toBe('pending_monthly_breakdown');
+    expect(gAnnEmptyNode.calendarProgress.emptyLabel).toBe('待拆解月度目标');
+    expect(g5Node.amountProgress?.currentCents).toBe(15_200_000);
+    expect(gQ1Node.amountProgress?.currentCents).toBe(3_500_000);
+    expect(gQ1Node.amountProgress?.progressPercent).toBe(100);
+    expect(gAnnNode.amountProgress?.currentCents).toBe(3_500_000);
+    expect(gMarNode.amountProgress?.currentCents).toBe(800_000);
+    expect(gMarNode.amountProgress?.progressPercent).toBe(100);
   });
 
-  it('S2-02 & S2-03: handles cross-month refunds, advance partial reimbursement & remainder conversion without double cash deduction, and passes 6-item Admin reconciliation', async () => {
+  it('S2-02 & S2-03: enforces deprecated refund block, original-payment deletion rules, 4-category work advances & Admin 6-item reconciliation', async () => {
     const session = await loginMp('oWxStage2_Refund_Advance_02');
     const auth = {
       'Content-Type': 'application/json',
@@ -320,61 +492,69 @@ describe('LIBERTY OS Stage 2 API Integration Suite (S2-01 ~ S2-08)', () => {
       })
     ).json()) as { id: string };
 
-    // S2-02: 2026-11-20 buy coat ¥500 -> Nov flexible spent = ¥500, balance = ¥9,500
-    const origExpRes = await app.request('/api/v1/transactions', {
+    // Set account baseline to 2026-11-01 so Nov 20 payment is AFTER baseline and Oct 15 payment is BEFORE baseline
+    await db.exec("UPDATE public.accounts SET baseline_at = '2026-11-01T00:00:00.000Z' WHERE id = $1", [acc.id]);
+
+    // S2-02a: Standalone refund creation must be rejected (400 REFUND_ENTRY_DEPRECATED)
+    const deprecatedRef = await app.request('/api/v1/transactions', {
       method: 'POST',
       headers: auth,
       body: JSON.stringify({
-        idempotencyKey: 's202_nov_coat_500',
+        idempotencyKey: 's202_deprecated_refund',
+        direction: 'income',
+        txKind: 'refund',
+        amountCents: 10_000,
+        categoryCode: 'lifestyle',
+        subCategoryName: '衣鞋',
+        occurredOn: '2026-12-03',
+        accountId: acc.id,
+        title: '旧版独立退款',
+      }),
+    });
+    expect(deprecatedRef.status).toBe(400);
+    const deprecatedRefJson = (await deprecatedRef.json()) as { error: string };
+    expect(deprecatedRefJson.error).toBe('REFUND_ENTRY_DEPRECATED');
+
+    // S2-02b: 2026-11-20 expense ¥100 (after baseline) -> preview + delete restores Nov budget & cash balance, zero Dec income
+    const novExpRes = await app.request('/api/v1/transactions', {
+      method: 'POST',
+      headers: auth,
+      body: JSON.stringify({
+        idempotencyKey: 's202_nov_coat_100',
         direction: 'expense',
-        amountCents: 50_000,
+        amountCents: 10_000,
         categoryCode: 'lifestyle',
         subCategoryName: '衣鞋',
         occurredOn: '2026-11-20',
         accountId: acc.id,
-        title: '双十一羽绒服',
+        title: '双十一网购退款测试',
       }),
     });
-    expect(origExpRes.status).toBe(201);
-    const origExp = (await origExpRes.json()) as { id: string };
+    expect(novExpRes.status).toBe(201);
+    const novExp = (await novExpRes.json()) as { id: string };
 
-    // Over-refund ¥600 must be rejected (400)
-    const overRef = await app.request('/api/v1/transactions', {
-      method: 'POST',
-      headers: auth,
-      body: JSON.stringify({
-        idempotencyKey: 's202_over_refund',
-        direction: 'income',
-        txKind: 'refund',
-        linkedTxId: origExp.id,
-        amountCents: 60_000,
-        categoryCode: 'lifestyle',
-        subCategoryName: '衣鞋',
-        occurredOn: '2026-12-03',
-        accountId: acc.id,
-        title: '超额退货',
-      }),
+    const previewRes = await app.request(`/api/v1/transactions/${novExp.id}/delete-preview`, { headers: auth });
+    expect(previewRes.status).toBe(200);
+    const previewJson = (await previewRes.json()) as {
+      transaction: { amountCents: number; budgetMonth: string; accountName: string };
+      impact: { blocked: boolean; accountBalanceImpact: string; accountBalanceDeltaCents: number };
+    };
+    expect(previewJson.transaction).toMatchObject({
+      amountCents: 10_000,
+      budgetMonth: '2026-11',
+      accountName: '主力借记卡',
     });
-    expect(overRef.status).toBe(400);
+    expect(previewJson.impact.blocked).toBe(false);
+    expect(previewJson.impact.accountBalanceImpact).toBe('restored_after_baseline');
+    expect(previewJson.impact.accountBalanceDeltaCents).toBe(10_000);
 
-    // Valid cross-month refund ¥500 arriving on 2026-12-03 -> cash back to ¥10,000, Nov flexible net spent drops to ¥0, Dec regular income stays ¥0
-    const refRes = await app.request('/api/v1/transactions', {
-      method: 'POST',
-      headers: auth,
-      body: JSON.stringify({
-        idempotencyKey: 's202_dec_refund_500',
-        direction: 'income',
-        txKind: 'refund',
-        linkedTxId: origExp.id,
-        amountCents: 50_000,
-        categoryCode: 'lifestyle',
-        subCategoryName: '衣鞋',
-        occurredOn: '2026-12-03',
-        accountId: acc.id,
-        title: '羽绒服退货退款',
-      }),
-    });
-    expect(refRes.status).toBe(201);
+    const delRes = await app.request(`/api/v1/transactions/${novExp.id}`, { method: 'DELETE', headers: auth });
+    expect(delRes.status).toBe(200);
+
+    const accAfterDel = (await (await app.request('/api/v1/accounts', { headers: auth })).json()) as {
+      totalSavingsCents: number;
+    };
+    expect(accAfterDel.totalSavingsCents).toBe(1_000_000); // Restored back to ¥10,000
 
     const novSum = (await (await app.request('/api/v1/finance/summary?month=2026-11', { headers: auth })).json()) as {
       buckets: Array<{ code: string; monthSpentCents: number }>;
@@ -386,86 +566,194 @@ describe('LIBERTY OS Stage 2 API Integration Suite (S2-01 ~ S2-08)', () => {
     };
     expect(decSum1.incomeSummary.monthCashflowIncomeCents).toBe(0);
 
-    // S2-03: 2026-12-05 advance ¥1,000 for business trip -> cash drops ¥10,000 -> ¥9,000, Dec budget spent = ¥0
+    // S2-02c: Expense BEFORE calibration baseline retains calibration balance on deletion
+    const octExp = (await (
+      await app.request('/api/v1/transactions', {
+        method: 'POST',
+        headers: auth,
+        body: JSON.stringify({
+          idempotencyKey: 's202_oct_before_base',
+          direction: 'expense',
+          amountCents: 5_000,
+          categoryCode: 'dining',
+          subCategoryName: '日常用餐',
+          occurredOn: '2026-10-15',
+          accountId: acc.id,
+          title: '校准前消费',
+        }),
+      })
+    ).json()) as { id: string };
+    const octDelJson = (await (
+      await app.request(`/api/v1/transactions/${octExp.id}`, { method: 'DELETE', headers: auth })
+    ).json()) as { impact: { accountBalanceImpact: string; accountBalanceDeltaCents: number } };
+    expect(octDelJson.impact.accountBalanceImpact).toBe('retained_calibration_baseline');
+    expect(octDelJson.impact.accountBalanceDeltaCents).toBe(0);
+
+    // S2-02d: Historical refund guard returns 409 and prevents duplicate offset
+    const histOrig = (await (
+      await app.request('/api/v1/transactions', {
+        method: 'POST',
+        headers: auth,
+        body: JSON.stringify({
+          idempotencyKey: 's202_hist_orig',
+          direction: 'expense',
+          amountCents: 8_000,
+          categoryCode: 'lifestyle',
+          subCategoryName: '衣鞋',
+          occurredOn: '2026-11-10',
+          accountId: acc.id,
+          title: '含历史退款原消费',
+        }),
+      })
+    ).json()) as { id: string };
+    await db.exec(
+      `INSERT INTO public.transactions
+        (id, ledger_id, user_id, direction, tx_kind, linked_tx_id, amount_cents, category_code, sub_category_name, bucket_code,
+         occurred_on, occurred_at, budget_month, account_id, title, source, scope, idempotency_key)
+       VALUES ('tx_hist_ref_01', $1, $2, 'income', 'refund', $3, 8000, 'lifestyle', '衣鞋', 'flexible',
+               '2026-11-18', '2026-11-18T12:00:00.000Z', '2026-11', $4, '历史退款', 'manual', 'personal', 'hist_ref_idem_01')`,
+      [session.ledger.id, session.user.id, histOrig.id, acc.id]
+    );
+    await db.exec(
+      `UPDATE public.monthly_budgets SET cached_spent_cents = GREATEST(0, cached_spent_cents - 8000)
+       WHERE ledger_id = $1 AND year_month = '2026-11' AND bucket_code = 'flexible'`,
+      [session.ledger.id]
+    );
+    const blockedDel = await app.request(`/api/v1/transactions/${histOrig.id}`, {
+      method: 'DELETE',
+      headers: auth,
+    });
+    expect(blockedDel.status).toBe(409);
+
+    // S2-03: Work advance must use dedicated 4 categories (交通/餐饮/用品/用工)
+    const badAdvRes = await app.request('/api/v1/transactions', {
+      method: 'POST',
+      headers: auth,
+      body: JSON.stringify({
+        idempotencyKey: 's203_bad_adv',
+        direction: 'expense',
+        txKind: 'advance_out',
+        amountCents: 10_000,
+        categoryCode: 'lifestyle',
+        subCategoryName: '衣鞋',
+        occurredOn: '2026-12-02',
+        accountId: acc.id,
+        title: '非法普通分类垫付',
+      }),
+    });
+    expect(badAdvRes.status).toBe(400);
+
+    // PRD Acceptance: Advance ¥100 (adv_transport) -> reimburse ¥60 -> convert remaining ¥40 to dining
     const advRes = await app.request('/api/v1/transactions', {
       method: 'POST',
       headers: auth,
       body: JSON.stringify({
-        idempotencyKey: 's203_adv_1000',
+        idempotencyKey: 's203_adv_100',
         direction: 'expense',
         txKind: 'advance_out',
-        amountCents: 100_000,
-        categoryCode: 'transport',
-        subCategoryName: '打车',
-        occurredOn: '2026-12-05',
+        advanceCategoryCode: 'adv_transport',
+        amountCents: 10_000,
+        occurredOn: '2026-12-02',
         accountId: acc.id,
-        title: '出差垫付机酒',
+        title: '客户拜访打车垫付',
       }),
     });
     expect(advRes.status).toBe(201);
-    const adv = (await advRes.json()) as { id: string };
+    const adv = (await advRes.json()) as { id: string; bucketCode: string; advanceCategoryCode: string };
+    expect(adv.bucketCode).toBe('advance');
+    expect(adv.advanceCategoryCode).toBe('adv_transport');
 
     const decSumBeforeReimb = (await (await app.request('/api/v1/finance/summary?month=2026-12', { headers: auth })).json()) as {
       monthlyExpenseReport: { itemizedExpenseCents: number };
-      pendingAdvances: Array<{ id: string; remainingCents: number }>;
+      pendingAdvances: Array<{ id: string; remainingCents: number; advanceCategoryCode: string; advanceCategoryName: string }>;
     };
     expect(decSumBeforeReimb.monthlyExpenseReport.itemizedExpenseCents).toBe(0);
-    expect(decSumBeforeReimb.pendingAdvances[0]?.remainingCents).toBe(100_000);
+    expect(decSumBeforeReimb.pendingAdvances[0]).toMatchObject({
+      remainingCents: 10_000,
+      advanceCategoryCode: 'adv_transport',
+      advanceCategoryName: '交通',
+    });
 
-    // Partial reimbursement ¥700 -> cash ¥9,000 -> ¥9,700, remaining ¥300
-    const reimb700 = await app.request(`/api/v1/transactions/${adv.id}/reimburse`, {
+    // Partial reimbursement ¥60 -> cash balance ¥9,900 -> ¥9,960, remaining ¥40
+    const reimb60 = await app.request(`/api/v1/transactions/${adv.id}/reimburse`, {
       method: 'POST',
       headers: auth,
       body: JSON.stringify({
-        idempotencyKey: 's203_reimb_700',
+        idempotencyKey: 's203_reimb_60',
         action: 'reimburse',
-        reimburseAmountCents: 70_000,
+        reimburseAmountCents: 6_000,
         receiveAccountId: acc.id,
-        occurredOn: '2026-12-12',
+        occurredOn: '2026-12-03',
       }),
     });
-    expect(reimb700.status).toBe(200);
+    expect(reimb60.status).toBe(200);
 
-    // Over-reimburse ¥400 (> remaining ¥300) must be rejected (400)
+    // Over-reimburse ¥50 (> remaining ¥40) must be rejected (400)
     const overReimb = await app.request(`/api/v1/transactions/${adv.id}/reimburse`, {
       method: 'POST',
       headers: auth,
       body: JSON.stringify({
-        idempotencyKey: 's203_over_reimb_400',
+        idempotencyKey: 's203_over_reimb_50',
         action: 'reimburse',
-        reimburseAmountCents: 40_000,
+        reimburseAmountCents: 5_000,
         receiveAccountId: acc.id,
-        occurredOn: '2026-12-13',
+        occurredOn: '2026-12-03',
       }),
     });
     expect(overReimb.status).toBe(400);
 
-    // Convert remaining ¥300 to personal expense -> Dec itemized expense becomes ¥300, cash balance stays ¥9,700 (zero double cash deduction!)
+    // Converting remainder WITHOUT normal expenseCategoryCode must be rejected (400)
+    const badConvRes = await app.request(`/api/v1/transactions/${adv.id}/reimburse`, {
+      method: 'POST',
+      headers: auth,
+      body: JSON.stringify({
+        idempotencyKey: 's203_bad_conv_no_cat',
+        action: 'convert_remainder_to_expense',
+      }),
+    });
+    expect(badConvRes.status).toBe(400);
+
+    // Convert remaining ¥40 to normal expense 'dining' -> Dec budget spent becomes ¥40, cash balance net -¥40 (no double deduction), advance_category_code preserved!
     const convRes = await app.request(`/api/v1/transactions/${adv.id}/reimburse`, {
       method: 'POST',
       headers: auth,
       body: JSON.stringify({
-        idempotencyKey: 's203_conv_300',
+        idempotencyKey: 's203_conv_40',
         action: 'convert_remainder_to_expense',
-        expenseCategoryCode: 'transport',
-        expenseSubCategoryName: '打车',
+        expenseCategoryCode: 'dining',
+        expenseSubCategoryName: '日常用餐',
       }),
     });
     expect(convRes.status).toBe(200);
+    const convJson = (await convRes.json()) as {
+      advanceCategoryCode: string;
+      expenseCategoryCode: string;
+      convertedExpenseCents: number;
+    };
+    expect(convJson.advanceCategoryCode).toBe('adv_transport');
+    expect(convJson.expenseCategoryCode).toBe('dining');
+    expect(convJson.convertedExpenseCents).toBe(4_000);
 
     const accAfter = (await (await app.request('/api/v1/accounts', { headers: auth })).json()) as {
       totalSavingsCents: number;
     };
-    expect(accAfter.totalSavingsCents).toBe(970_000); // ¥10,000 - ¥1,000 + ¥700 = ¥9,700
+    // ¥10,000 (initial) - ¥80 (histOrig) + ¥80 (histRef) - ¥100 (adv) + ¥60 (reimb) = ¥9,960 (net -¥40!)
+    expect(accAfter.totalSavingsCents).toBe(996_000);
 
     const decSumAfter = (await (await app.request('/api/v1/finance/summary?month=2026-12', { headers: auth })).json()) as {
       monthlyExpenseReport: { itemizedExpenseCents: number };
       incomeSummary: { monthCashflowIncomeCents: number };
       pendingAdvances: unknown[];
+      advanceHistory: Array<{ id: string; advanceCategoryCode: string; categoryCode: string }>;
     };
-    expect(decSumAfter.monthlyExpenseReport.itemizedExpenseCents).toBe(30_000); // ¥300
-    expect(decSumAfter.incomeSummary.monthCashflowIncomeCents).toBe(0); // reimbursement_in not counted as regular income
+    expect(decSumAfter.monthlyExpenseReport.itemizedExpenseCents).toBe(4_000); // ¥40
+    expect(decSumAfter.incomeSummary.monthCashflowIncomeCents).toBe(0);
     expect(decSumAfter.pendingAdvances).toHaveLength(0);
+    expect(decSumAfter.advanceHistory[0]).toMatchObject({
+      id: adv.id,
+      advanceCategoryCode: 'adv_transport',
+      categoryCode: 'dining',
+    });
 
     // Verify Admin 6-item reconciliation check passes 100%
     const adminHeader = await loginAdmin();
@@ -932,7 +1220,7 @@ describe('LIBERTY OS Stage 2 API Integration Suite (S2-01 ~ S2-08)', () => {
     expect(v3Gen.versionNo).toBe(3);
     expect(v3Gen.budgetSnapshot.buckets.find((b) => b.code === 'essential')?.ratioBp).toBe(4000);
 
-    // Adopt draft & verify Stage 2 voice entry modules + Admin reviews summary privacy
+    // Adopt draft -> saved in review record ONLY (zero inserts into retired goal_actions!)
     const adoptRes = await app.request(`/api/v1/ai/reviews/${v2Body.id}/adopt-draft`, {
       method: 'POST',
       headers: auth,
@@ -942,6 +1230,13 @@ describe('LIBERTY OS Stage 2 API Integration Suite (S2-01 ~ S2-08)', () => {
       }),
     });
     expect(adoptRes.status).toBe(200);
+    const adoptJson = (await adoptRes.json()) as { savedInReviewOnly: boolean };
+    expect(adoptJson.savedInReviewOnly).toBe(true);
+    const goalActRows = await db.query<{ cnt: number | string }>(
+      'SELECT count(*)::int AS cnt FROM public.goal_actions WHERE user_id = $1',
+      [session.user.id]
+    );
+    expect(Number(goalActRows[0]?.cnt ?? 0)).toBe(0);
 
     const simVoiceRes = await app.request('/api/v1/ai/voice-parse', {
       method: 'POST',

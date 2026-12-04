@@ -8,6 +8,12 @@ import {
   syncBootstrapConfig,
   yuanInputToCents,
 } from '../../services/api';
+import {
+  DEFAULT_EXPENSE_CATEGORY_CODE,
+  WORK_ADVANCE_CATEGORIES,
+  getWorkAdvanceCategoryByCode,
+} from '../../shared/index';
+import type { WorkAdvanceCategoryCode } from '../../shared/index';
 
 interface CategoryOption {
   code: string;
@@ -30,8 +36,12 @@ interface TransactionView {
   title: string;
   sub_category_name: string;
   direction: string;
+  txKind: string;
+  txKindLabel: string;
+  advanceCategoryName: string;
   source: string;
   occurredOnText: string;
+  budgetMonth: string;
   amountYuan: string;
 }
 
@@ -46,11 +56,43 @@ interface BucketProgressView {
   annualRolloverYuan: string;
 }
 
+interface AdvanceItemView {
+  id: string;
+  title: string;
+  occurredOn: string;
+  budgetMonth: string;
+  principalYuan: string;
+  reimbursedYuan: string;
+  convertedExpenseYuan: string;
+  remainingYuan: string;
+  remainingCents: number;
+  status: string;
+  statusLabel: string;
+  advanceCategoryCode: string;
+  advanceCategoryName: string;
+  convertedCategoryLabel: string;
+}
+
+interface DeletePreviewModalState {
+  txId: string;
+  title: string;
+  amountYuan: string;
+  accountName: string;
+  occurredOn: string;
+  budgetMonth: string;
+  summaryMessage: string;
+}
+
 const EXPENSE_FALLBACK_CATEGORIES: CategoryOption[] = [
   { code: 'dining', name: '餐饮', direction: 'expense', subCategories: ['日常用餐', '食材', '聚餐'] },
   { code: 'housing', name: '居住', direction: 'expense', subCategories: ['房租', '物业', '水电燃气'] },
   { code: 'transport', name: '交通', direction: 'expense', subCategories: ['公共交通', '打车', '用车'] },
-  { code: 'lifestyle', name: '生活与娱乐', direction: 'expense', subCategories: ['美妆', '衣鞋', '零食', '兴趣体验', '游戏', '数字内容'] },
+  {
+    code: 'lifestyle',
+    name: '生活与娱乐',
+    direction: 'expense',
+    subCategories: ['美妆', '衣鞋', '零食', '兴趣体验', '游戏', '数字内容'],
+  },
   { code: 'travel', name: '旅行', direction: 'expense', subCategories: ['交通', '住宿', '游玩'] },
   { code: 'homecoming', name: '回家探亲', direction: 'expense', subCategories: ['往返交通', '途中住宿'] },
   { code: 'insurance', name: '保险', direction: 'expense', subCategories: ['本人', '长辈'] },
@@ -64,24 +106,74 @@ const INCOME_CATEGORIES: CategoryOption[] = [
   { code: 'bonus', name: '奖金补贴', direction: 'income', subCategories: ['季度奖', '年终奖'] },
 ];
 
+const ADVANCE_STATUS_LABELS: Record<string, string> = {
+  pending: '待报销',
+  partial: '部分回款',
+  settled: '已全额报销',
+  converted_expense: '余款已转消费',
+};
+
+const TX_KIND_LABELS: Record<string, string> = {
+  regular: '',
+  advance_out: '工作垫付',
+  reimbursement_in: '报销回款',
+  refund: '历史退款',
+  family_transfer: '家庭分摊',
+  calibration_diff: '校准差额',
+};
+
+function resolveDefaultExpenseSelection(expenseList: CategoryOption[]): {
+  selectedCatIdx: number;
+  currentCategoryCode: string;
+  subCategoryOptions: string[];
+  selectedSubIdx: number;
+  diningUnavailableTip: string;
+} {
+  const diningIdx = expenseList.findIndex((c) => c.code === DEFAULT_EXPENSE_CATEGORY_CODE);
+  if (diningIdx >= 0) {
+    const cat = expenseList[diningIdx]!;
+    const defaultSubIdx = Math.max(0, cat.subCategories.indexOf('日常用餐'));
+    return {
+      selectedCatIdx: diningIdx,
+      currentCategoryCode: cat.code,
+      subCategoryOptions: cat.subCategories,
+      selectedSubIdx: defaultSubIdx,
+      diningUnavailableTip: '',
+    };
+  }
+  return {
+    selectedCatIdx: -1,
+    currentCategoryCode: '',
+    subCategoryOptions: [],
+    selectedSubIdx: 0,
+    diningUnavailableTip: '默认分类「餐饮」当前已停用，请手动选择其他可用支出分类',
+  };
+}
+
 Page({
   data: {
     selectedMonth: new Date().toISOString().slice(0, 7),
-    activeTab: 'entry' as 'entry' | 'accounts' | 'budgets' | 'import',
+    activeTab: 'entry' as 'entry' | 'advances' | 'accounts' | 'budgets' | 'import',
     voiceVisible: false,
 
+    // PRD §4: 仅保留 支出 / 收入 / 互转 / 工作垫付 4 项入口，下线独立退款入口
     direction: 'expense' as 'expense' | 'income' | 'self_transfer',
-    txKind: 'regular' as 'regular' | 'refund' | 'advance_out',
-    refundBudgetMonth: new Date().toISOString().slice(0, 7),
+    txKind: 'regular' as 'regular' | 'advance_out',
     amountYuan: '',
     occurredOn: new Date().toISOString().slice(0, 10),
     titleInput: '',
+
     expenseCategories: EXPENSE_FALLBACK_CATEGORIES,
     categoryOptions: EXPENSE_FALLBACK_CATEGORIES,
     selectedCatIdx: 0,
-    currentCategoryCode: 'dining',
+    currentCategoryCode: DEFAULT_EXPENSE_CATEGORY_CODE as string,
     subCategoryOptions: EXPENSE_FALLBACK_CATEGORIES[0]!.subCategories,
     selectedSubIdx: 0,
+    userPickedCategory: false,
+    diningUnavailableTip: '',
+
+    advanceCategories: WORK_ADVANCE_CATEGORIES.map((c) => ({ code: c.code, name: c.name })),
+    advanceCategoryCode: 'adv_transport' as WorkAdvanceCategoryCode,
 
     bonusPeriodOptions: ['2026-Q1', '2026-Q2', '2026-Q3', '2026-Q4', '2026'],
     selectedBonusIdx: 0,
@@ -108,6 +200,10 @@ Page({
     showLumpCalibratePromptModal: false,
     lastSavedLumpResidualYuan: '0.00',
 
+    // Original Payment Deletion Confirmation Modal (PRD §4)
+    deletePreview: null as DeletePreviewModalState | null,
+    deletingTx: false,
+
     newAccName: '',
     accTypeLabels: ['银行储蓄卡', '现金账户'],
     newAccTypeIdx: 0,
@@ -127,18 +223,21 @@ Page({
     annualIncomeYuan: '0.00',
     gameBudgetText: '',
     bucketProgress: [] as BucketProgressView[],
-    pendingAdvances: [] as Array<{
-      id: string;
-      title: string;
-      occurredOn: string;
-      principalYuan: string;
-      reimbursedYuan: string;
-      remainingYuan: string;
-    }>,
+
+    pendingAdvances: [] as AdvanceItemView[],
+    advanceHistory: [] as AdvanceItemView[],
+    totalPendingAdvanceYuan: '0.00',
+
     settlingAdvanceId: '',
     settlingAdvanceTitle: '',
+    settlingAdvanceCatName: '',
     settlingRemainingYuan: '0.00',
     reimburseInputYuan: '',
+    reimburseAccIdx: 0,
+    convertCatIdx: 0,
+    convertSubOptions: EXPENSE_FALLBACK_CATEGORIES[0]!.subCategories,
+    convertSubIdx: 0,
+
     lumpMode: 'full' as 'full' | 'diff',
     lumpTotalInputYuan: '',
     lumpPreviewDiffYuan: '0.00',
@@ -169,11 +268,29 @@ Page({
       | undefined;
     tabBar?.setData?.({ selected: 1, hidden: Boolean(this.data.voiceVisible) });
     const jumpTab = wx.getStorageSync('liberty_finance_initial_tab');
-    if (jumpTab === 'accounts' || jumpTab === 'import') {
+    if (jumpTab === 'accounts' || jumpTab === 'import' || jumpTab === 'advances') {
       wx.removeStorageSync('liberty_finance_initial_tab');
       this.setData({ activeTab: jumpTab });
     }
     void this.onReloadAll();
+  },
+
+  noop() {
+    // Prevent modal backdrop click-through
+  },
+
+  applyDefaultExpenseCategory(expenseList?: CategoryOption[]) {
+    const list = expenseList ?? this.data.expenseCategories;
+    const sel = resolveDefaultExpenseSelection(list);
+    this.setData({
+      categoryOptions: list,
+      selectedCatIdx: sel.selectedCatIdx,
+      currentCategoryCode: sel.currentCategoryCode,
+      subCategoryOptions: sel.subCategoryOptions,
+      selectedSubIdx: sel.selectedSubIdx,
+      diningUnavailableTip: sel.diningUnavailableTip,
+      userPickedCategory: false,
+    });
   },
 
   async onReloadAll() {
@@ -187,16 +304,31 @@ Page({
           direction: 'expense',
           subCategories: Array.isArray(c.sub_categories) ? c.sub_categories : ['默认子类'],
         }));
-      const activePool = this.data.direction === 'income' ? INCOME_CATEGORIES : mappedExpense;
-      const first = activePool[0]!;
-      this.setData({
-        expenseCategories: mappedExpense,
-        categoryOptions: activePool,
-        selectedCatIdx: 0,
-        currentCategoryCode: first.code,
-        subCategoryOptions: first.subCategories,
-        selectedSubIdx: 0,
-      });
+
+      this.setData({ expenseCategories: mappedExpense });
+
+      if (this.data.direction === 'expense' && this.data.txKind === 'regular') {
+        if (this.data.userPickedCategory && this.data.currentCategoryCode) {
+          const keepIdx = mappedExpense.findIndex((c) => c.code === this.data.currentCategoryCode);
+          if (keepIdx >= 0) {
+            const cat = mappedExpense[keepIdx]!;
+            const nextSubIdx = Math.min(this.data.selectedSubIdx, Math.max(0, cat.subCategories.length - 1));
+            this.setData({
+              categoryOptions: mappedExpense,
+              selectedCatIdx: keepIdx,
+              subCategoryOptions: cat.subCategories,
+              selectedSubIdx: nextSubIdx,
+              diningUnavailableTip: '',
+            });
+          } else {
+            this.applyDefaultExpenseCategory(mappedExpense);
+          }
+        } else {
+          this.applyDefaultExpenseCategory(mappedExpense);
+        }
+      } else if (this.data.direction === 'income') {
+        this.setData({ categoryOptions: INCOME_CATEGORIES, diningUnavailableTip: '' });
+      }
     }
 
     await Promise.all([this.loadAccounts(), this.loadTransactions(), this.loadFinanceSummary()]);
@@ -236,8 +368,11 @@ Page({
           title: string;
           sub_category_name: string;
           direction: string;
+          tx_kind?: string;
+          advance_category_name?: string | null;
           source: string;
           occurred_on: string;
+          budget_month: string;
           amount_cents: number;
         }>;
         monthlyLumpSum: { residual_cents: number } | null;
@@ -245,15 +380,22 @@ Page({
 
       const residual = res.monthlyLumpSum ? Number(res.monthlyLumpSum.residual_cents) : 0;
       this.setData({
-        transactions: res.transactions.map((t) => ({
-          id: t.id,
-          title: t.title,
-          sub_category_name: t.sub_category_name,
-          direction: t.direction,
-          source: t.source,
-          occurredOnText: String(t.occurred_on).slice(0, 10),
-          amountYuan: centsToYuanText(Number(t.amount_cents)),
-        })),
+        transactions: res.transactions.map((t) => {
+          const kind = t.tx_kind || 'regular';
+          return {
+            id: t.id,
+            title: t.title,
+            sub_category_name: t.sub_category_name,
+            direction: t.direction,
+            txKind: kind,
+            txKindLabel: TX_KIND_LABELS[kind] ?? '',
+            advanceCategoryName: t.advance_category_name ?? '',
+            source: t.source,
+            occurredOnText: String(t.occurred_on).slice(0, 10),
+            budgetMonth: t.budget_month,
+            amountYuan: centsToYuanText(Number(t.amount_cents)),
+          };
+        }),
         hasActiveLumpSum: residual > 0,
         lumpResidualYuan: centsToYuanText(residual),
       });
@@ -291,14 +433,63 @@ Page({
           id: string;
           title: string;
           occurredOn: string;
+          budgetMonth: string;
           principalCents: number;
           reimbursedCents: number;
+          convertedExpenseCents?: number;
           remainingCents: number;
+          status: string;
+          advanceCategoryCode?: string | null;
+          advanceCategoryName?: string;
+          categoryName?: string;
+          subCategoryName?: string;
+        }>;
+        advanceHistory?: Array<{
+          id: string;
+          title: string;
+          occurredOn: string;
+          budgetMonth: string;
+          principalCents: number;
+          reimbursedCents: number;
+          convertedExpenseCents?: number;
+          remainingCents: number;
+          status: string;
+          advanceCategoryCode?: string | null;
+          advanceCategoryName?: string;
+          categoryName?: string;
+          subCategoryName?: string;
         }>;
       }>({ path: `/finance/summary?month=${this.data.selectedMonth}` });
 
       const itemizedCents = Number(res.monthlyExpenseReport.itemizedExpenseCents);
       const residualCents = Number(res.monthlyExpenseReport.lumpSumResidualCents);
+
+      const mapAdvance = (
+        a: NonNullable<typeof res.pendingAdvances>[number]
+      ): AdvanceItemView => ({
+        id: a.id,
+        title: a.title,
+        occurredOn: a.occurredOn,
+        budgetMonth: a.budgetMonth,
+        principalYuan: centsToYuanText(a.principalCents),
+        reimbursedYuan: centsToYuanText(a.reimbursedCents),
+        convertedExpenseYuan: centsToYuanText(a.convertedExpenseCents ?? 0),
+        remainingYuan: centsToYuanText(a.remainingCents),
+        remainingCents: a.remainingCents,
+        status: a.status,
+        statusLabel: ADVANCE_STATUS_LABELS[a.status] ?? a.status,
+        advanceCategoryCode: a.advanceCategoryCode ?? '',
+        advanceCategoryName: a.advanceCategoryName ?? '工作垫付',
+        convertedCategoryLabel:
+          a.status === 'converted_expense'
+            ? `${a.categoryName ?? ''} · ${a.subCategoryName ?? ''}`
+            : '',
+      });
+
+      const pendingAdvances = (res.pendingAdvances ?? []).map(mapAdvance);
+      const advanceHistory = (res.advanceHistory ?? []).map(mapAdvance);
+      const totalPendingCents = pendingAdvances.reduce((s, a) => s + a.remainingCents, 0);
+
       this.setData({
         lumpMode: res.monthlyExpenseReport.supplementMode === 'diff' ? 'diff' : this.data.lumpMode,
         itemizedExpenseCents: itemizedCents,
@@ -324,14 +515,9 @@ Page({
           yearSpentYuan: centsToYuanText(b.yearCumulativeSpentCents),
           annualRolloverYuan: centsToYuanText(b.annualRolloverCents),
         })),
-        pendingAdvances: (res.pendingAdvances ?? []).map((a) => ({
-          id: a.id,
-          title: a.title,
-          occurredOn: a.occurredOn,
-          principalYuan: centsToYuanText(a.principalCents),
-          reimbursedYuan: centsToYuanText(a.reimbursedCents),
-          remainingYuan: centsToYuanText(a.remainingCents),
-        })),
+        pendingAdvances,
+        advanceHistory,
+        totalPendingAdvanceYuan: centsToYuanText(totalPendingCents),
       });
     } catch {
       // handled globally
@@ -344,8 +530,14 @@ Page({
   },
 
   onSwitchSubTab(e: WechatMiniprogram.BaseEvent) {
-    const tab = (e.currentTarget.dataset as { tab: 'entry' | 'accounts' | 'budgets' | 'import' }).tab;
+    const tab = (
+      e.currentTarget.dataset as { tab: 'entry' | 'advances' | 'accounts' | 'budgets' | 'import' }
+    ).tab;
     this.setData({ activeTab: tab });
+  },
+
+  onJumpToAdvancesTab() {
+    this.setData({ activeTab: 'advances' });
   },
 
   onOpenVoice() {
@@ -357,39 +549,49 @@ Page({
 
   onDirectionTap(e: WechatMiniprogram.BaseEvent) {
     const dir = (e.currentTarget.dataset as { dir: 'expense' | 'income' | 'self_transfer' }).dir;
-    const pool = dir === 'income' ? INCOME_CATEGORIES : this.data.expenseCategories;
-    const first = pool[0]!;
+    if (dir === 'expense') {
+      this.setData({ direction: 'expense', txKind: 'regular', aiAdviceReason: '' });
+      // PRD §4: 从收入/互转/工作垫付切回普通支出时，重新默认选中「餐饮」
+      this.applyDefaultExpenseCategory();
+      return;
+    }
+    if (dir === 'income') {
+      const first = INCOME_CATEGORIES[0]!;
+      this.setData({
+        direction: 'income',
+        txKind: 'regular',
+        categoryOptions: INCOME_CATEGORIES,
+        selectedCatIdx: 0,
+        currentCategoryCode: first.code,
+        subCategoryOptions: first.subCategories,
+        selectedSubIdx: 0,
+        diningUnavailableTip: '',
+        aiAdviceReason: '',
+      });
+      return;
+    }
     this.setData({
-      direction: dir,
+      direction: 'self_transfer',
       txKind: 'regular',
-      categoryOptions: pool,
-      selectedCatIdx: 0,
-      currentCategoryCode: first.code,
-      subCategoryOptions: first.subCategories,
-      selectedSubIdx: 0,
+      diningUnavailableTip: '',
       aiAdviceReason: '',
     });
   },
 
-  onTxKindTap(e: WechatMiniprogram.BaseEvent) {
-    const kind = (e.currentTarget.dataset as { kind: 'regular' | 'refund' | 'advance_out' }).kind;
-    const nextDir = kind === 'refund' ? 'income' : 'expense';
-    const pool = this.data.expenseCategories;
-    const first = pool[0]!;
+  onSelectAdvanceEntry() {
     this.setData({
-      txKind: kind,
-      direction: nextDir,
-      categoryOptions: pool,
-      selectedCatIdx: 0,
-      currentCategoryCode: first.code,
-      subCategoryOptions: first.subCategories,
-      selectedSubIdx: 0,
+      txKind: 'advance_out',
+      direction: 'expense',
+      advanceCategoryCode: 'adv_transport',
+      diningUnavailableTip: '',
       aiAdviceReason: '',
+      isSubscription: false,
     });
   },
 
-  onRefundMonthChange(e: WechatMiniprogram.PickerChange) {
-    this.setData({ refundBudgetMonth: String(e.detail.value) });
+  onSelectAdvanceCategory(e: WechatMiniprogram.BaseEvent) {
+    const code = (e.currentTarget.dataset as { code: WorkAdvanceCategoryCode }).code;
+    this.setData({ advanceCategoryCode: code });
   },
 
   onAmountInput(e: WechatMiniprogram.Input) {
@@ -401,14 +603,15 @@ Page({
   onTitleInput(e: WechatMiniprogram.Input) {
     const val = e.detail.value;
     this.setData({ titleInput: val });
-    if (val.trim().length >= 2 && this.data.direction === 'expense') {
+    if (val.trim().length >= 2 && this.data.direction === 'expense' && this.data.txKind === 'regular') {
       void this.triggerAiClassify(val.trim());
     }
   },
 
   async triggerAiClassify(title: string) {
     try {
-      const cat = this.data.categoryOptions[this.data.selectedCatIdx];
+      const cat =
+        this.data.selectedCatIdx >= 0 ? this.data.categoryOptions[this.data.selectedCatIdx] : undefined;
       const res = await requestApi<{
         status: 'clear' | 'ambiguous' | 'conflict';
         suggestedCategoryCode: string;
@@ -443,6 +646,8 @@ Page({
         currentCategoryCode: cat.code,
         subCategoryOptions: cat.subCategories,
         selectedSubIdx: subIdx,
+        userPickedCategory: true,
+        diningUnavailableTip: '',
         aiAdviceStatus: 'clear',
       });
     }
@@ -457,14 +662,16 @@ Page({
       currentCategoryCode: cat.code,
       subCategoryOptions: cat.subCategories,
       selectedSubIdx: 0,
+      userPickedCategory: true,
+      diningUnavailableTip: '',
     });
-    if (this.data.titleInput.trim().length >= 2 && this.data.direction === 'expense') {
+    if (this.data.titleInput.trim().length >= 2 && this.data.direction === 'expense' && this.data.txKind === 'regular') {
       void this.triggerAiClassify(this.data.titleInput.trim());
     }
   },
 
   onSubCategoryChange(e: WechatMiniprogram.PickerChange) {
-    this.setData({ selectedSubIdx: Number(e.detail.value) });
+    this.setData({ selectedSubIdx: Number(e.detail.value), userPickedCategory: true });
   },
   onBonusPeriodChange(e: WechatMiniprogram.PickerChange) {
     this.setData({ selectedBonusIdx: Number(e.detail.value) });
@@ -492,6 +699,14 @@ Page({
       wx.showToast({ title: '请先在「账户校准」页签添加账户', icon: 'none' });
       return;
     }
+    if (
+      this.data.direction === 'expense' &&
+      this.data.txKind === 'regular' &&
+      (this.data.selectedCatIdx < 0 || !this.data.currentCategoryCode)
+    ) {
+      wx.showToast({ title: '请选择一个可用的支出分类', icon: 'none' });
+      return;
+    }
     if (this.data.direction === 'expense' && this.data.txKind === 'regular' && this.data.hasActiveLumpSum) {
       this.setData({ showLumpDedupeModal: true });
       return;
@@ -514,9 +729,17 @@ Page({
 
   async submitTransaction(deductFromLumpSum: boolean) {
     const acc = this.data.accounts[this.data.selectedAccIdx];
-    const cat = this.data.categoryOptions[this.data.selectedCatIdx];
+    if (!acc) return;
+
+    const isAdvance = this.data.txKind === 'advance_out';
+    const isSelfTransfer = this.data.direction === 'self_transfer';
+    const cat = this.data.selectedCatIdx >= 0 ? this.data.categoryOptions[this.data.selectedCatIdx] : undefined;
     const sub = this.data.subCategoryOptions[this.data.selectedSubIdx] ?? '默认子类';
-    if (!acc || !cat) return;
+
+    if (!isAdvance && !isSelfTransfer && !cat) {
+      wx.showToast({ title: '请选择记账分类', icon: 'none' });
+      return;
+    }
 
     try {
       await requestApi({
@@ -527,30 +750,41 @@ Page({
           direction: this.data.direction,
           txKind: this.data.txKind,
           amountCents: yuanInputToCents(this.data.amountYuan),
-          categoryCode: this.data.direction === 'self_transfer' ? 'lifestyle' : cat.code,
-          subCategoryName: this.data.direction === 'self_transfer' ? '账户互转' : sub,
+          advanceCategoryCode: isAdvance ? this.data.advanceCategoryCode : null,
+          categoryCode: isAdvance ? '' : isSelfTransfer ? 'transfer' : cat!.code,
+          subCategoryName: isAdvance ? '' : isSelfTransfer ? '账户互转' : sub,
           occurredOn: this.data.occurredOn,
-          budgetMonth: this.data.txKind === 'refund' ? this.data.refundBudgetMonth : undefined,
           bonusPeriod:
-            this.data.direction === 'income' && this.data.txKind === 'regular' && cat.code === 'bonus'
+            this.data.direction === 'income' && !isAdvance && cat?.code === 'bonus'
               ? this.data.bonusPeriodOptions[this.data.selectedBonusIdx]
               : null,
           accountId: acc.id,
-          counterpartyAccountId:
-            this.data.direction === 'self_transfer'
-              ? (this.data.accounts[this.data.counterpartyAccIdx]?.id ?? null)
-              : null,
+          counterpartyAccountId: isSelfTransfer
+            ? (this.data.accounts[this.data.counterpartyAccIdx]?.id ?? null)
+            : null,
           title: this.data.titleInput.trim(),
           source: 'manual',
           deductFromLumpSum,
           subscription:
-            this.data.direction === 'expense' && this.data.isSubscription
+            this.data.direction === 'expense' && !isAdvance && this.data.isSubscription
               ? { cycle: this.data.cycleCodes[this.data.selectedCycleIdx] ?? 'yearly' }
               : null,
         },
       });
-      this.setData({ amountYuan: '', titleInput: '', aiAdviceReason: '', txKind: 'regular' });
-      wx.showToast({ title: '记账成功', icon: 'success' });
+
+      this.setData({
+        amountYuan: '',
+        titleInput: '',
+        aiAdviceReason: '',
+        isSubscription: false,
+      });
+
+      // PRD §4: 保存普通支出后新建下一笔自动重置回默认分类「餐饮」
+      if (this.data.direction === 'expense' && !isAdvance) {
+        this.applyDefaultExpenseCategory();
+      }
+
+      wx.showToast({ title: isAdvance ? '垫付已记入台账' : '记账成功', icon: 'success' });
       await this.onReloadAll();
     } catch (err) {
       wx.showToast({ title: err instanceof Error ? err.message : '保存失败', icon: 'none' });
@@ -558,12 +792,33 @@ Page({
   },
 
   onOpenSettleAdvance(e: WechatMiniprogram.BaseEvent) {
-    const ds = e.currentTarget.dataset as { id: string; title: string; rem: string };
+    const ds = e.currentTarget.dataset as {
+      id: string;
+      title: string;
+      rem: string;
+      advcode?: string;
+      advname?: string;
+    };
+    const advDef = getWorkAdvanceCategoryByCode(ds.advcode);
+    const list = this.data.expenseCategories;
+    let defaultIdx = advDef
+      ? list.findIndex((c) => c.code === advDef.defaultPersonalCategoryCode)
+      : list.findIndex((c) => c.code === DEFAULT_EXPENSE_CATEGORY_CODE);
+    if (defaultIdx < 0) defaultIdx = 0;
+    const pickedCat = list[defaultIdx];
+    const subList = pickedCat?.subCategories ?? ['日常用餐'];
+    const defaultSubIdx = advDef ? Math.max(0, subList.indexOf(advDef.defaultPersonalSubCategory)) : 0;
+
     this.setData({
       settlingAdvanceId: ds.id,
       settlingAdvanceTitle: ds.title,
+      settlingAdvanceCatName: ds.advname ?? '工作垫付',
       settlingRemainingYuan: ds.rem,
       reimburseInputYuan: ds.rem,
+      reimburseAccIdx: this.data.selectedAccIdx,
+      convertCatIdx: defaultIdx,
+      convertSubOptions: subList,
+      convertSubIdx: defaultSubIdx,
     });
   },
 
@@ -573,6 +828,22 @@ Page({
 
   onReimburseInput(e: WechatMiniprogram.Input) {
     this.setData({ reimburseInputYuan: e.detail.value });
+  },
+  onReimburseAccChange(e: WechatMiniprogram.PickerChange) {
+    this.setData({ reimburseAccIdx: Number(e.detail.value) });
+  },
+  onConvertCatChange(e: WechatMiniprogram.PickerChange) {
+    const idx = Number(e.detail.value);
+    const cat = this.data.expenseCategories[idx];
+    if (!cat) return;
+    this.setData({
+      convertCatIdx: idx,
+      convertSubOptions: cat.subCategories,
+      convertSubIdx: 0,
+    });
+  },
+  onConvertSubChange(e: WechatMiniprogram.PickerChange) {
+    this.setData({ convertSubIdx: Number(e.detail.value) });
   },
 
   async onConfirmReimburseArrival() {
@@ -589,7 +860,7 @@ Page({
           idempotencyKey: `reimb_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
           action: 'reimburse',
           reimburseAmountCents: cents,
-          receiveAccountId: this.data.accounts[this.data.selectedAccIdx]?.id,
+          receiveAccountId: this.data.accounts[this.data.reimburseAccIdx]?.id,
           occurredOn: new Date().toISOString().slice(0, 10),
         },
       });
@@ -602,6 +873,12 @@ Page({
   },
 
   async onConvertRemainderToExpense() {
+    const targetCat = this.data.expenseCategories[this.data.convertCatIdx];
+    if (!targetCat) {
+      wx.showToast({ title: '请选择一个普通支出分类', icon: 'none' });
+      return;
+    }
+    const targetSub = this.data.convertSubOptions[this.data.convertSubIdx] ?? targetCat.subCategories[0] ?? targetCat.name;
     try {
       await requestApi({
         path: `/transactions/${this.data.settlingAdvanceId}/reimburse`,
@@ -609,23 +886,78 @@ Page({
         data: {
           idempotencyKey: `conv_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
           action: 'convert_remainder_to_expense',
+          expenseCategoryCode: targetCat.code,
+          expenseSubCategoryName: targetSub,
         },
       });
       this.setData({ settlingAdvanceId: '' });
-      wx.showToast({ title: '未报销差额已转支出', icon: 'success' });
+      wx.showToast({ title: `余款已转入「${targetCat.name}」支出`, icon: 'success' });
       await this.onReloadAll();
     } catch (err) {
       wx.showToast({ title: err instanceof Error ? err.message : '转换失败', icon: 'none' });
     }
   },
 
+  // PRD §4: 原付款删除前必须拉取并核对金额、资金账户、月份与余额基准/补录余款影响
   async onDeleteTx(e: WechatMiniprogram.BaseEvent) {
     const id = (e.currentTarget.dataset as { id: string }).id;
     try {
-      await requestApi({ path: `/transactions/${id}`, method: 'DELETE' });
-      wx.showToast({ title: '已删除', icon: 'success' });
+      const preview = await requestApi<{
+        transaction: {
+          id: string;
+          title: string;
+          amountCents: number;
+          occurredOn: string;
+          budgetMonth: string;
+          accountName: string;
+        };
+        impact: {
+          blocked: boolean;
+          blockMessage: string | null;
+          summaryMessage: string;
+        };
+      }>({ path: `/transactions/${id}/delete-preview` });
+
+      if (preview.impact.blocked) {
+        wx.showModal({
+          title: '无法直接删除原付款',
+          content: preview.impact.blockMessage || '该笔原付款已关联历史跨月退款，不可重复冲减。',
+          showCancel: false,
+        });
+        return;
+      }
+
+      this.setData({
+        deletePreview: {
+          txId: preview.transaction.id,
+          title: preview.transaction.title,
+          amountYuan: centsToYuanText(preview.transaction.amountCents),
+          accountName: preview.transaction.accountName,
+          occurredOn: preview.transaction.occurredOn,
+          budgetMonth: preview.transaction.budgetMonth,
+          summaryMessage: preview.impact.summaryMessage,
+        },
+      });
+    } catch (err) {
+      wx.showToast({ title: err instanceof Error ? err.message : '读取删除预览失败', icon: 'none' });
+    }
+  },
+
+  onCloseDeleteModal() {
+    this.setData({ deletePreview: null, deletingTx: false });
+  },
+
+  async onConfirmDeleteTx() {
+    const preview = this.data.deletePreview;
+    if (!preview || this.data.deletingTx) return;
+    this.setData({ deletingTx: true });
+    try {
+      await requestApi({ path: `/transactions/${preview.txId}`, method: 'DELETE' });
+      this.setData({ deletePreview: null, deletingTx: false });
+      wx.showToast({ title: '原付款已删除并回退对应月统计', icon: 'none' });
       await this.onReloadAll();
     } catch (err) {
+      this.setData({ deletingTx: false });
       wx.showToast({ title: err instanceof Error ? err.message : '删除失败', icon: 'none' });
     }
   },
@@ -772,7 +1104,6 @@ Page({
       await Promise.all([this.loadTransactions(), this.loadFinanceSummary()]);
 
       if (res.residualCents > 0) {
-        // Step 2 of PRD closed loop: pop up explicit prompt guiding user to Account Calibration
         this.setData({
           showLumpCalibratePromptModal: true,
           lastSavedLumpResidualYuan: centsToYuanText(res.residualCents),
@@ -832,7 +1163,8 @@ Page({
         if (lower.endsWith('.zip')) {
           wx.showModal({
             title: '请先在本机解压账单压缩包',
-            content: '微信/支付宝导出的加密 .zip 请先在手机文件管理中用解压码解压为 .csv 或 .xlsx，发送至『文件传输助手』后再选择。',
+            content:
+              '微信/支付宝导出的加密 .zip 请先在手机文件管理中用解压码解压为 .csv 或 .xlsx，发送至『文件传输助手』后再选择。',
             showCancel: false,
           });
           return;

@@ -310,3 +310,118 @@ export function computeAdvanceSettlementUpdate(params: {
     nextStatus: nextRemaining === 0 ? 'settled' : 'partial',
   };
 }
+
+export type OriginalPaymentBalanceImpact =
+  | 'restored_after_baseline'
+  | 'retained_calibration_baseline'
+  | 'pending_initial_account'
+  | 'no_balance_change';
+
+export interface OriginalPaymentDeletionImpact {
+  blocked: boolean;
+  blockCode: 'HISTORICAL_REFUND_ALREADY_APPLIED' | null;
+  blockMessage: string | null;
+  budgetMonth: string;
+  restoresBudgetSpentCents: number;
+  restoresLumpSumResidualCents: number;
+  accountBalanceImpact: OriginalPaymentBalanceImpact;
+  accountBalanceDeltaCents: number;
+  summaryMessage: string;
+}
+
+/**
+ * PRD §4 原付款删除规则（替代原跨月全额退款独立入口）：
+ * - 已关联历史跨月退款（tx_kind = 'refund'）的原付款，禁止重复删除冲减；
+ * - 删除原付款仅回退原发生月逐笔支出与预算已用额，不在退款当月产生收入；
+ * - 原付款晚于账户最近余额基准时间时恢复资金账户余额；早于或等于已确认校准基准时保留校准基准；
+ * - 若该笔原付款曾从当月月底补录余款扣减，删除后同步恢复对应补录余款。
+ */
+export function evaluateOriginalPaymentDeletionImpact(params: {
+  direction: 'income' | 'expense' | 'self_transfer';
+  txKind: TransactionKind;
+  amountCents: number;
+  occurredAt: string;
+  budgetMonth: string;
+  deductedLumpSumCents?: number;
+  hasHistoricalRefund: boolean;
+  account: Pick<AccountSnapshot, 'pendingInitial' | 'baselineAt'> | null;
+}): OriginalPaymentDeletionImpact {
+  const deductedLumpSum = Math.max(0, Math.round(params.deductedLumpSumCents ?? 0));
+
+  if (params.hasHistoricalRefund) {
+    return {
+      blocked: true,
+      blockCode: 'HISTORICAL_REFUND_ALREADY_APPLIED',
+      blockMessage: '该笔原付款已关联历史跨月退款记录，为防止预算与账面余额重复冲减，不可直接删除原付款。',
+      budgetMonth: params.budgetMonth,
+      restoresBudgetSpentCents: 0,
+      restoresLumpSumResidualCents: 0,
+      accountBalanceImpact: 'no_balance_change',
+      accountBalanceDeltaCents: 0,
+      summaryMessage: '已关联历史退款记录，系统已阻断重复删除冲减。',
+    };
+  }
+
+  const restoresBudgetSpentCents =
+    params.direction === 'expense' && params.txKind === 'regular' ? params.amountCents : 0;
+
+  let accountBalanceImpact: OriginalPaymentBalanceImpact = 'no_balance_change';
+  let accountBalanceDeltaCents = 0;
+
+  if (!params.account || params.account.pendingInitial) {
+    accountBalanceImpact = 'pending_initial_account';
+    accountBalanceDeltaCents = 0;
+  } else {
+    const baselineMs =
+      params.account.baselineAt === null ? null : toComparableEpochMs(params.account.baselineAt);
+    const txMs = toComparableEpochMs(params.occurredAt);
+    const isAfterBaseline = baselineMs === null ? true : txMs > baselineMs;
+
+    if (!isAfterBaseline) {
+      accountBalanceImpact = 'retained_calibration_baseline';
+      accountBalanceDeltaCents = 0;
+    } else {
+      accountBalanceImpact = 'restored_after_baseline';
+      if (params.direction === 'expense') {
+        accountBalanceDeltaCents = params.amountCents;
+      } else if (params.direction === 'income') {
+        accountBalanceDeltaCents = -params.amountCents;
+      } else {
+        accountBalanceDeltaCents = params.amountCents;
+      }
+    }
+  }
+
+  const parts: string[] = [];
+  if (restoresBudgetSpentCents > 0) {
+    parts.push(`回退 ${params.budgetMonth} 月逐笔支出与预算已用额，且不在其他月份新增收入`);
+  }
+  if (deductedLumpSum > 0) {
+    parts.push(`恢复 ${params.budgetMonth} 月底补录余款 ¥${(deductedLumpSum / 100).toFixed(2)}`);
+  }
+  if (accountBalanceImpact === 'restored_after_baseline') {
+    parts.push(
+      params.direction === 'expense'
+        ? '该笔付款晚于余额基准，删除后将恢复对应资金账户余额'
+        : params.direction === 'income'
+          ? '该笔收入晚于余额基准，删除后将扣回对应资金账户余额'
+          : '该笔互转晚于余额基准，删除后将撤销两账户转出与转入变动'
+    );
+  } else if (accountBalanceImpact === 'retained_calibration_baseline') {
+    parts.push('该笔流水早于或等于账户最近余额校准基准，删除后保留已确认校准余额不变');
+  } else if (accountBalanceImpact === 'pending_initial_account') {
+    parts.push('关联账户处于待补期初状态，删除后不会影响已确认储蓄汇总');
+  }
+
+  return {
+    blocked: false,
+    blockCode: null,
+    blockMessage: null,
+    budgetMonth: params.budgetMonth,
+    restoresBudgetSpentCents,
+    restoresLumpSumResidualCents: deductedLumpSum,
+    accountBalanceImpact,
+    accountBalanceDeltaCents,
+    summaryMessage: parts.join('；') || '删除后将移除该笔流水。',
+  };
+}

@@ -3,63 +3,65 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>LIBERTY OS · 微信小程序端交互原型</title>
+  <title>LIBERTY OS · 微信小程序端交互原型（2026-12-04 PRD 对齐版）</title>
   <link rel="stylesheet" href="./assets/tokens.css" />
   <link rel="stylesheet" href="./assets/miniprogram.css" />
 </head>
 <body>
   <div class="mp-workbench">
-    <aside class="mp-sidebar" aria-label="原型演示控制台">
+    <aside class="mp-sidebar" aria-label="原型演示工作台">
       <div class="wb-top">
-        <span class="wb-brand">LIBERTY · 小程序原型</span>
+        <span class="wb-brand" id="wb-brand-logo">LIBERTY · 小程序原型</span>
         <a class="btn btn-sm" href="./index.html">总览</a>
       </div>
 
       <div class="callout callout-brand" style="font-size:11.5px;">
-        <strong>C 端边界：</strong>仅制作微信小程序，仅保留微信原生登录（无手机号/短信），<strong>不引入微信支付</strong>；语音识别采用 <strong>Gemini</strong>，拆卡与纠错采用<strong>智谱 GLM</strong>。
+        <strong>2026-12-04 修订重点：</strong><br />
+        • <strong>目标树：</strong>新增「用金额量化」开关与<strong>19. 月度目标日历</strong>（季度/年度按有效日期并集去重，退出行动溯源清单）<br />
+        • <strong>财务中心：</strong>普通支出默认<strong>餐饮</strong>；工作垫付限<strong>交通/餐饮/用品/用工</strong>；下线独立退款，改按<strong>原付款删除</strong>口径<br />
+        • <strong>语音快记：</strong>智谱 ASR 主 + 腾讯云一句话识别备（私有桶 <code>voice</code> 1h 签名），抽屉打开自动隐藏底栏
       </div>
 
       <div>
         <p class="wb-section-title">数据视角切换</p>
         <div class="seg-control" id="scope-switch">
-          <button type="button" class="seg-btn active" data-scope="personal">个人视角</button>
-          <button type="button" class="seg-btn" data-scope="family">家庭视角</button>
+          <button type="button" class="seg-btn active" data-scope="personal">个人账本</button>
+          <button type="button" class="seg-btn" data-scope="family">家庭视图</button>
         </div>
       </div>
 
       <div>
-        <p class="wb-section-title">交付阶段预览</p>
+        <p class="wb-section-title">阶段范围切换（默认二期现行目标）</p>
         <div class="seg-control seg-3" id="stage-switch">
-          <button type="button" class="seg-btn" data-stage="1">第一阶段</button>
-          <button type="button" class="seg-btn" data-stage="2">第二阶段</button>
-          <button type="button" class="seg-btn active" data-stage="3">全量三期</button>
+          <button type="button" class="seg-btn" data-stage="1">一期基线</button>
+          <button type="button" class="seg-btn active" data-stage="2">二期现行</button>
+          <button type="button" class="seg-btn" data-stage="3">含三期预览</button>
         </div>
       </div>
 
       <div>
-        <p class="wb-section-title">PRD 页面直达（第 1–10 节）</p>
-        <nav class="wb-nav" id="wb-nav" aria-label="小程序模块目录"></nav>
+        <p class="wb-section-title">PRD 页面直达（§1–10, §18–19）</p>
+        <nav class="wb-nav" id="wb-nav" aria-label="小程序页面目录"></nav>
       </div>
 
       <div>
-        <p class="wb-section-title">核心交互快捷演示</p>
+        <p class="wb-section-title">本次变更验收快捷直达</p>
         <div class="wb-quick-actions">
-          <button type="button" class="btn btn-primary btn-sm" id="btn-demo-voice">
-            <img src="../images/voice/yuyin.png" alt="" width="14" height="14" style="filter:brightness(0) invert(1);" />
-            <span>体验 Gemini 语音拆卡</span>
-          </button>
-          <button type="button" class="btn btn-soft btn-sm" id="btn-demo-supplement">⚖️ 演示月底全额／差额补录闭环</button>
-          <button type="button" class="btn btn-sm" id="btn-demo-login">🔐 演示首次微信一键登录</button>
-          <a class="btn btn-sm" href="./admin.html">🖥️ 切换至 Web 后台管理系统</a>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-demo-calendar">📅 验收：月度目标日历 (15/59天·25%)</button>
+          <button type="button" class="btn btn-soft btn-sm" id="btn-demo-advance">🧾 验收：工作垫付 ¥100→¥60+¥40</button>
+          <button type="button" class="btn btn-soft btn-sm" id="btn-demo-del-refund">↩️ 验收：11月 ¥100 原付款删除退款</button>
+          <button type="button" class="btn btn-sm" id="btn-demo-voice">🎙️ 验收：语音「两根油条 5 元」拆卡</button>
+          <button type="button" class="btn btn-sm" id="btn-demo-login">🔐 演示微信一键登录页</button>
+          <a class="btn btn-sm" href="./admin.html">🖥️ 切换 Web 管理后台（实时联动）</a>
         </div>
       </div>
     </aside>
 
     <main class="mp-stage">
-      <div class="phone-frame" aria-label="微信小程序真机预览">
+      <div class="phone-frame" id="phone-frame" aria-label="微信小程序真机交互框">
         <div class="wx-statusbar" aria-hidden="true">
-          <span>10:28</span>
-          <span>5G · 92%</span>
+          <span>10:52</span>
+          <span>5G · 96%</span>
         </div>
         <header class="wx-navbar">
           <div class="wx-nav-left">
@@ -75,7 +77,21 @@
 
         <section class="mp-viewport" id="mp-viewport" aria-live="polite"></section>
 
-        <nav class="mp-tabbar" id="mp-tabbar" aria-label="小程序底部主导航"></nav>
+        <!-- 共用语音快记底部抽屉（打开时自动隐藏 mp-tabbar，严格对齐 PRD §AI与语音分工规则） -->
+        <div class="voice-sheet-backdrop" id="mp-voice-sheet" aria-hidden="true">
+          <section class="voice-sheet-panel" aria-labelledby="mp-voice-sheet-title">
+            <div class="voice-sheet-head">
+              <div>
+                <strong id="mp-voice-sheet-title" style="font-size:14px;">AI 语音快记与草稿核对</strong>
+                <div style="font-size:11px;color:var(--ink-tertiary);" id="mp-voice-sheet-sub">按住录制 MP3（≤30s/3MB），松手提交转写拆卡</div>
+              </div>
+              <button type="button" class="dialog-close" id="btn-close-voice-sheet" aria-label="关闭语音抽屉">×</button>
+            </div>
+            <div class="voice-sheet-body" id="mp-voice-body"></div>
+          </section>
+        </div>
+
+        <nav class="mp-tabbar" id="mp-tabbar" aria-label="小程序底部自定义五栏导航"></nav>
       </div>
     </main>
   </div>
@@ -83,35 +99,25 @@
   <!-- 微信原生一键登录弹窗 -->
   <dialog id="mp-login-dialog" class="app-dialog dialog-mobile" closedby="any" aria-labelledby="mp-login-title">
     <div class="dialog-head">
-      <h1 id="mp-login-title" class="dialog-title">微信一键登录</h1>
+      <h1 id="mp-login-title" class="dialog-title">微信身份一键登录</h1>
       <button type="button" class="dialog-close" data-close-dialog aria-label="关闭">×</button>
     </div>
     <div class="dialog-body">
-      <div style="text-align:center;padding:6px 0;">
-        <div style="font-size:22px;font-weight:700;color:var(--brand);letter-spacing:0.06em;">LIBERTY</div>
-        <p style="margin:4px 0 0;font-size:12px;color:var(--ink-secondary);">规划人生 · 管理资源 · 建立安全感 · 获得自由</p>
+      <div style="text-align:center;padding:8px 0 4px;">
+        <div style="font-size:21px;font-weight:700;color:var(--forest-solid);letter-spacing:0.06em;">LIBERTY</div>
+        <p style="margin:4px 0 0;font-size:12px;color:var(--ink-secondary);">Design Your Life, Own Your Time.</p>
       </div>
       <div class="callout callout-brand">
-        <strong>极简认证与零支付承诺：</strong><br />
-        • 仅使用微信原生登录（OpenID 映射唯一主账号与默认个人账本）<br />
-        • <strong>不强制绑定手机号</strong>，无需短信验证码<br />
-        • <strong>不接入微信支付</strong>及任何在线收费／扣款能力
+        <strong>认证与资金隔离边界（PRD §1 & 全局说明）：</strong><br />
+        • 仅通过微信原生登录识别 <code>OpenID</code>，首次登录自动建立主账号与唯一默认个人账本<br />
+        • <strong>全程免绑手机号</strong>、无短信验证码、无跨端扫码合并<br />
+        • <strong>零微信支付 SDK</strong>：账户、余额校准、补录与内部转账均纯属账本统计记录
       </div>
-      <button type="button" class="btn btn-primary" id="btn-confirm-wx-login" style="width:100%;padding:11px;" autofocus>微信授权登录并打开默认账本</button>
-      <p style="margin:0;font-size:11px;color:var(--ink-tertiary);text-align:center;">并发首次登录通过数据库唯一约束确保仅创建一本默认个人账本</p>
+      <button type="button" class="btn btn-primary" id="btn-confirm-wx-login" style="width:100%;padding:10px;" autofocus>微信一键登录进入默认账本</button>
     </div>
   </dialog>
 
-  <!-- 全模块语音录入与跨模块拆卡抽屉弹窗 -->
-  <dialog id="mp-voice-dialog" class="app-dialog" closedby="any" aria-labelledby="mp-voice-title">
-    <div class="dialog-head">
-      <h1 id="mp-voice-title" class="dialog-title">Gemini 语音识别与智谱跨模块拆卡</h1>
-      <button type="button" class="dialog-close" data-close-dialog aria-label="关闭">×</button>
-    </div>
-    <div class="dialog-body" id="mp-voice-body"></div>
-  </dialog>
-
-  <!-- 通用业务交互弹窗（补录引导/账户校准/全年应用/账本重置/WIP提示等） -->
+  <!-- 通用业务交互原生模态框（原付款删除确认 / 工作垫付结算 / 补录三选一 / 校准防重 / 统计依据） -->
   <dialog id="mp-modal-dialog" class="app-dialog dialog-mobile" closedby="any" aria-labelledby="mp-modal-title">
     <div class="dialog-head">
       <h1 id="mp-modal-title" class="dialog-title">操作确认</h1>

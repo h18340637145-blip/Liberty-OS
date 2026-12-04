@@ -201,15 +201,27 @@ adminReconcileImportsRoutes.post(
         [ledgerId]
       ),
       db.query<{ cnt: number | string }>(
-        `SELECT count(*)::int AS cnt
-         FROM public.transactions orig
-         WHERE orig.ledger_id = $1
-           AND orig.direction = 'expense'
-           AND COALESCE((
-             SELECT SUM(r.amount_cents)
-             FROM public.transactions r
-             WHERE r.ledger_id = $1 AND r.tx_kind = 'refund' AND r.linked_tx_id = orig.id
-           ), 0) > orig.amount_cents`,
+        `SELECT (
+           SELECT count(*)::int
+           FROM public.transactions orig
+           WHERE orig.ledger_id = $1
+             AND orig.direction = 'expense'
+             AND COALESCE((
+               SELECT SUM(r.amount_cents)
+               FROM public.transactions r
+               WHERE r.ledger_id = $1 AND r.tx_kind = 'refund' AND r.linked_tx_id = orig.id
+             ), 0) > orig.amount_cents
+         ) + (
+           SELECT count(*)::int
+           FROM public.transactions r
+           WHERE r.ledger_id = $1
+             AND r.tx_kind = 'refund'
+             AND r.linked_tx_id IS NOT NULL
+             AND NOT EXISTS (
+               SELECT 1 FROM public.transactions orig
+               WHERE orig.ledger_id = $1 AND orig.id = r.linked_tx_id
+             )
+         ) AS cnt`,
         [ledgerId]
       ),
       db.query<{ cnt: number | string }>(
@@ -224,6 +236,10 @@ adminReconcileImportsRoutes.post(
                FROM public.transactions rb
                WHERE rb.ledger_id = $1 AND rb.tx_kind = 'reimbursement_in' AND rb.linked_tx_id = adv.id
              ), 0)
+             OR (
+               adv.advance_category_code IS NOT NULL
+               AND adv.advance_category_code NOT IN ('adv_transport', 'adv_dining', 'adv_supplies', 'adv_labor')
+             )
            )`,
         [ledgerId]
       ),
@@ -266,21 +282,21 @@ adminReconcileImportsRoutes.post(
       },
       {
         code: 'refund_link_consistency',
-        name: '跨月退款与原消费冲减上限校验',
+        name: '历史退款与原付款删除一致性校验',
         passed: Number(refundOverflow[0]?.cnt ?? 0) === 0,
         summary:
           Number(refundOverflow[0]?.cnt ?? 0) === 0
-            ? '关联退款累计金额均未超出原消费本金，预算归属月冲减一致'
-            : `发现 ${refundOverflow[0]?.cnt} 笔原消费累计退款超出本金`,
+            ? '历史退款未超原付款本金且无孤立退款冲减冲突，原付款删除规则一致'
+            : `发现 ${refundOverflow[0]?.cnt} 笔历史退款超额或原付款已被重复删除冲突`,
       },
       {
         code: 'advance_reimburse_cap',
-        name: '垫付本金与报销回款及转支出守恒校验',
+        name: '工作垫付四分类与报销转支出守恒校验',
         passed: Number(advanceViolation[0]?.cnt ?? 0) === 0,
         summary:
           Number(advanceViolation[0]?.cnt ?? 0) === 0
-            ? '全部垫付流水满足「已报销 + 转消费 ≤ 垫付本金」且回款流水一一对应'
-            : `发现 ${advanceViolation[0]?.cnt} 笔垫付报销守恒异常`,
+            ? '全部垫付流水分类合法且满足「已报销 + 转消费 ≤ 垫付本金」与回款流水一一对应'
+            : `发现 ${advanceViolation[0]?.cnt} 笔垫付分类或报销守恒异常`,
       },
     ];
 

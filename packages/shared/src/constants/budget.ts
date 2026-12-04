@@ -77,6 +77,60 @@ export const DEFAULT_EXPENSE_CATEGORIES: readonly ExpenseCategoryDefinition[] = 
   { code: 'learning', name: '个人提升', bucketCode: 'growth', optionalSceneCode: null, defaultActive: true, subCategories: ['课程', '知识付费', '学习工具'], examples: '技能课程、知识社群、学习工具订阅' },
 ] as const;
 
+export const DEFAULT_EXPENSE_CATEGORY_CODE = 'dining' as const;
+
+export type WorkAdvanceCategoryCode = 'adv_transport' | 'adv_dining' | 'adv_supplies' | 'adv_labor';
+
+export interface WorkAdvanceCategoryDefinition {
+  code: WorkAdvanceCategoryCode;
+  name: string;
+  defaultPersonalCategoryCode: string;
+  defaultPersonalSubCategory: string;
+  examples: string;
+}
+
+export const WORK_ADVANCE_CATEGORIES: readonly WorkAdvanceCategoryDefinition[] = [
+  {
+    code: 'adv_transport',
+    name: '交通',
+    defaultPersonalCategoryCode: 'transport',
+    defaultPersonalSubCategory: '打车',
+    examples: '因公打车、高铁、机票与差旅通勤垫付',
+  },
+  {
+    code: 'adv_dining',
+    name: '餐饮',
+    defaultPersonalCategoryCode: 'dining',
+    defaultPersonalSubCategory: '日常用餐',
+    examples: '加班餐、客户招待、团队聚餐垫付',
+  },
+  {
+    code: 'adv_supplies',
+    name: '用品',
+    defaultPersonalCategoryCode: 'startup',
+    defaultPersonalSubCategory: 'SaaS 与工具',
+    examples: '办公耗材、样品采购、软硬件工具垫付',
+  },
+  {
+    code: 'adv_labor',
+    name: '用工',
+    defaultPersonalCategoryCode: 'startup',
+    defaultPersonalSubCategory: '服务器',
+    examples: '临时外包、设计/翻译/搬运等用工劳务垫付',
+  },
+] as const;
+
+export function getWorkAdvanceCategoryByCode(
+  code: string | null | undefined
+): WorkAdvanceCategoryDefinition | null {
+  if (!code) return null;
+  return WORK_ADVANCE_CATEGORIES.find((item) => item.code === code) ?? null;
+}
+
+export function getWorkAdvanceCategoryName(code: string | null | undefined): string | null {
+  return getWorkAdvanceCategoryByCode(code)?.name ?? null;
+}
+
 export const DEFAULT_SYSTEM_PARAMS = {
   simMaxSalaryCents: 4_000_000,
   simMaxExpenseCents: 3_000_000,

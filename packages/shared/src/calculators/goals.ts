@@ -13,10 +13,55 @@ export interface GoalNodeInput {
   title: string;
   metricType: GoalMetricType;
   targetCents: number | null;
+  quantifyByAmount?: boolean;
   periodKey: string; // e.g. '2026-2030', '2026', '2026-Q1', '2026-08'
   startDate: string; // 'YYYY-MM-DD'
   endDate: string; // 'YYYY-MM-DD'
   status: 'active' | 'completed' | 'archived';
+}
+
+export type GoalDailyMarkStatus = 'achieved' | 'missed';
+export type GoalCalendarInputStatus = 'achieved' | 'missed' | 'unmarked';
+
+export interface GoalDailyMarkInput {
+  goalId: string;
+  markDate: string; // 'YYYY-MM-DD'
+  status: GoalDailyMarkStatus;
+}
+
+export interface GoalCalendarProgressSummary {
+  state: 'ready' | 'pending_monthly_breakdown';
+  plannedDays: number;
+  achievedDays: number;
+  missedDays: number;
+  unmarkedDays: number;
+  progressPercent: number | null;
+  emptyLabel: string | null;
+  descendantMonthlyGoalCount: number;
+}
+
+export interface GoalAmountProgressSummary {
+  metricType: Exclude<GoalMetricType, 'qualitative_milestone'>;
+  currentCents: number;
+  targetCents: number;
+  progressPercent: number;
+  countedTxIds: string[];
+}
+
+export interface GoalTreeNodeWithProgress {
+  goalId: string;
+  quantifyByAmount: boolean;
+  calendarProgress: GoalCalendarProgressSummary;
+  amountProgress: GoalAmountProgressSummary | null;
+  childAnnualSummaries?: Array<{
+    id: string;
+    title: string;
+    periodKey: string;
+    state: 'ready' | 'pending_monthly_breakdown';
+    plannedDays: number;
+    achievedDays: number;
+    progressPercent: number | null;
+  }>;
 }
 
 export interface GoalActionItem {
@@ -100,12 +145,21 @@ export function validateGoalHierarchyAndBounds(params: {
     return { valid: false, code: 'QUARTERLY_PARENT_MUST_BE_ANNUAL', message: '季度目标须挂载在已保存的年度目标下' };
   }
 
-  if (params.level === 'monthly' && !['quarterly', 'annual'].includes(params.parentGoal.level)) {
-    return {
-      valid: false,
-      code: 'MONTHLY_PARENT_INVALID',
-      message: '月度目标须挂载在已保存的季度或年度目标下',
-    };
+  if (params.level === 'monthly') {
+    if (params.startDate.slice(0, 7) !== params.endDate.slice(0, 7)) {
+      return {
+        valid: false,
+        code: 'MONTHLY_GOAL_CROSS_MONTH',
+        message: '月度目标的起止日期须落在同一个自然月内',
+      };
+    }
+    if (!['quarterly', 'annual'].includes(params.parentGoal.level)) {
+      return {
+        valid: false,
+        code: 'MONTHLY_PARENT_INVALID',
+        message: '月度目标须挂载在已保存的季度或年度目标下',
+      };
+    }
   }
 
   if (params.startDate < params.parentGoal.startDate || params.endDate > params.parentGoal.endDate) {
@@ -116,6 +170,120 @@ export function validateGoalHierarchyAndBounds(params: {
     };
   }
 
+  return { valid: true };
+}
+
+export function validateGoalAmountQuantification(params: {
+  quantifyByAmount: boolean;
+  metricType?: GoalMetricType | null;
+  targetCents?: number | null;
+}): { valid: true } | { valid: false; code: string; message: string } {
+  if (!params.quantifyByAmount) {
+    return { valid: true };
+  }
+  if (!params.metricType || params.metricType === 'qualitative_milestone') {
+    return {
+      valid: false,
+      code: 'GOAL_METRIC_REQUIRED',
+      message: '开启用金额量化后，请选择有效的金额统计口径',
+    };
+  }
+  if (params.targetCents === null || params.targetCents === undefined || params.targetCents <= 0) {
+    return {
+      valid: false,
+      code: 'GOAL_AMOUNT_REQUIRED',
+      message: '开启用金额量化后，目标金额必须大于 0',
+    };
+  }
+  return { valid: true };
+}
+
+function parseStrictIsoDateUtc(isoDate: string): Date | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return null;
+  const parts = isoDate.split('-').map(Number);
+  const year = parts[0]!;
+  const month = parts[1]!;
+  const day = parts[2]!;
+  const d = new Date(Date.UTC(year, month - 1, day));
+  if (
+    d.getUTCFullYear() !== year ||
+    d.getUTCMonth() + 1 !== month ||
+    d.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  return d;
+}
+
+function formatIsoDateUtc(date: Date): string {
+  const y = date.getUTCFullYear();
+  const m = String(date.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(date.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+/**
+ * Enumerates every calendar date (inclusive) between startDate and endDate using pure UTC stepping.
+ */
+export function enumerateIsoDates(startDate: string, endDate: string): string[] {
+  const start = parseStrictIsoDateUtc(startDate);
+  const end = parseStrictIsoDateUtc(endDate);
+  if (!start || !end || end.getTime() < start.getTime()) return [];
+
+  const result: string[] = [];
+  const cursor = new Date(start.getTime());
+  while (cursor.getTime() <= end.getTime()) {
+    result.push(formatIsoDateUtc(cursor));
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+  }
+  return result;
+}
+
+/**
+ * Computes exact first and last calendar date of a YYYY-MM month (handles 28/29/30/31 accurately).
+ */
+export function getMonthRangeIso(yearMonth: string): {
+  startDate: string;
+  endDate: string;
+  daysInMonth: number;
+} {
+  const [yStr, mStr] = yearMonth.split('-');
+  const year = Number(yStr);
+  const month = Number(mStr);
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return {
+    startDate: `${yearMonth}-01`,
+    endDate: `${yearMonth}-${String(lastDay).padStart(2, '0')}`,
+    daysInMonth: lastDay,
+  };
+}
+
+/**
+ * PRD §19: Daily calendar mark can only be saved for dates within [startDate, endDate] and <= today.
+ */
+export function validateGoalCalendarMarkDate(params: {
+  markDate: string;
+  startDate: string;
+  endDate: string;
+  today: string;
+}): { valid: true } | { valid: false; code: string; message: string } {
+  if (!parseStrictIsoDateUtc(params.markDate)) {
+    return { valid: false, code: 'INVALID_MARK_DATE', message: `日期格式无效：${params.markDate}` };
+  }
+  if (params.markDate < params.startDate || params.markDate > params.endDate) {
+    return {
+      valid: false,
+      code: 'MARK_DATE_OUT_OF_GOAL_RANGE',
+      message: `日期 ${params.markDate} 不在月度目标起止范围（${params.startDate} ~ ${params.endDate}）内`,
+    };
+  }
+  if (params.markDate > params.today) {
+    return {
+      valid: false,
+      code: 'MARK_DATE_IN_FUTURE',
+      message: `未来日期（${params.markDate}）不可提前标记达成或未达成`,
+    };
+  }
   return { valid: true };
 }
 
@@ -261,6 +429,186 @@ export function computeGoalProgress(params: {
     totalActions: goalActions.length,
     countedTxIds: Array.from(seenIds),
   };
+}
+
+/**
+ * PRD §3 & §19 目标树月度日历并集去重进度 + 独立金额量化进度计算：
+ * - 月度目标：按该月度目标起止范围内所有计划自然日（含未到达日期）作分母，标 achieved 的自然日数作分子；
+ * - 季度/年度/五年目标：收集下属全部月度目标的有效自然日并集作为分母，至少一项月度目标标 achieved 的不同自然日并集作为分子（同日多目标只计 1 天，严禁取百分比算术平均）；无有效月度计划时返回 pending_monthly_breakdown（「待拆解月度目标」）；
+ * - 金额量化进度仅在 quantifyByAmount === true 且 targetCents > 0 时独立核算，与日历进度互不干扰。
+ */
+export function computeGoalTreeWithCalendar(params: {
+  goals: readonly GoalNodeInput[];
+  dailyMarks: readonly GoalDailyMarkInput[];
+  confirmedSavingsStockCents: number;
+  flows: readonly GoalFlowRecord[];
+}): GoalTreeNodeWithProgress[] {
+  const childrenByParent = new Map<string, GoalNodeInput[]>();
+  for (const g of params.goals) {
+    if (g.parentGoalId) {
+      const list = childrenByParent.get(g.parentGoalId) ?? [];
+      list.push(g);
+      childrenByParent.set(g.parentGoalId, list);
+    }
+  }
+
+  const marksByGoal = new Map<string, GoalDailyMarkInput[]>();
+  for (const m of params.dailyMarks) {
+    const list = marksByGoal.get(m.goalId) ?? [];
+    list.push(m);
+    marksByGoal.set(m.goalId, list);
+  }
+
+  // Precompute per-monthly-goal planned/achieved/missed date sets (clipped strictly to [startDate, endDate])
+  const monthlySets = new Map<
+    string,
+    {
+      planned: Set<string>;
+      achieved: Set<string>;
+      missed: Set<string>;
+    }
+  >();
+
+  for (const g of params.goals) {
+    if (g.level !== 'monthly') continue;
+    const plannedList = enumerateIsoDates(g.startDate, g.endDate);
+    const planned = new Set<string>(plannedList);
+    const achieved = new Set<string>();
+    const missed = new Set<string>();
+    for (const m of marksByGoal.get(g.id) ?? []) {
+      if (!planned.has(m.markDate)) continue;
+      if (m.status === 'achieved') {
+        achieved.add(m.markDate);
+      } else if (m.status === 'missed') {
+        missed.add(m.markDate);
+      }
+    }
+    // Defensive: if duplicate inputs ever contain both achieved and missed, achieved wins
+    for (const d of achieved) {
+      missed.delete(d);
+    }
+    monthlySets.set(g.id, { planned, achieved, missed });
+  }
+
+  function collectDescendantMonthlyGoals(root: GoalNodeInput): GoalNodeInput[] {
+    if (root.level === 'monthly') return [root];
+    const result: GoalNodeInput[] = [];
+    const stack = [...(childrenByParent.get(root.id) ?? [])];
+    const visited = new Set<string>([root.id]);
+    while (stack.length > 0) {
+      const cur = stack.pop()!;
+      if (visited.has(cur.id)) continue;
+      visited.add(cur.id);
+      if (cur.status === 'archived' && root.status !== 'archived') continue;
+      if (cur.level === 'monthly') {
+        result.push(cur);
+      }
+      const nextChildren = childrenByParent.get(cur.id);
+      if (nextChildren) {
+        for (const ch of nextChildren) {
+          stack.push(ch);
+        }
+      }
+    }
+    return result;
+  }
+
+  const calendarByGoalId = new Map<string, GoalCalendarProgressSummary>();
+
+  for (const g of params.goals) {
+    const monthlyDescendants = collectDescendantMonthlyGoals(g);
+    const unionPlanned = new Set<string>();
+    const unionAchieved = new Set<string>();
+    const unionMissedRaw = new Set<string>();
+
+    for (const mg of monthlyDescendants) {
+      const sets = monthlySets.get(mg.id);
+      if (!sets) continue;
+      for (const d of sets.planned) unionPlanned.add(d);
+      for (const d of sets.achieved) unionAchieved.add(d);
+      for (const d of sets.missed) unionMissedRaw.add(d);
+    }
+
+    // A date with at least one achieved monthly goal is achieved; missed only counts dates not achieved
+    for (const d of unionAchieved) {
+      unionMissedRaw.delete(d);
+    }
+
+    const plannedDays = unionPlanned.size;
+    const achievedDays = unionAchieved.size;
+    const missedDays = unionMissedRaw.size;
+    const unmarkedDays = Math.max(0, plannedDays - achievedDays - missedDays);
+
+    if (plannedDays === 0) {
+      calendarByGoalId.set(g.id, {
+        state: 'pending_monthly_breakdown',
+        plannedDays: 0,
+        achievedDays: 0,
+        missedDays: 0,
+        unmarkedDays: 0,
+        progressPercent: null,
+        emptyLabel: '待拆解月度目标',
+        descendantMonthlyGoalCount: monthlyDescendants.length,
+      });
+    } else {
+      calendarByGoalId.set(g.id, {
+        state: 'ready',
+        plannedDays,
+        achievedDays,
+        missedDays,
+        unmarkedDays,
+        progressPercent: Math.min(100, Math.max(0, Math.round((achievedDays / plannedDays) * 100))),
+        emptyLabel: null,
+        descendantMonthlyGoalCount: monthlyDescendants.length,
+      });
+    }
+  }
+
+  return params.goals.map((g) => {
+    const calendarProgress = calendarByGoalId.get(g.id)!;
+    const quantifyByAmount = Boolean(g.quantifyByAmount);
+    let amountProgress: GoalAmountProgressSummary | null = null;
+
+    if (quantifyByAmount && g.metricType !== 'qualitative_milestone' && (g.targetCents ?? 0) > 0) {
+      const prog = computeGoalProgress({
+        goal: g,
+        confirmedSavingsStockCents: params.confirmedSavingsStockCents,
+        flows: params.flows,
+      });
+      amountProgress = {
+        metricType: g.metricType,
+        currentCents: prog.currentCents ?? 0,
+        targetCents: g.targetCents!,
+        progressPercent: prog.progressPercent,
+        countedTxIds: prog.countedTxIds,
+      };
+    }
+
+    let childAnnualSummaries: GoalTreeNodeWithProgress['childAnnualSummaries'];
+    if (g.level === 'five_year') {
+      const annualChildren = (childrenByParent.get(g.id) ?? []).filter((ch) => ch.level === 'annual');
+      childAnnualSummaries = annualChildren.map((ann) => {
+        const annCal = calendarByGoalId.get(ann.id)!;
+        return {
+          id: ann.id,
+          title: ann.title,
+          periodKey: ann.periodKey,
+          state: annCal.state,
+          plannedDays: annCal.plannedDays,
+          achievedDays: annCal.achievedDays,
+          progressPercent: annCal.progressPercent,
+        };
+      });
+    }
+
+    return {
+      goalId: g.id,
+      quantifyByAmount,
+      calendarProgress,
+      amountProgress,
+      ...(childAnnualSummaries ? { childAnnualSummaries } : {}),
+    };
+  });
 }
 
 export { EXPECTED_PARENT_LEVEL };

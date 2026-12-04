@@ -50,19 +50,28 @@
   flex: 1;
 }
 
+.sub-tabs-scroll {
+  width: 100%;
+  margin-bottom: 24rpx;
+}
+
 .sub-tabs {
   display: flex;
   background: #eeece4;
   border-radius: 16rpx;
   padding: 6rpx;
-  margin-bottom: 24rpx;
+  min-width: 100%;
 }
 
 .sub-tab {
   flex: 1;
-  text-align: center;
-  padding: 14rpx 0;
-  font-size: 25rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6rpx;
+  white-space: nowrap;
+  padding: 14rpx 14rpx;
+  font-size: 24rpx;
   color: #5a625c;
   border-radius: 12rpx;
 }
@@ -71,6 +80,128 @@
   background: #fdfcf9;
   color: #1d6b52;
   font-weight: 600;
+}
+
+.tab-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30rpx;
+  height: 30rpx;
+  padding: 0 8rpx;
+  border-radius: 999rpx;
+  background: #a84d2d;
+  color: #ffffff;
+  font-size: 19rpx;
+  font-weight: 700;
+}
+
+.adv-cat-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12rpx;
+}
+
+.adv-cat-chip {
+  text-align: center;
+  padding: 16rpx 0;
+  border-radius: 12rpx;
+  background: #eeece4;
+  color: #515b54;
+  font-size: 26rpx;
+  font-weight: 500;
+  border: 1rpx solid transparent;
+}
+
+.adv-cat-on {
+  background: #e2efe9;
+  color: #175c45;
+  border-color: #175c45;
+  font-weight: 600;
+}
+
+.warn-tip {
+  background: #f9e8e1;
+  color: #a84d2d;
+  border: 1rpx solid #ebc9bc;
+  border-radius: 12rpx;
+  padding: 12rpx 16rpx;
+  font-size: 23rpx;
+  margin-bottom: 14rpx;
+}
+
+.adv-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12rpx;
+  background: #fcfbf8;
+  border: 1rpx solid #dfdcd2;
+  border-radius: 20rpx;
+  padding: 20rpx 24rpx;
+  margin-bottom: 24rpx;
+}
+
+.adv-banner-txt {
+  font-size: 23rpx;
+  color: #515b54;
+  margin-left: 10rpx;
+}
+
+.refund-rule-tip {
+  font-size: 22rpx;
+  color: #78827b;
+  margin-bottom: 14rpx;
+  line-height: 1.5;
+}
+
+.tx-left {
+  flex: 1;
+  padding-right: 14rpx;
+}
+
+.ml-8 {
+  margin-left: 8rpx;
+}
+
+.del-summary {
+  background: #f4f2ec;
+  border-radius: 14rpx;
+  padding: 16rpx 18rpx;
+  margin-bottom: 16rpx;
+}
+
+.del-kv {
+  display: flex;
+  justify-content: space-between;
+  padding: 6rpx 0;
+  font-size: 24rpx;
+}
+
+.del-k {
+  color: #78827b;
+}
+
+.del-v {
+  color: #151c17;
+  font-weight: 600;
+}
+
+.settle-section {
+  margin-bottom: 10rpx;
+}
+
+.settle-sub-title {
+  font-size: 24rpx;
+  font-weight: 600;
+  color: #151c17;
+  margin-bottom: 12rpx;
+}
+
+.settle-divider {
+  height: 1rpx;
+  background: #dfdcd2;
+  margin: 22rpx 0;
 }
 
 .dir-row {

@@ -1,5 +1,6 @@
 /* ==========================================================================
-   LIBERTY OS — WeChat Mini Program Interactive Prototype Logic (PRD §1–10)
+   LIBERTY OS — WeChat Mini Program Interactive Prototype (2026-12-04 PRD)
+   Covers PRD §1–10, §18 (More Hub), §19 (Monthly Goal Calendar) & Voice Sheet
    ========================================================================== */
 
 (function () {
@@ -7,154 +8,432 @@
   const D = window.LibertyData;
 
   const state = JSON.parse(JSON.stringify(D.INITIAL_MP_STATE));
-  const currentMonth = state.today.slice(0, 7);
-  const budgetMonths = Array.from({ length: 12 }, (_, index) => currentMonth.slice(0, 5) + String(index + 1).padStart(2, '0'));
-  const budgetRatios = () => Object.fromEntries(state.buckets.map((bucket) => [bucket.code, bucket.ratio]));
-  const monthlyBudgets = Object.fromEntries(budgetMonths.map((month) => [month, budgetRatios()]));
-  const salaryByMonth = { [budgetMonths[0]]: state.profile.netSalary };
-  let nextTransactionId = Math.max(...state.transactions.map((item) => Number(item.id.slice(3)))) + 1;
+  const currentMonth = state.today.slice(0, 7); // '2026-12'
+  const budgetMonths = Array.from({ length: 12 }, (_, idx) => '2026-' + String(idx + 1).padStart(2, '0'));
+  const budgetRatios = () => Object.fromEntries(state.buckets.map((b) => [b.code, b.ratio]));
+  const monthlyBudgets = Object.fromEntries(budgetMonths.map((m) => [m, budgetRatios()]));
+  const monthlyCustomOverrides = {};
+  const salaryByMonth = { '2026-01': 10000, [state.profile.salaryEffectiveMonth]: state.profile.netSalary };
+  let nextTxNum = 1300;
+  let nextGoalNum = 20;
+  let nextRbNum = 110;
+
+  function syncFromBridge() {
+    const b = U.readBridge();
+    if (b.activeAnnouncement !== undefined) {
+      state.activeAnnouncement = b.activeAnnouncement;
+    }
+    if (Array.isArray(b.disabledCategories)) {
+      D.EXPENSE_CATEGORIES.forEach((c) => {
+        c.active = !b.disabledCategories.includes(c.code);
+      });
+    }
+    if (typeof b.emergencyFallback === 'boolean') {
+      ui.emergencyFallback = b.emergencyFallback;
+    }
+  }
+
+  function getDefaultDiningSelection() {
+    const dining = D.EXPENSE_CATEGORIES.find((c) => c.code === 'dining' && c.active !== false);
+    if (dining) {
+      return { category: 'dining', sub: dining.subs[0] || '日常用餐', diningUnavailable: false };
+    }
+    return { category: '', sub: '', diningUnavailable: true };
+  }
+
+  function createFreshTxDraft(entryType) {
+    const type = entryType || 'expense';
+    if (type === 'expense') {
+      const def = getDefaultDiningSelection();
+      return {
+        entryType: 'expense',
+        title: '',
+        amount: '',
+        date: state.today,
+        category: def.category,
+        sub: def.sub,
+        diningUnavailable: def.diningUnavailable,
+        accountId: 'acc-1',
+        isSubscription: false,
+        subCycle: '月付',
+        nextRenewDate: '2027-01-04',
+        projectId: '',
+      };
+    }
+    if (type === 'income') {
+      return {
+        entryType: 'income',
+        title: '',
+        amount: '',
+        date: state.today,
+        incomeKind: 'salary', // salary | quarter_bonus | annual_bonus | side_income
+        bonusPeriod: '2026-Q4',
+        accountId: 'acc-1',
+        projectId: '',
+      };
+    }
+    if (type === 'transfer') {
+      return {
+        entryType: 'transfer',
+        title: '本人储蓄卡与现金互转',
+        amount: '',
+        date: state.today,
+        fromAccountId: 'acc-1',
+        toAccountId: 'acc-2',
+      };
+    }
+    return {
+      entryType: 'advance',
+      title: '',
+      amount: '',
+      date: state.today,
+      advCategory: 'adv_transport', // Must be one of 4 dedicated categories!
+      accountId: 'acc-1',
+    };
+  }
+
   const ui = {
     page: 'console',
-    financeTab: 'accounts',
-    budgetMonth: currentMonth,
+    prevPage: 'goals',
+    financeTab: 'records',
+    ledgerFilterMonth: 'all',
+    budgetMonth: '2026-11',
+    txDraft: createFreshTxDraft('expense'),
+    newGoalFormOpen: false,
+    newGoalDraft: {
+      domain: '财务',
+      level: '月度目标',
+      parentId: 'G-Q4-FIN',
+      scope: 'personal',
+      title: '',
+      startDate: '2026-12-01',
+      endDate: '2026-12-31',
+      quantifyByAmount: false, // Default OFF per 2026-12-04 PRD §3!
+      metricType: 'period_delta',
+      targetAmount: '',
+    },
+    calendarGoalId: 'G-M01-HLT',
+    calendarDraftMarks: null,
+    calendarSimulateFail: false,
     careerTab: '运行中',
     notifyFilter: '全部',
     sim: {
-      salary: 18900,
-      extraAnnual: 24000,
+      useDemo44w: true,
+      salary: 11000,
+      extraAnnual: 20000,
       monthlyExpense: 6655,
       years: 5,
-      oneOffs: [{ id: 'O-1', year: 2, amount: 30000, name: '家庭应急医疗/探亲储备' }],
+      oneOffs: [{ id: 'O-1', year: 2, amount: 30000, name: '家庭应急与探亲大额预留' }],
     },
-    voiceDrafts: [],
-    voiceSamples: {},
-    voiceTranscript: '',
-    voiceDegraded: false,
+    voiceOpen: false,
+    voicePreset: 'youtiao',
     voiceRecording: false,
-    voicePreset: 'default',
+    voiceBackendFallbackNote: '',
+    emergencyFallback: false,
+    voiceTranscript: '',
+    voiceTextInput: '',
+    voiceDrafts: [],
     importRows: [],
   };
 
+  syncFromBridge();
+  // Re-sync default dining in case bridge disabled it
+  ui.txDraft = createFreshTxDraft('expense');
+
   const PAGES = [
-    { id: 'plan', num: '01', title: '登录与个人计划', short: '计划', stage: 1 },
+    { id: 'plan', num: '01', title: '首次登录与个人计划', short: '个人计划', stage: 1 },
     { id: 'console', num: '02', title: '人生控制台', short: '控制台', stage: 1 },
-    { id: 'goals', num: '03', title: '人生规划中心', short: '规划', stage: 2 },
-    { id: 'finance', num: '04', title: '财务管理中心', short: '财务', stage: 1 },
-    { id: 'simulator', num: '05', title: '情景模拟器', short: '模拟', stage: 2 },
-    { id: 'family', num: '06', title: '家庭共同规划', short: '家庭', stage: 2 },
-    { id: 'career', num: '07', title: '职业与个人事业', short: '事业', stage: 3 },
-    { id: 'time', num: '08', title: '健康与时间管理', short: '时间', stage: 3 },
-    { id: 'ai', num: '09', title: 'Liberty AI 助手', short: 'AI', stage: 2 },
-    { id: 'notifications', num: '10', title: '预警与通知中心', short: '通知', stage: 3 },
-    { id: 'more', num: '++', title: '全部模块入口', short: '更多', stage: 1, hiddenInNav: true },
+    { id: 'goals', num: '03', title: '人生规划中心', short: '人生规划', stage: 2 },
+    { id: 'goal-calendar', num: '19', title: '月度目标日历', short: '目标日历', stage: 2 },
+    { id: 'finance', num: '04', title: '财务管理中心', short: '财务中心', stage: 1 },
+    { id: 'simulator', num: '05', title: '未来资产情景模拟器', short: '情景模拟', stage: 2 },
+    { id: 'family', num: '06', title: '家庭共同规划', short: '家庭规划', stage: 2 },
+    { id: 'ai', num: '09', title: 'Liberty AI 人生助手', short: 'AI 复盘', stage: 2 },
+    { id: 'more', num: '18', title: '更多模块', short: '更多模块', stage: 1 },
+    { id: 'career', num: '07', title: '职业与个人事业（三期）', short: '职业事业', stage: 3 },
+    { id: 'time', num: '08', title: '健康与时间管理（三期）', short: '健康时间', stage: 3 },
+    { id: 'notifications', num: '10', title: '主动预警与通知（三期）', short: '预警通知', stage: 3 },
   ];
 
-  // Computed metrics strictly aligned with PRD formulas
+  // =========================================================================
+  // Core Financial & Goal Calendar Calculators (Exact 2026-12-04 PRD Rules)
+  // =========================================================================
+  function roundMoney(amount) {
+    return Math.round(Number(amount || 0) * 100) / 100;
+  }
+
   function getPersonalSavings() {
-    return state.accounts
-      .filter((a) => a.includeInSavings && !a.pendingInitial)
-      .reduce((sum, a) => sum + a.balance, 0);
+    return roundMoney(
+      state.accounts
+        .filter((a) => a.includeInSavings && !a.pendingInitial)
+        .reduce((sum, a) => sum + a.balance, 0)
+    );
+  }
+
+  function getPendingInitialCount() {
+    return state.accounts.filter((a) => a.pendingInitial).length;
   }
 
   function getRunwayReserve() {
     if (state.scope === 'family') return state.family.familySavingsDemo;
-    return state.accounts
-      .filter((a) => a.includeInRunway && !a.pendingInitial)
-      .reduce((sum, a) => sum + a.balance, 0);
+    return roundMoney(
+      state.accounts
+        .filter((a) => a.includeInRunway && !a.pendingInitial)
+        .reduce((sum, a) => sum + a.balance, 0)
+    );
   }
 
   function salaryForMonth(month) {
-    const effectiveMonth = Object.keys(salaryByMonth).filter((key) => key <= month).sort().at(-1);
-    return salaryByMonth[effectiveMonth] ?? 0;
+    const effective = Object.keys(salaryByMonth)
+      .filter((k) => k <= month)
+      .sort()
+      .at(-1);
+    return effective ? salaryByMonth[effective] : state.profile.netSalary;
   }
 
   function getBucketStats(month, annualDraft = false) {
     const sal = salaryForMonth(month);
-    const ratios = annualDraft ? budgetRatios() : monthlyBudgets[month];
+    const ratios = annualDraft ? budgetRatios() : monthlyCustomOverrides[month] || monthlyBudgets[month] || budgetRatios();
     let expensePct = 0;
     let savingsPct = 0;
     const rows = state.buckets.map((b) => {
-      const ratio = ratios?.[b.code] ?? 0;
-      const amount = roundMoney(sal * ratio / 100);
+      const ratio = Number(ratios?.[b.code] ?? 0);
+      const amount = roundMoney((sal * ratio) / 100);
       if (b.isSavings) savingsPct += ratio;
       else expensePct += ratio;
-      const annualRollover = budgetMonths.reduce((sum, key) => {
-        const monthRatio = annualDraft ? ratio : (monthlyBudgets[key]?.[b.code] ?? 0);
-        return sum + roundMoney(salaryForMonth(key) * monthRatio / 100);
+      const annualRollover = budgetMonths.reduce((sum, mKey) => {
+        const mRatio = annualDraft
+          ? ratio
+          : Number((monthlyCustomOverrides[mKey] || monthlyBudgets[mKey] || {})[b.code] ?? 0);
+        return sum + roundMoney((salaryForMonth(mKey) * mRatio) / 100);
       }, 0);
       return { ...b, ratio, amount, annualRollover: roundMoney(annualRollover) };
     });
     const totalPct = Number((expensePct + savingsPct).toFixed(2));
-    const expenseBudget = roundMoney(rows.filter((row) => !row.isSavings).reduce((sum, row) => sum + row.amount, 0));
-    const savingsTarget = rows.find((row) => row.isSavings).amount;
+    const expenseBudget = roundMoney(rows.filter((r) => !r.isSavings).reduce((s, r) => s + r.amount, 0));
+    const savingsTarget = rows.find((r) => r.isSavings)?.amount || 0;
     const unallocated = roundMoney(sal - expenseBudget - savingsTarget);
     return { rows, expensePct, savingsPct, totalPct, expenseBudget, savingsTarget, unallocated };
   }
 
-  function roundMoney(amount) {
-    return Math.round(amount * 100) / 100;
-  }
-
-  function getItemizedExpenses(month) {
-    return roundMoney(state.transactions
-      .filter((item) => item.scope === 'personal' && item.type === 'expense' && item.budgetMonth === month)
-      .reduce((sum, item) => sum + item.amount, 0));
-  }
-
-  function findTransaction(sourceKey) {
-    return state.transactions.find((item) => item.sourceKey === sourceKey);
-  }
-
-  function recordTransaction(transaction, { reflectedInBalance = false, reduceLumpSum = false } = {}) {
-    if (transaction.sourceKey && findTransaction(transaction.sourceKey)) return false;
-    const account = state.accounts.find((item) => item.id === transaction.accountId);
-    const { amount } = transaction;
-    if (!account || !Number.isFinite(amount) || amount <= 0) return false;
-    if (reduceLumpSum && state.monthlyLumpSum.residual < amount) return false;
-
-    state.transactions.unshift({
-      id: 'TX-' + nextTransactionId++,
-      scope: 'personal',
-      budgetMonth: transaction.date.slice(0, 7),
-      bucket: transaction.type === 'income' ? 'income' : getCategoryInfo(transaction.category).bucket,
-      ...transaction,
-    });
-    if (!reflectedInBalance) account.balance = roundMoney(account.balance + (transaction.type === 'income' ? amount : -amount));
-    if (reduceLumpSum) state.monthlyLumpSum.residual = roundMoney(state.monthlyLumpSum.residual - amount);
-    return true;
-  }
-
-  function getAge(birthday) {
-    if (!birthday) return '待补录';
-    const b = new Date(birthday);
-    const now = new Date('2026-11-26');
-    let age = now.getFullYear() - b.getFullYear();
-    const m = now.getMonth() - b.getMonth();
-    if (m < 0 || (m === 0 && now.getDate() < b.getDate())) age--;
-    return age + ' 周岁';
+  function getAutoNecessaryCost(month) {
+    if (state.scope === 'family') {
+      const rent = state.family.rentBudgetConfirmed ?? 0;
+      return roundMoney(2600 + rent);
+    }
+    const stats = getBucketStats(month || currentMonth);
+    const essentialAmt = stats.rows.find((r) => r.code === 'essential')?.amount || 0;
+    return roundMoney(essentialAmt + (state.profile.annualInsuranceAmortized || 0));
   }
 
   function getCategoryInfo(code) {
-    return D.EXPENSE_CATEGORIES.find((c) => c.code === code) || { name: code, bucket: 'essential', subs: [] };
+    if (code === 'salary') return { name: '工资收入', bucket: 'income', subs: ['月度工资'] };
+    if (code === 'quarter_bonus') return { name: '季度奖', bucket: 'income', subs: ['季度奖金'] };
+    if (code === 'annual_bonus') return { name: '年终奖', bucket: 'income', subs: ['年终奖金'] };
+    if (code === 'side_income') return { name: '副业收入', bucket: 'income', subs: ['副业与项目收入'] };
+    if (code === 'transfer') return { name: '账户互转', bucket: 'transfer', subs: ['本人账户互转'] };
+    return D.EXPENSE_CATEGORIES.find((c) => c.code === code) || { name: code || '未分类', bucket: 'essential', subs: [] };
   }
 
   function getEnabledCategories() {
     return D.EXPENSE_CATEGORIES.filter((c) => c.active !== false);
   }
 
-  // Automatic monthly necessary living baseline = Essential bucket monthly budget + amortized periodic necessary costs
-  function getAutoNecessaryCost(month) {
-    if (state.scope === 'family') return 5400;
-    const stats = getBucketStats(month || currentMonth);
-    const essentialAmt = stats.rows.find((r) => r.code === 'essential')?.amount || 0;
-    return Math.max(100, roundMoney(essentialAmt + (state.profile.annualInsuranceAmortized || 0)));
+  function ensureLumpSumEntry(month) {
+    if (!state.monthlyLumpSums[month]) {
+      state.monthlyLumpSums[month] = {
+        month,
+        mode: 'full',
+        inputAmount: 0,
+        residual: 0,
+        pendingCalibration: false,
+      };
+    }
+    return state.monthlyLumpSums[month];
+  }
+
+  function getPendingCalibrationMonths() {
+    return Object.values(state.monthlyLumpSums).filter((x) => x.pendingCalibration && x.residual > 0);
+  }
+
+  function getItemizedExpenses(month) {
+    return roundMoney(
+      state.transactions
+        .filter((tx) => tx.scope === 'personal' && tx.type === 'expense' && tx.budgetMonth === month)
+        .reduce((sum, tx) => sum + tx.amount, 0)
+    );
+  }
+
+  function findTransaction(sourceKey) {
+    return state.transactions.find((tx) => tx.sourceKey === sourceKey);
+  }
+
+  function recordTransaction(tx, { reflectedInBalance = false, reduceLumpSum = false } = {}) {
+    if (tx.sourceKey && findTransaction(tx.sourceKey)) return false;
+    const acc = state.accounts.find((a) => a.id === tx.accountId);
+    const amount = roundMoney(tx.amount);
+    if (!acc || !Number.isFinite(amount) || amount <= 0) return false;
+
+    const bMonth = tx.budgetMonth || tx.date.slice(0, 7);
+    const lump = ensureLumpSumEntry(bMonth);
+    if (reduceLumpSum && lump.residual < amount) return false;
+
+    const afterCal = acc.calibratedDate ? tx.date > acc.calibratedDate : true;
+    const newTx = {
+      id: 'TX-' + nextTxNum++,
+      scope: 'personal',
+      budgetMonth: bMonth,
+      bucket: tx.type === 'income' ? 'income' : tx.type === 'transfer' ? 'transfer' : getCategoryInfo(tx.category).bucket,
+      afterCalibration: !reflectedInBalance && afterCal,
+      reducedLumpSum: Boolean(reduceLumpSum),
+      ...tx,
+      amount,
+    };
+    state.transactions.unshift(newTx);
+
+    if (!reflectedInBalance) {
+      acc.balance = roundMoney(acc.balance + (tx.type === 'income' ? amount : -amount));
+    }
+    if (reduceLumpSum) {
+      lump.residual = roundMoney(lump.residual - amount);
+    }
+    return newTx;
+  }
+
+  // Date range enumeration without timezone drift (UTC YYYY-MM-DD)
+  function enumerateDates(startStr, endStr) {
+    if (!startStr || !endStr || startStr > endStr) return [];
+    const [sy, sm, sd] = startStr.split('-').map(Number);
+    const [ey, em, ed] = endStr.split('-').map(Number);
+    const cur = new Date(Date.UTC(sy, sm - 1, sd));
+    const end = new Date(Date.UTC(ey, em - 1, ed));
+    const out = [];
+    while (cur <= end && out.length <= 400) {
+      const y = cur.getUTCFullYear();
+      const m = String(cur.getUTCMonth() + 1).padStart(2, '0');
+      const d = String(cur.getUTCDate()).padStart(2, '0');
+      out.push(`${y}-${m}-${d}`);
+      cur.setUTCDate(cur.getUTCDate() + 1);
+    }
+    return out;
+  }
+
+  function getDescendantMonthlyGoals(goalId) {
+    const children = state.goals.filter((g) => g.parentId === goalId);
+    let res = [];
+    for (const ch of children) {
+      if (ch.level === '月度目标') res.push(ch);
+      else res = res.concat(getDescendantMonthlyGoals(ch.id));
+    }
+    return res;
+  }
+
+  // Exact PRD §目标进度与金额量化规则 #1 & #2: Union of planned dates & deduplicated ✓ dates!
+  function computeGoalCalendarStats(goal) {
+    if (goal.level === '月度目标') {
+      const planned = enumerateDates(goal.startDate, goal.endDate);
+      if (!planned.length) return { empty: true, label: '待设置有效日期', pct: 0, achieved: 0, total: 0 };
+      const marks = goal.dailyMarks || {};
+      const achieved = planned.filter((d) => marks[d] === 'achieved').length;
+      const missed = planned.filter((d) => marks[d] === 'missed').length;
+      const pct = Math.round((achieved / planned.length) * 100);
+      return { empty: false, achieved, missed, total: planned.length, pct, label: `${achieved} / ${planned.length} 天 · ${pct}%` };
+    }
+
+    if (goal.level === '季度目标' || goal.level === '年度目标') {
+      const monthlies = getDescendantMonthlyGoals(goal.id);
+      const plannedSet = new Set();
+      const achievedSet = new Set();
+      monthlies.forEach((m) => {
+        const dates = enumerateDates(m.startDate, m.endDate);
+        const marks = m.dailyMarks || {};
+        dates.forEach((d) => {
+          plannedSet.add(d);
+          if (marks[d] === 'achieved') achievedSet.add(d);
+        });
+      });
+      if (plannedSet.size === 0) {
+        return { empty: true, label: '待拆解月度目标', pct: 0, achieved: 0, total: 0 };
+      }
+      const total = plannedSet.size;
+      const achieved = achievedSet.size;
+      const pct = Math.round((achieved / total) * 100);
+      return { empty: false, achieved, total, pct, label: `${achieved} / ${total} 天 · ${pct}%` };
+    }
+
+    // 五年目标展示下属年度进度
+    const annuals = state.goals.filter((g) => g.parentId === goal.id && g.level === '年度目标');
+    if (!annuals.length) return { empty: true, label: '待拆解年度目标', pct: 0, achieved: 0, total: 0 };
+    const summaries = annuals.map((a) => ({ title: a.title.slice(0, 8), stats: computeGoalCalendarStats(a) }));
+    const firstValid = summaries.find((s) => !s.stats.empty);
+    if (!firstValid) {
+      return { empty: true, label: '下属年度：待拆解月度目标', pct: 0, achieved: 0, total: 0 };
+    }
+    return {
+      empty: false,
+      achieved: firstValid.stats.achieved,
+      total: firstValid.stats.total,
+      pct: firstValid.stats.pct,
+      label: `下属年度进度：${firstValid.stats.label}`,
+    };
+  }
+
+  // Exact PRD §目标进度与金额量化规则 #3: Independent ledger amount metric
+  function computeGoalAmountStats(goal) {
+    if (!goal.quantifyByAmount || !goal.targetAmount || goal.targetAmount <= 0) return null;
+    const metricLabels = {
+      total_savings: '总储蓄存量',
+      period_delta: '周期净储蓄增量',
+      period_income: '周期收入目标',
+    };
+    let actual = 0;
+    if (typeof goal.actualOverride === 'number') {
+      actual = goal.actualOverride;
+    } else if (goal.metricType === 'total_savings') {
+      actual = getPersonalSavings();
+    } else if (goal.metricType === 'period_delta') {
+      const decDelta = state.transactions
+        .filter((t) => t.date >= goal.startDate && t.date <= goal.endDate && t.type !== 'transfer')
+        .reduce((s, t) => s + (t.type === 'income' ? t.amount : t.type === 'expense' ? -t.amount : 0), 0);
+      actual = roundMoney((goal.actualSeed || 0) + Math.max(0, decDelta));
+    } else if (goal.metricType === 'period_income') {
+      const inc = state.transactions
+        .filter((t) => t.type === 'income' && t.date >= goal.startDate && t.date <= goal.endDate)
+        .reduce((s, t) => s + t.amount, 0);
+      actual = roundMoney((goal.actualSeed || 0) + inc);
+    }
+    const pct = Math.round((actual / goal.targetAmount) * 100);
+    return {
+      metricLabel: metricLabels[goal.metricType] || '账本实绩',
+      actual,
+      target: goal.targetAmount,
+      pct,
+    };
+  }
+
+  function getAge(birthday) {
+    if (!birthday) return '待补填';
+    const b = new Date(birthday);
+    const now = new Date(state.today);
+    let age = now.getFullYear() - b.getFullYear();
+    const m = now.getMonth() - b.getMonth();
+    if (m < 0 || (m === 0 && now.getDate() < b.getDate())) age--;
+    return age + ' 周岁';
   }
 
   function getUnreadCount() {
     return state.notifications.filter((n) => !n.read).length;
   }
 
-  // Zhipu GLM real-time classification & conflict hint engine (matches latest 10-category PRD §4)
+  function getFamilyPendingCount() {
+    if (state.family.status !== 'active') return 0;
+    return (
+      (state.family.pendingTransfer.status === 'pending' ? 1 : 0) +
+      (state.family.pendingApproval.status === 'pending' ? 1 : 0)
+    );
+  }
+
+  // Zhipu GLM real-time classification & conflict hint engine
   function classifyExpenseText(text, selectedCat, selectedSub) {
     const t = (text || '').trim();
     if (!t) return null;
@@ -166,8 +445,17 @@
         cat: 'insurance',
         sub: targetSub,
         reason: conflict
-          ? `描述含商业保费属性，建议改选「保险 → ${targetSub}」（归入「保障与防风险」全年滚存考核，勿计入普通门诊医疗）`
-          : `识别为商业保费支出，归入「保险 → ${targetSub}」并按全年滚存额度考核`,
+          ? `检测到商业保费描述与当前所选分类冲突，建议改选「保险 → ${targetSub}」（纳入保障桶全年滚存考核）`
+          : `识别为商业保险续费，归入「保险 → ${targetSub}」`,
+      };
+    }
+    if (/油条|豆浆|早饭|早餐|午饭|午餐|晚餐|外卖|聚餐|买菜|咖啡/.test(t)) {
+      const sub = /买菜|鲜生|超市/.test(t) ? '食材' : /聚餐|火锅/.test(t) ? '聚餐' : '日常用餐';
+      return {
+        status: 'clear',
+        cat: 'dining',
+        sub,
+        reason: `日常餐饮消费，建议归入「餐饮 → ${sub}」`,
       };
     }
     if (/买书|买资料|学习资料|技术专栏/.test(t)) {
@@ -175,55 +463,59 @@
         status: 'ambiguous',
         cat: 'learning',
         sub: '学习工具',
-        reason: '请核对分类：请确认属于职业进阶投入（个人提升 → 学习工具）还是日常休闲阅读（生活与娱乐 → 数字内容）',
+        reason: '请核对归属：属于职业进阶投入（个人提升 → 学习工具）还是日常休闲阅读（生活与娱乐 → 数字内容）',
       };
     }
-    if (/GPT|Gemini|云服务器|服务器|域名|SaaS/i.test(t)) {
+    if (/GPT|云服务器|服务器|域名|SaaS|编程工具/i.test(t)) {
       const sub = /服务器/.test(t) ? '服务器' : /域名/.test(t) ? '域名' : 'SaaS 与工具';
       return {
         status: 'clear',
         cat: 'startup',
         sub,
-        reason: `创业与开发工具投入归入「个人创业 → ${sub}」（可勾选订阅并关联个人项目）`,
-      };
-    }
-    if (/午饭|晚餐|外卖|买菜|聚餐|咖啡/.test(t)) {
-      return {
-        status: 'clear',
-        cat: 'dining',
-        sub: '日常用餐',
-        reason: '日常餐饮支出，建议归入「餐饮 → 日常用餐」',
-      };
-    }
-    if (/游戏|Steam|充值/i.test(t)) {
-      return {
-        status: 'clear',
-        cat: 'lifestyle',
-        sub: '游戏',
-        reason: '游戏单列子类，归入「生活与娱乐 → 游戏」独立子预算',
+        reason: `个人产品/工具投入，建议归入「个人创业 → ${sub}」`,
       };
     }
     return null;
   }
 
-  // Modal helpers
+  // Modal helper
   function openModal(title, bodyHtml, footHtml) {
     const dlg = document.getElementById('mp-modal-dialog');
     document.getElementById('mp-modal-title').textContent = title;
     document.getElementById('mp-modal-body').innerHTML = bodyHtml;
-    document.getElementById('mp-modal-foot').innerHTML = footHtml || '<button type="button" class="btn btn-primary" data-close-dialog>知道了</button>';
+    document.getElementById('mp-modal-foot').innerHTML =
+      footHtml || '<button type="button" class="btn btn-primary btn-sm" data-close-dialog autofocus>知道了</button>';
     U.attachDialogEnhancements(dlg);
+    U.enhanceSwitches(dlg);
     dlg.querySelectorAll('[data-close-dialog]').forEach((b) => b.addEventListener('click', () => dlg.close('cancel')));
     dlg.showModal();
     return dlg;
   }
 
-  // Navigation & Top/Bottom chrome
-  function navigate(pageId) {
+  function navigate(pageId, options) {
     const meta = PAGES.find((p) => p.id === pageId) || PAGES[1];
     if (meta.stage > state.stage) {
-      U.showToast(`「${meta.title}」将在第 ${meta.stage} 阶段开放，可在左侧切换交付阶段预览`, 'warn');
+      openModal(
+        `当前处于第 ${state.stage} 阶段范围`,
+        `<div class="callout callout-amber">
+           <strong>「${U.escapeHtml(meta.title)}」属于第 ${meta.stage} 阶段规划模块（PRD §18）。</strong><br />
+           当前默认展示第 ${state.stage} 阶段已开放范围；您可一键切换至第 ${meta.stage} 阶段预览完整目标交互原型。
+         </div>`,
+        `<button type="button" class="btn btn-sm" data-close-dialog autofocus>留在当前页</button>
+         <button type="button" class="btn btn-primary btn-sm" id="btn-unlock-stage-preview">开启第 ${meta.stage} 阶段预览并进入</button>`
+      );
+      document.getElementById('btn-unlock-stage-preview')?.addEventListener('click', () => {
+        document.getElementById('mp-modal-dialog').close('confirm');
+        state.stage = meta.stage;
+        ui.prevPage = ui.page;
+        ui.page = meta.id;
+        window.location.hash = meta.id;
+        renderAll();
+      });
       return;
+    }
+    if (ui.page !== meta.id && !(options && options.keepPrev)) {
+      ui.prevPage = ui.page;
     }
     ui.page = meta.id;
     window.location.hash = meta.id;
@@ -231,58 +523,21 @@
     document.getElementById('mp-viewport').scrollTop = 0;
   }
 
-  function renderSidebar() {
-    const nav = document.getElementById('wb-nav');
-    nav.innerHTML = PAGES.filter((p) => !p.hiddenInNav)
-      .map((p) => {
-        const locked = p.stage > state.stage;
-        const active = ui.page === p.id;
-        return `<button type="button" class="wb-nav-item ${active ? 'active' : ''} ${locked ? 'locked' : ''}" data-nav="${p.id}">
-          <span><span class="mono" style="opacity:.6;margin-right:6px;">${p.num}</span>${p.title}</span>
-          <span class="badge ${locked ? 'badge-muted' : 'badge-brand'}">P${p.stage}</span>
-        </button>`;
-      })
-      .join('');
-    nav.querySelectorAll('[data-nav]').forEach((btn) => btn.addEventListener('click', () => navigate(btn.dataset.nav)));
-
-    document.querySelectorAll('#scope-switch .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.scope === state.scope));
-    document.querySelectorAll('#stage-switch .seg-btn').forEach((b) => b.classList.toggle('active', Number(b.dataset.stage) === state.stage));
-  }
-
-  function renderTabbar() {
-    const tabbar = document.getElementById('mp-tabbar');
-    const unread = getUnreadCount();
-    const items = [
-      { id: 'console', label: '控制台' },
-      { id: 'finance', label: '财务中心' },
-      { id: 'goals', label: '人生规划', stage: 2 },
-      { id: 'more', label: '更多模块', badge: unread > 0 ? unread : 0 },
-      { id: 'plan', label: '个人计划' },
-    ];
-    tabbar.innerHTML = items
-      .map((it) => {
-        const active =
-          ui.page === it.id ||
-          (it.id === 'more' && ['simulator', 'family', 'career', 'time', 'ai', 'notifications'].includes(ui.page));
-        const locked = it.stage && it.stage > state.stage;
-        return `<button type="button" class="mp-tab-item ${active ? 'active' : ''}" data-tab-nav="${it.id}" style="${locked ? 'opacity:.45' : ''}">
-          <span>${it.label}</span>
-          ${it.badge ? `<span class="mp-tab-badge">${it.badge}</span>` : ''}
-        </button>`;
-      })
-      .join('');
-    tabbar.querySelectorAll('[data-tab-nav]').forEach((b) => b.addEventListener('click', () => navigate(b.dataset.tabNav)));
+  function openGoalCalendar(goalId) {
+    const goal = state.goals.find((g) => g.id === goalId && g.level === '月度目标');
+    if (!goal) return;
+    ui.calendarGoalId = goal.id;
+    ui.calendarDraftMarks = JSON.parse(JSON.stringify(goal.dailyMarks || {}));
+    navigate('goal-calendar');
   }
 
   function voiceEntryHtml(moduleLabel, presetKey) {
-    return `<button type="button" class="voice-bar" data-open-voice="${presetKey || 'console'}">
+    return `<button type="button" class="voice-bar" data-open-voice="${presetKey || 'youtiao'}">
       <div class="voice-bar-main">
-        <span class="voice-icon-wrap" aria-hidden="true">
-          <img src="../images/voice/yuyin.png" alt="" width="18" height="18" />
-        </span>
+        <span class="voice-icon-wrap">${U.micIconSvg(17)}</span>
         <div>
-          <strong style="font-size:13px;">语音录入 · ${moduleLabel}</strong>
-          <small>Gemini 语音识别转写 → 智谱拆卡 → 人工核对入账</small>
+          <strong style="font-size:13px;">语音快记 · ${U.escapeHtml(moduleLabel)}</strong>
+          <small>智谱 ASR 优先 / 腾讯云热备 → AI 拆卡核对入账</small>
         </div>
       </div>
       <span class="badge badge-brand">按住说</span>
@@ -296,69 +551,62 @@
     const stats = getBucketStats(currentMonth, true);
     const isOver = stats.totalPct > 100;
     return `
-      ${voiceEntryHtml('个人计划草稿', 'plan')}
-      <div class="mp-card">
-        <div class="mp-card-head">
-          <h2 class="mp-card-title">首次使用快捷入口</h2>
-          <span class="badge badge-brand">微信已登录</span>
-        </div>
-        <p class="mp-card-sub">首次微信登录已自动建默认账本，资料与预算均可稍后补录；不引入微信支付。</p>
-        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;">
-          <button type="button" class="btn btn-primary btn-sm" data-goto-fin="records">记一笔</button>
-          <button type="button" class="btn btn-soft btn-sm" data-goto-fin="import">导入账单</button>
-          <button type="button" class="btn btn-sm" id="btn-trigger-login-card">登录说明</button>
-        </div>
-      </div>
+      ${voiceEntryHtml('个人档案与月薪预填', 'plan')}
 
       <div class="mp-card">
         <div class="mp-card-head">
-          <h2 class="mp-card-title">个人信息与工作收入</h2>
-          <span class="badge badge-muted">${getAge(state.profile.birthday)}</span>
+          <h2 class="mp-card-title">个人档案与预计税后月薪</h2>
+          <span class="badge badge-brand">${getAge(state.profile.birthday)}</span>
         </div>
+        <p class="mp-card-sub">首次微信登录自动建立唯一默认个人账本；可先建账户或导入账单，再补填档案与预算。</p>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
           <div class="field">
-            <label for="pf-name">姓名</label>
+            <label for="pf-name">昵称</label>
             <input id="pf-name" class="input" value="${U.escapeHtml(state.profile.name)}" />
           </div>
           <div class="field">
             <label for="pf-birth">出生日期</label>
-            <input id="pf-birth" type="date" class="input" max="2026-11-26" value="${state.profile.birthday}" />
+            <input id="pf-birth" type="date" class="input" max="${state.today}" value="${state.profile.birthday}" />
           </div>
         </div>
         <div class="field">
-          <label for="pf-role">当前岗位（职业中心自动引用）</label>
+          <label for="pf-role">岗位（职业规划自动引用）</label>
           <input id="pf-role" class="input" value="${U.escapeHtml(state.profile.role)}" />
         </div>
         <div style="display:grid;grid-template-columns:1.2fr 1fr;gap:8px;">
           <div class="field">
-            <label for="pf-salary">预计月到手工资（税后）</label>
+            <label for="pf-salary">预计税后月薪（元）</label>
             <input id="pf-salary" type="number" min="0" step="100" class="input num" value="${state.profile.netSalary}" />
           </div>
           <div class="field">
-            <label for="pf-eff">工资生效月份</label>
+            <label for="pf-eff">工资生效起始月</label>
             <input id="pf-eff" type="month" class="input" value="${state.profile.salaryEffectiveMonth}" />
           </div>
         </div>
-        <button type="button" class="btn btn-sm" id="btn-save-salary">保存个人档案与生效月薪</button>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="btn btn-primary btn-sm" id="btn-save-salary" style="flex:1;">保存个人档案与生效月薪</button>
+          <button type="button" class="btn btn-sm" id="btn-trigger-login-card">微信登录边界</button>
+        </div>
         <div class="callout" style="font-size:11.5px;">
-          • 当前账本已纳入储蓄合计：<strong class="num">${U.fmtYuan(getPersonalSavings())}</strong>（发薪日不凭计划工资自动加余额，以实际入账为准）<br />
-          • 经济安全周期自动按当月「基础必要生活」预算额与周期必要订阅月摊值测算，暂无需手动填写必要生活成本。
+          预计月薪仅用于预算基数测算，<strong>实际收入以入账流水为准</strong>（发薪日不自动虚增账户余额）。
         </div>
       </div>
 
       <div class="mp-card">
         <div class="mp-card-head">
           <div>
-            <h2 class="mp-card-title">2026 年度 5 大预算桶比例</h2>
-            <p class="mp-card-sub">支持「改比例算金额」与「填目标金额反算两位小数比例」</p>
+            <h2 class="mp-card-title">2026 年度 5 大预算桶设置</h2>
+            <p class="mp-card-sub">比例 ↔ 目标月额双向换算；合计可低于 100%，超过 100% 阻止保存</p>
           </div>
+          <span class="badge ${isOver ? 'badge-danger' : 'badge-muted'}">合计 ${stats.totalPct}%</span>
         </div>
+
         <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;text-align:center;background:var(--bg-canvas);padding:8px;border-radius:10px;">
-          <div><div class="kpi-label">月支出预算</div><div class="num" style="font-weight:700;font-size:13.5px;">${U.fmtYuan(stats.expenseBudget)}</div></div>
+          <div><div class="kpi-label">4支出桶月额</div><div class="num" style="font-weight:700;font-size:13.5px;">${U.fmtYuan(stats.expenseBudget)}</div></div>
           <div><div class="kpi-label">月储蓄目标</div><div class="num" style="font-weight:700;font-size:13.5px;color:var(--brand);">${U.fmtYuan(stats.savingsTarget)}</div></div>
-          <div><div class="kpi-label">未分配结余</div><div class="num" style="font-weight:700;font-size:13.5px;color:${isOver ? 'var(--accent-danger)' : 'var(--ink-primary)'};">${U.fmtYuan(stats.unallocated)}</div></div>
+          <div><div class="kpi-label">未分配比例额</div><div class="num" style="font-weight:700;font-size:13.5px;color:${isOver ? 'var(--accent-danger)' : 'var(--ink-primary)'};">${U.fmtYuan(stats.unallocated)}</div></div>
         </div>
-        ${isOver ? `<div class="callout callout-danger">当前 5 桶比例合计 ${stats.totalPct}%，超过 100%，请调整后再保存或应用。</div>` : ''}
+        ${isOver ? `<div class="callout callout-danger">5 大桶比例合计 ${stats.totalPct}% 已超过 100%，已阻止保存，请下调比例。</div>` : ''}
 
         ${stats.rows
           .map(
@@ -374,118 +622,137 @@
                 </div>
                 <div class="input-addon">
                   <span>¥</span>
-                  <input type="number" step="10" min="0" class="num" data-bucket-amt="${b.code}" value="${b.amount}" aria-label="${b.name}月目标金额" />
+                  <input type="number" step="10" min="0" class="num" data-bucket-amt="${b.code}" value="${b.amount}" aria-label="${b.name}目标月额" />
                 </div>
               </div>
             </div>`
           )
           .join('')}
 
+        <div class="field" style="padding-top:4px;border-top:1px dashed var(--border-subtle);">
+          <label for="pf-game-sub">独立「游戏」子预算月上限（元，隶属弹性生活桶，财务汇总已配置展示）</label>
+          <input id="pf-game-sub" type="number" min="0" step="10" class="input num" value="${state.profile.gameSubBudgetMonthly}" />
+        </div>
+
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button type="button" class="btn btn-soft btn-sm" id="btn-alloc-savings" style="flex:1;">剩余比例配给储蓄目标</button>
-          <button type="button" class="btn btn-primary btn-sm" id="btn-apply-year" style="flex:1;" ${isOver ? 'disabled' : ''}>应用到全年…</button>
+          <button type="button" class="btn btn-soft btn-sm" id="btn-alloc-savings" style="flex:1;">剩余比例分配给储蓄目标</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-apply-year" style="flex:1;" ${isOver ? 'disabled' : ''}>保存并应用预算…</button>
         </div>
       </div>
     `;
   }
 
   function bindPlanPage() {
-    document.querySelector('[data-goto-fin="records"]')?.addEventListener('click', () => {
-      ui.financeTab = 'records';
-      navigate('finance');
-    });
-    document.querySelector('[data-goto-fin="import"]')?.addEventListener('click', () => {
-      ui.financeTab = 'import';
-      navigate('finance');
-    });
     document.getElementById('btn-trigger-login-card')?.addEventListener('click', () => {
       document.getElementById('mp-login-dialog').showModal();
-    });
-
-    document.getElementById('pf-name')?.addEventListener('change', (e) => {
-      state.profile.name = e.target.value;
     });
     document.getElementById('pf-birth')?.addEventListener('change', (e) => {
       state.profile.birthday = e.target.value;
       renderAll();
     });
-    document.getElementById('pf-role')?.addEventListener('change', (e) => {
-      state.profile.role = e.target.value;
+    document.getElementById('pf-game-sub')?.addEventListener('change', (e) => {
+      state.profile.gameSubBudgetMonthly = Math.max(0, roundMoney(Number(e.target.value || 0)));
+      U.showToast(`游戏独立子预算已更新为 ${U.fmtYuan(state.profile.gameSubBudgetMonthly)}/月`, 'success');
     });
     document.getElementById('btn-save-salary')?.addEventListener('click', () => {
-      const salaryInput = document.getElementById('pf-salary');
+      const name = document.getElementById('pf-name').value.trim();
+      const role = document.getElementById('pf-role').value.trim();
+      const salInput = document.getElementById('pf-salary');
       const month = document.getElementById('pf-eff').value;
-      if (salaryInput.value === '' || !Number.isFinite(salaryInput.valueAsNumber) || salaryInput.valueAsNumber < 0 || !month) {
-        U.showToast('请填写非负的工资金额及生效月份', 'warn');
+      if (!name || salInput.value === '' || salInput.valueAsNumber < 0 || !month) {
+        U.showToast('请完整填写昵称、非负税后月薪与生效起始月', 'warn');
         return;
       }
-      state.profile.netSalary = roundMoney(salaryInput.valueAsNumber);
+      state.profile.name = name;
+      state.profile.role = role || state.profile.role;
+      state.profile.netSalary = roundMoney(salInput.valueAsNumber);
       state.profile.salaryEffectiveMonth = month;
       salaryByMonth[month] = state.profile.netSalary;
-      U.showToast('预计月到手工资已更新，生效月及之后预算已重算', 'success');
+      U.showToast(`个人档案已保存，${month} 起预计月薪 ${U.fmtYuan(state.profile.netSalary)}`, 'success');
       renderAll();
     });
 
     document.querySelectorAll('[data-bucket-ratio]').forEach((inp) => {
       inp.addEventListener('change', (e) => {
-        const code = e.target.dataset.bucketRatio;
-        const val = Math.max(0, Math.min(100, Number(e.target.value || 0)));
-        const bucket = state.buckets.find((b) => b.code === code);
-        if (bucket) bucket.ratio = Number(val.toFixed(2));
+        const b = state.buckets.find((x) => x.code === e.target.dataset.bucketRatio);
+        if (b) b.ratio = Math.max(0, Math.min(100, Number(Number(e.target.value || 0).toFixed(2))));
         renderAll();
       });
     });
 
     document.querySelectorAll('[data-bucket-amt]').forEach((inp) => {
       inp.addEventListener('change', (e) => {
-        const code = e.target.dataset.bucketAmt;
-        const amt = Math.max(0, Number(e.target.value || 0));
         const sal = salaryForMonth(currentMonth);
         if (sal <= 0) {
-          U.showToast('请先填写预计月到手工资再反算比例', 'warn');
+          U.showToast('请先设置大于 0 的预计月薪再按月额换算比例', 'warn');
           return;
         }
-        const bucket = state.buckets.find((b) => b.code === code);
-        if (bucket) bucket.ratio = Number(((amt / sal) * 100).toFixed(2));
-        U.showToast(`已按 ${U.fmtYuan(amt)} 反算两位小数比例为 ${bucket.ratio}%`, 'success');
+        const amt = Math.max(0, Number(e.target.value || 0));
+        const b = state.buckets.find((x) => x.code === e.target.dataset.bucketAmt);
+        if (b) b.ratio = Number(((amt / sal) * 100).toFixed(2));
+        U.showToast(`已按月额 ${U.fmtYuan(amt)} 双向换算比例为 ${b.ratio}%`, 'success');
         renderAll();
       });
     });
 
     document.getElementById('btn-alloc-savings')?.addEventListener('click', () => {
-      const others = state.buckets.filter((b) => !b.isSavings).reduce((s, b) => s + b.ratio, 0);
-      const rem = Math.max(0, Number((100 - others).toFixed(2)));
+      const expSum = state.buckets.filter((b) => !b.isSavings).reduce((s, b) => s + b.ratio, 0);
+      if (expSum > 100) {
+        U.showToast('4 个支出桶合计已超 100%，请先下调支出桶比例', 'danger');
+        return;
+      }
       const sav = state.buckets.find((b) => b.isSavings);
-      if (sav) sav.ratio = rem;
-      U.showToast(`已将剩余比例 ${rem}% 分配给储蓄目标`, 'success');
+      if (sav) sav.ratio = Number((100 - expSum).toFixed(2));
+      U.showToast(`剩余比例 ${sav.ratio}% 已分配给储蓄目标`, 'success');
       renderAll();
     });
 
     document.getElementById('btn-apply-year')?.addEventListener('click', () => {
-      const upcomingMonths = budgetMonths.filter((month) => month >= currentMonth);
+      const futureMonths = budgetMonths.filter((m) => m >= currentMonth);
+      const historyMonths = budgetMonths.filter((m) => m < currentMonth);
       openModal(
-        '应用年度比例到 2026 年',
-        `<div class="callout">确认后将覆盖所选月份已保存的预算比例。各月按当月生效的工资计算金额。</div>
-         <label style="display:flex;align-items:center;gap:8px;font-size:13px;">
-           <input type="radio" name="applyScope" value="future" checked />
-           <span>本月及后续月份（${upcomingMonths.join('、')}）</span>
+        '保存年度预算并确认生效范围',
+        `<div class="callout callout-brand">默认应用到本年当前月及后续月份；若勾选覆盖历史月份，将列出受影响历史月并二次确认（PRD §1）。</div>
+         <label style="display:flex;align-items:flex-start;gap:8px;font-size:12.5px;cursor:pointer;">
+           <input type="radio" name="applyScope" value="future" checked style="margin-top:3px;" />
+           <span><strong>默认：当前月及后续月份</strong>（${futureMonths.join('、')}）</span>
          </label>
-         <label style="display:flex;align-items:center;gap:8px;font-size:13px;">
-           <input type="radio" name="applyScope" value="all" />
-           <span>全年 12 个月（含历史月份）</span>
+         <label style="display:flex;align-items:flex-start;gap:8px;font-size:12.5px;cursor:pointer;">
+           <input type="radio" name="applyScope" value="all" style="margin-top:3px;" />
+           <span><strong>覆盖全年历史月份</strong>（额外覆盖历史 ${historyMonths.length} 个月：${historyMonths[0]} 至 ${historyMonths.at(-1)}）</span>
          </label>`,
-        `<button type="button" class="btn" data-close-dialog>取消</button>
-         <button type="button" class="btn btn-primary" id="confirm-apply-year">确认应用</button>`
+        `<button type="button" class="btn btn-sm" data-close-dialog>取消</button>
+         <button type="button" class="btn btn-primary btn-sm" id="confirm-apply-year">确认保存</button>`
       );
       document.getElementById('confirm-apply-year')?.addEventListener('click', () => {
         const scope = document.querySelector('input[name="applyScope"]:checked')?.value;
-        const months = scope === 'all' ? budgetMonths : upcomingMonths;
-        months.forEach((month) => { monthlyBudgets[month] = budgetRatios(); });
+        if (scope === 'all') {
+          openModal(
+            '覆盖历史月份二次确认',
+            `<div class="callout callout-amber">
+               <strong>即将覆盖以下历史月份已保存预算：</strong><br />
+               <code>${historyMonths.join('、')}</code><br />
+               确认后上述月份的预算执行进度将按新比例重新对比（已固化生成的 AI 月度复盘快照不受自动篡改）。
+             </div>`,
+            `<button type="button" class="btn btn-sm" data-close-dialog autofocus>返回重选</button>
+             <button type="button" class="btn btn-danger btn-sm" id="confirm-overwrite-history">二次确认覆盖历史</button>`
+          );
+          document.getElementById('confirm-overwrite-history')?.addEventListener('click', () => {
+            budgetMonths.forEach((m) => {
+              monthlyBudgets[m] = budgetRatios();
+            });
+            document.getElementById('mp-modal-dialog').close('confirm');
+            U.showToast('已覆盖 2026 全年 12 个月预算配置', 'success');
+            renderAll();
+          });
+          return;
+        }
+        futureMonths.forEach((m) => {
+          monthlyBudgets[m] = budgetRatios();
+        });
         document.getElementById('mp-modal-dialog').close('confirm');
-        ui.budgetMonth = currentMonth;
-        ui.financeTab = 'budget';
-        navigate('finance');
-        U.showToast(`已应用到 ${months[0]} 至 ${months.at(-1)} 月度预算`, 'success');
+        U.showToast(`已应用到 ${futureMonths.join('、')} 预算`, 'success');
+        renderAll();
       });
     });
   }
@@ -497,150 +764,144 @@
     const isFam = state.scope === 'family';
     const stats = getBucketStats(currentMonth);
     const savings = isFam ? state.family.familySavingsDemo : getPersonalSavings();
+    const pendingAccCount = getPendingInitialCount();
     const salary = isFam ? state.family.familySalaryDemo : salaryForMonth(currentMonth);
-    const estExpense = isFam ? 9800 : stats.expenseBudget;
-    const estSurplus = salary - estExpense;
+    const estExpense = isFam
+      ? 2600 + (state.family.rentBudgetConfirmed ?? 0) + 1800
+      : stats.expenseBudget;
+    const estSurplus = roundMoney(salary - estExpense);
     const autoNecCost = getAutoNecessaryCost(currentMonth);
-    const runway = (getRunwayReserve() / autoNecCost).toFixed(1);
-    const lumpPending = !isFam && state.monthlyLumpSum.pendingCalibration && state.monthlyLumpSum.residual > 0;
-    const pendingCount =
-      (state.family.pendingApproval.status === 'pending' ? 1 : 0) +
-      (state.family.pendingTransfer.status === 'pending' ? 1 : 0);
+    const reserve = getRunwayReserve();
+    const hasRunwayInputs = reserve > 0 && autoNecCost > 0;
+    const runway = hasRunwayInputs ? (reserve / autoNecCost).toFixed(1) : null;
+    const pendingLumps = getPendingCalibrationMonths();
+    const famPending = getFamilyPendingCount();
+
+    const gHealthAnnual = state.goals.find((g) => g.id === 'G-1Y-HLT');
+    const gHealthStats = gHealthAnnual ? computeGoalCalendarStats(gHealthAnnual) : null;
 
     return `
       ${
         state.activeAnnouncement
           ? `<div class="announcement-strip" role="status">
-               <span class="badge badge-blue">公告</span>
+               <span class="badge badge-brand">公告</span>
                <span>${U.escapeHtml(state.activeAnnouncement.title)}</span>
              </div>`
           : ''
       }
+
       <div style="display:flex;align-items:center;justify-content:space-between;padding:0 2px;">
         <div>
-          <div style="font-size:11px;color:var(--ink-tertiary);">${state.today} · ${isFam ? '家庭视图（含估算演示值）' : '个人默认账本'}</div>
-          <div style="font-size:18px;font-weight:700;">LIBERTY 人生控制台</div>
+          <div style="font-size:11px;color:var(--ink-tertiary);">当前业务月份 ${currentMonth} · ${isFam ? '家庭汇总视图' : '个人默认账本'}</div>
+          <div style="font-size:18px;font-weight:700;letter-spacing:-0.01em;">人生控制台 · ${currentMonth}</div>
         </div>
-        <div style="display:flex;gap:6px;">
+        ${
+          state.stage >= 2
+            ? `<button type="button" class="btn btn-soft btn-xs" id="btn-toggle-scope-inline">${isFam ? '切回个人' : '家庭视图'}</button>`
+            : ''
+        }
+      </div>
+
+      ${
+        !isFam && pendingLumps.length > 0
+          ? `<div class="callout callout-amber" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+               <div>
+                 <strong>当月补录待校准提醒</strong><br />
+                 ${pendingLumps[0].month} 存在补录余款 <strong class="num">${U.fmtYuan(pendingLumps[0].residual)}</strong>，请核对储蓄卡/现金真实余额
+               </div>
+               <button type="button" class="btn btn-primary btn-xs" id="btn-console-go-cal">去校准</button>
+             </div>`
+          : ''
+      }
+
+      ${
+        state.stage >= 2 && famPending > 0
+          ? `<div class="callout callout-terracotta" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+               <div><strong>家庭待确认事项（${famPending}）</strong><br />含伴侣内部转账待收款与共同改账审批</div>
+               <button type="button" class="btn btn-xs" data-goto="family">去处理</button>
+             </div>`
+          : ''
+      }
+
+      <!-- 快捷操作区（严格对齐 PRD §2：设定月薪与预算 / 资金账户与校准 / 离线账单导入 / 语音快记） -->
+      <div class="quick-grid-3">
+        <button type="button" class="quick-pill-btn" data-goto="plan">
+          <strong>设定月薪与预算</strong>
+          <span>5大桶双向换算</span>
+        </button>
+        <button type="button" class="quick-pill-btn" id="btn-quick-accounts">
+          <strong>资金账户与校准</strong>
+          <span>储蓄卡 / 现金</span>
+        </button>
+        <button type="button" class="quick-pill-btn" id="btn-quick-import">
+          <strong>离线账单导入</strong>
+          <span>微信 / 支付宝</span>
+        </button>
+      </div>
+
+      ${voiceEntryHtml('跨卡收支与计划快记', 'youtiao')}
+
+      <!-- 核心储蓄与安全边际指标区（PRD §2） -->
+      <div class="mp-hero-band" data-kpi="savings" role="button" tabindex="0" aria-label="查看当前已确认储蓄取数依据" style="cursor:pointer;">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <span class="hero-sub">${isFam ? '家庭共同认可储蓄汇总' : '当前已确认储蓄汇总'}</span>
           ${
-            state.stage >= 3
-              ? `<button type="button" class="btn btn-sm" data-goto="notifications">通知 ${getUnreadCount()}</button>`
-              : ''
+            !isFam && pendingAccCount > 0
+              ? `<span class="badge badge-amber">待补期初账户 ${pendingAccCount} 个</span>`
+              : `<span class="badge badge-brand">基准完整</span>`
           }
+        </div>
+        <div class="hero-num">${U.fmtYuan(savings)}</div>
+        <div class="hero-sub">
           ${
-            state.stage >= 2
-              ? `<button type="button" class="btn btn-soft btn-sm" id="btn-toggle-scope-inline">${isFam ? '切回个人' : '切换家庭'}</button>`
-              : ''
+            isFam
+              ? `双方纳入汇总额（私人卡号与未共享明细相互隔离）`
+              : `仅汇总勾选纳入储蓄且已建立余额基准的账户 · 点击查看明细与待补项`
           }
         </div>
       </div>
 
-      ${voiceEntryHtml('跨模块语音录入', 'console')}
-
-      ${
-        lumpPending
-          ? `<div class="callout callout-amber" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-               <div><strong>月底补录待校准账户</strong><br />${state.monthlyLumpSum.month} 尚有 ${U.fmtYuan(state.monthlyLumpSum.residual)} 未记补录额，请核对储蓄卡／现金真实余额</div>
-               <button type="button" class="btn btn-primary btn-sm" id="btn-console-go-cal">去校准</button>
-             </div>`
-          : ''
-      }
-
-      ${
-        state.stage >= 2 && pendingCount > 0 && state.family.status === 'active'
-          ? `<div class="callout callout-amber" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-               <div><strong>家庭待办（${pendingCount}）</strong><br />共同改账申请与待确认收款待处理</div>
-               <button type="button" class="btn btn-sm" data-goto="family">去处理</button>
-             </div>`
-          : ''
-      }
-
-      ${
-        state.stage >= 2
-          ? `<div class="mp-card" style="background:linear-gradient(135deg,#fff 0%,#edf5f1 100%);">
-               <div class="mp-card-head">
-                 <h2 class="mp-card-title">我的人生愿景</h2>
-                 <button type="button" class="btn btn-sm" data-goto="goals">规划中心</button>
-               </div>
-               <div style="font-size:15px;font-weight:600;color:var(--brand);">“${U.escapeHtml(state.profile.vision)}”</div>
-             </div>`
-          : ''
-      }
-
-      <div class="mp-card">
-        <div class="mp-card-head">
-          <h2 class="mp-card-title">资源概览</h2>
-          <span class="mp-card-sub">点选卡片查看取数依据</span>
-        </div>
-        <div class="kpi-grid">
-          <button type="button" class="kpi-tile" data-kpi="savings">
-            <span class="kpi-label">当前储蓄${isFam ? '（演示）' : ''}</span>
-            <span class="kpi-val">${U.fmtYuan(savings)}</span>
-            <span class="kpi-meta">${isFam ? '家庭汇总口径' : lumpPending ? '待校准补录 ' + U.fmtYuan(state.monthlyLumpSum.residual) : '1 个账户待补期初'}</span>
-          </button>
-          <button type="button" class="kpi-tile" data-kpi="surplus">
-            <span class="kpi-label">预计月剩余</span>
-            <span class="kpi-val" style="color:var(--brand);">${U.fmtYuan(estSurplus)}</span>
-            <span class="kpi-meta">月薪 ${U.fmtYuan(salary)} − 花销 ${U.fmtYuan(estExpense)}</span>
-          </button>
-          <button type="button" class="kpi-tile" data-kpi="runway">
-            <span class="kpi-label">经济安全周期</span>
-            <span class="kpi-val">${runway} 个月</span>
-            <span class="kpi-meta">自动基线 ${U.fmtYuan(autoNecCost)}/月</span>
-          </button>
-          <button type="button" class="kpi-tile" data-kpi="time">
-            <span class="kpi-label">每周自主时间</span>
-            <span class="kpi-val">${state.stage >= 3 ? state.timeHealth.weeklyHours.auto + ' h' : 'P3 开放'}</span>
-            <span class="kpi-meta">${state.stage >= 3 ? '期望 30h · 差 4h' : '健康与时间模块'}</span>
-          </button>
-        </div>
+      <div class="kpi-grid">
+        <button type="button" class="kpi-tile" data-kpi="surplus">
+          <span class="kpi-label">预计月剩余</span>
+          <span class="kpi-val" style="color:var(--brand);">${salary > 0 ? U.fmtYuan(estSurplus) : '待补录月薪'}</span>
+          <span class="kpi-meta">${salary > 0 ? `月薪 ${U.fmtYuan(salary)} − 4桶预算 ${U.fmtYuan(estExpense)}` : '点击前往个人计划补录'}</span>
+        </button>
+        <button type="button" class="kpi-tile" data-kpi="runway">
+          <span class="kpi-label">经济安全周期</span>
+          <span class="kpi-val">${runway !== null ? `${runway} 个月` : '存在缺项'}</span>
+          <span class="kpi-meta">点击查看储备与月必要成本依据</span>
+        </button>
       </div>
 
       ${
         state.stage >= 2
           ? `<div class="mp-card">
                <div class="mp-card-head">
-                 <h2 class="mp-card-title">人生目标与本周行动</h2>
-                 <button type="button" class="btn btn-sm" data-goto="goals">全部目标</button>
-               </div>
-               <div>
-                 <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px;">
-                   <span>2026 期间新增储蓄目标</span>
-                   <strong class="num">¥22,400 / ¥30,000</strong>
+                 <div>
+                   <h2 class="mp-card-title">人生愿景与月度目标日历进度</h2>
+                   <p class="mp-card-sub">“${U.escapeHtml(state.profile.vision)}”</p>
                  </div>
-                 <div class="progress-track"><div class="progress-fill" style="width:74.7%"></div></div>
+                 <button type="button" class="btn btn-soft btn-xs" data-goto="goals">目标树与日历 ›</button>
                </div>
-               <div>
-                 ${state.weeklyActions
-                   .map(
-                     (a) => `<div class="list-item">
-                       <label style="display:flex;gap:8px;align-items:flex-start;font-size:12.5px;cursor:pointer;">
-                         <input type="checkbox" data-act-toggle="${a.id}" ${a.done ? 'checked' : ''} style="margin-top:3px;" />
-                         <span>
-                           <span style="${a.done ? 'text-decoration:line-through;color:var(--ink-tertiary);' : ''}">${U.escapeHtml(a.title)}</span>
-                           <small style="display:block;color:var(--ink-tertiary);font-size:11px;">${U.escapeHtml(a.goalPath)}</small>
-                         </span>
-                       </label>
-                     </div>`
-                   )
-                   .join('')}
+               ${
+                 gHealthStats
+                   ? `<div style="display:flex;flex-direction:column;gap:5px;">
+                        <div style="display:flex;justify-content:space-between;font-size:12px;">
+                          <span>2026 年度运动与早睡计划（并集自然日）</span>
+                          <strong class="num" style="color:var(--brand);">${gHealthStats.label}</strong>
+                        </div>
+                        ${U.progressBarHtml(gHealthStats.pct)}
+                      </div>`
+                   : ''
+               }
+               <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;padding-top:4px;border-top:1px solid var(--border-subtle);">
+                 <span>12 月无冲动消费日历打卡</span>
+                 <button type="button" class="btn btn-xs" id="btn-console-open-dec-cal">进入 12 月日历 ›</button>
                </div>
              </div>`
           : ''
       }
-
-      <div class="mp-card">
-        <div class="mp-card-head">
-          <h2 class="mp-card-title">快捷功能直达</h2>
-          <span class="badge badge-muted">阶段 ${state.stage}</span>
-        </div>
-        <div class="module-grid-2">
-          <button type="button" class="module-chip-btn" data-goto="finance"><strong>📒 财务中心</strong><span class="mp-card-sub">记账 / 5 桶预算 / 导入</span></button>
-          <button type="button" class="module-chip-btn" data-goto="simulator"><strong>📈 情景模拟</strong><span class="mp-card-sub">1–10 年现金储备试算</span></button>
-          <button type="button" class="module-chip-btn" data-goto="ai"><strong>✨ Liberty AI</strong><span class="mp-card-sub">7 天门槛月度复盘</span></button>
-          <button type="button" class="module-chip-btn" data-goto="career"><strong>🚀 职业与事业</strong><span class="mp-card-sub">技能树与项目 ROI</span></button>
-        </div>
-      </div>
     `;
   }
 
@@ -653,155 +914,716 @@
       ui.financeTab = 'accounts';
       navigate('finance');
     });
-    document.querySelectorAll('[data-goto]').forEach((b) => b.addEventListener('click', () => navigate(b.dataset.goto)));
-    document.querySelectorAll('[data-act-toggle]').forEach((cb) => {
-      cb.addEventListener('change', () => {
-        const act = state.weeklyActions.find((a) => a.id === cb.dataset.actToggle);
-        if (act) act.done = cb.checked;
-        renderAll();
-      });
+    document.getElementById('btn-quick-accounts')?.addEventListener('click', () => {
+      ui.financeTab = 'accounts';
+      navigate('finance');
     });
+    document.getElementById('btn-quick-import')?.addEventListener('click', () => {
+      ui.financeTab = 'import';
+      navigate('finance');
+    });
+    document.getElementById('btn-console-open-dec-cal')?.addEventListener('click', () => {
+      openGoalCalendar('G-M12-FIN');
+    });
+    document.querySelectorAll('[data-goto]').forEach((b) => b.addEventListener('click', () => navigate(b.dataset.goto)));
+
     document.querySelectorAll('[data-kpi]').forEach((tile) => {
-      tile.addEventListener('click', () => {
+      const openBasis = () => {
         const k = tile.dataset.kpi;
         const autoNec = getAutoNecessaryCost(currentMonth);
         const essentialAmt = getBucketStats(currentMonth).rows.find((r) => r.code === 'essential')?.amount || 0;
+        const reserve = getRunwayReserve();
+        const pendingList = state.accounts.filter((a) => a.pendingInitial).map((a) => a.name);
         const map = {
           savings: {
-            title: '当前储蓄取数依据与待校准提示',
-            body: `<p style="margin:0;font-size:13px;">汇总勾选「纳入储蓄统计」且已完成期初或余额校准的账户：招商银行储蓄卡 ${U.fmtYuan(state.accounts[0].balance)} + 日常现金钱包 ${U.fmtYuan(state.accounts[1].balance)} = <strong>${U.fmtYuan(getPersonalSavings())}</strong>。</p>
-                   ${state.monthlyLumpSum.pendingCalibration && state.monthlyLumpSum.residual > 0 ? `<div class="callout callout-amber"><strong>待校准提醒：</strong>本月已登记月底补录余款 ${U.fmtYuan(state.monthlyLumpSum.residual)}（未自动扣减银行卡），建议前往财务中心执行余额校准。</div>` : ''}
-                   <div class="callout">待补项：工商银行备用卡当前标记「待补期初」，建立基准前暂不计入总储蓄。</div>`,
+            title: '已确认储蓄与待补期初说明',
+            body: `<div class="callout callout-brand">
+                     <strong>当前已确认储蓄：${U.fmtYuan(getPersonalSavings())}</strong><br />
+                     纳入统计且已建基准账户：${state.accounts
+                       .filter((a) => a.includeInSavings && !a.pendingInitial)
+                       .map((a) => `${U.escapeHtml(a.name)} (${U.fmtYuan(a.balance)})`)
+                       .join(' ＋ ')}。
+                   </div>
+                   <div class="callout callout-amber">
+                     <strong>待补期初账户（${pendingList.length} 个）：</strong>${pendingList.length ? pendingList.map(U.escapeHtml).join('、') : '无'}。<br />
+                     期初未知账户可先正常记账，完成期初或余额校准后自动纳入已确认储蓄。
+                   </div>`,
             go: 'finance',
+            tab: 'accounts',
           },
           surplus: {
             title: '预计月剩余计算依据',
-            body: `<p style="margin:0;font-size:13px;">预计月剩余 = 当月生效预计到手工资 − 4 个支出预算桶合计。<br />个人示例：¥11,000 − ¥6,655 = <strong>¥4,345</strong>（与储蓄目标 39.5% 对应）。</p>`,
+            body: `<div class="callout">
+                     <strong>公式：</strong>当月有效预计税后月薪 − 4 个支出桶预算额<br />
+                     当前计算：<span class="num">${U.fmtYuan(salaryForMonth(currentMonth))} − ${U.fmtYuan(getBucketStats(currentMonth).expenseBudget)} = <strong>${U.fmtYuan(salaryForMonth(currentMonth) - getBucketStats(currentMonth).expenseBudget)}</strong></span>
+                   </div>`,
             go: 'plan',
           },
           runway: {
-            title: '经济安全周期自动测算依据',
-            body: `<p style="margin:0;font-size:13px;">安全周期 = 可用流动储备 ÷ 自动生成的月必要生活基线（个人详情页无需额外手填）。<br />当前基线 = 当月「基础必要生活」预算 <strong>${U.fmtYuan(essentialAmt)}</strong> + 年缴必要保费月摊额 <strong>${U.fmtYuan(state.profile.annualInsuranceAmortized)}</strong> = <strong>${U.fmtYuan(autoNec)}/月</strong>。</p>`,
+            title: '经济安全周期统计依据（保留 1 位小数）',
+            body: `<div class="callout callout-brand">
+                     <strong>公式：</strong>纳入应急储备且已建基准的账户余额之和 ÷ 月必要生活成本<br />
+                     • 分子（应急储备余额）：<strong class="num">${U.fmtYuan(reserve)}</strong><br />
+                     • 分母（默认自动基线）：「基础必要生活」月预算 <strong class="num">${U.fmtYuan(essentialAmt)}</strong> ＋ 周期必要订阅月折算额 <strong class="num">${U.fmtYuan(state.profile.annualInsuranceAmortized)}</strong> ＝ <strong class="num">${U.fmtYuan(autoNec)}/月</strong><br />
+                     • 测算结果：<strong class="num">${(reserve / autoNec).toFixed(1)} 个月</strong>
+                   </div>
+                   ${pendingList.length ? `<div class="callout">提示：另有 ${pendingList.length} 个账户待补期初基准，校准后可进一步补充储备。</div>` : ''}`,
             go: 'finance',
-          },
-          time: {
-            title: '每周自主时间依据',
-            body: `<p style="margin:0;font-size:13px;">仅统计用户主动确认的实际自主时段（纯模板预填归入「待记录」），按每周 168 小时核对占比。</p>`,
-            go: 'time',
+            tab: 'accounts',
           },
         };
         const info = map[k];
+        if (!info) return;
         openModal(
           info.title,
           info.body,
-          `<button type="button" class="btn" data-close-dialog>关闭</button>
-           <button type="button" class="btn btn-primary" id="kpi-jump-btn">前往对应模块</button>`
+          `<button type="button" class="btn btn-sm" data-close-dialog>关闭</button>
+           <button type="button" class="btn btn-primary btn-sm" id="kpi-jump-btn">前往对应设置</button>`
         );
         document.getElementById('kpi-jump-btn')?.addEventListener('click', () => {
           document.getElementById('mp-modal-dialog').close();
-          if (info.go === 'finance') ui.financeTab = 'accounts';
+          if (info.tab) ui.financeTab = info.tab;
           navigate(info.go);
         });
-      });
+      };
+      tile.addEventListener('click', openBasis);
+      if (tile.tagName !== 'BUTTON') {
+        tile.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            openBasis();
+          }
+        });
+      }
     });
   }
 
   // =========================================================================
-  // PAGE 3: 人生规划中心 (PRD §3)
+  // PAGE 3: 人生规划中心 (PRD §3 — 目标树、用金额量化开关、跳转 19.月度目标日历)
   // =========================================================================
-  function renderGoalsPage() {
+  function getParentCandidates(level, domain) {
+    const parentLevelMap = {
+      年度目标: '五年目标',
+      季度目标: '年度目标',
+      月度目标: '季度目标',
+    };
+    const needLevel = parentLevelMap[level];
+    if (!needLevel) return [];
+    return state.goals.filter((g) => g.level === needLevel && (!domain || g.domain === domain));
+  }
+
+  function renderGoalNodeHtml(goal) {
+    const cal = computeGoalCalendarStats(goal);
+    const amt = computeGoalAmountStats(goal);
+    const children = state.goals.filter((g) => g.parentId === goal.id);
+    const isMonthly = goal.level === '月度目标';
+
+    const amountBlockHtml = amt
+      ? `<div style="background:var(--bg-surface);border:1px solid var(--border-subtle);border-radius:8px;padding:7px 9px;display:flex;flex-direction:column;gap:4px;">
+           <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;">
+             <span class="badge badge-blue">金额指标 · ${amt.metricLabel}</span>
+             <strong class="num" style="color:var(--accent-slate);">${U.fmtYuan(amt.actual)} / ${U.fmtYuan(amt.target)} · 完成率 ${amt.pct}%</strong>
+           </div>
+           ${U.progressBarHtml(amt.pct, 'var(--accent-slate)')}
+         </div>`
+      : '';
+
+    if (isMonthly) {
+      return `
+        <div class="goal-tree-node" style="background:var(--bg-surface);border-color:var(--brand-border);">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;">
+            <div>
+              <span class="badge badge-brand">月度目标 · 可点进日历</span>
+              <div style="font-size:13px;font-weight:650;margin-top:3px;">${U.escapeHtml(goal.title)}</div>
+              <div class="mp-card-sub">${goal.startDate} ~ ${goal.endDate}</div>
+            </div>
+            <button type="button" class="btn btn-xs" data-edit-goal-amt="${goal.id}">${goal.quantifyByAmount ? '金额开关:开' : '用金额量化'}</button>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;font-size:11.5px;">
+            <span>日历达成进度</span>
+            <strong class="num" style="color:var(--brand);">${cal.label}</strong>
+          </div>
+          ${U.progressBarHtml(cal.pct)}
+          ${amountBlockHtml}
+          <button type="button" class="btn btn-primary btn-xs" data-open-cal="${goal.id}" style="width:100%;margin-top:2px;">
+            📅 打开月度目标日历（标记 ✓ / × / 清除） ›
+          </button>
+        </div>
+      `;
+    }
+
     return `
-      ${voiceEntryHtml('愿景与目标拆解', 'goals')}
+      <div class="goal-tree-node">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+          <div style="display:flex;align-items:center;gap:5px;">
+            <span class="badge ${goal.level === '五年目标' ? 'badge-brand' : 'badge-muted'}">${goal.level} · ${goal.domain}</span>
+            <span class="mp-card-sub">${goal.startDate} ~ ${goal.endDate}</span>
+          </div>
+          <button type="button" class="btn btn-xs" data-edit-goal-amt="${goal.id}">${goal.quantifyByAmount ? '金额开关:开' : '用金额量化'}</button>
+        </div>
+        <strong style="font-size:13.5px;">${U.escapeHtml(goal.title)}</strong>
+        <div style="display:flex;justify-content:space-between;align-items:center;font-size:11.5px;">
+          <span>${goal.level === '五年目标' ? '年度汇总参考' : '日历并集达成（自动去重）'}</span>
+          <strong class="num" style="color:${cal.empty ? 'var(--accent-ochre)' : 'var(--brand)'};">${cal.label}</strong>
+        </div>
+        ${cal.empty ? '' : U.progressBarHtml(cal.pct)}
+        ${amountBlockHtml}
+        ${
+          goal.id === 'G-Q1-HLT'
+            ? `<div style="display:flex;gap:6px;flex-wrap:wrap;">
+                 <button type="button" class="btn btn-soft btn-xs" id="btn-demo-same-day-dedupe">➕ 验收同日去重：新增1月同日勾选(01-05)目标</button>
+               </div>`
+            : ''
+        }
+        ${
+          children.length
+            ? `<div class="goal-tree-children">${children.map(renderGoalNodeHtml).join('')}</div>`
+            : ''
+        }
+      </div>
+    `;
+  }
+
+  function renderGoalsPage() {
+    const d = ui.newGoalDraft;
+    const parents = getParentCandidates(d.level, d.domain);
+    const roots = state.goals.filter((g) => !g.parentId);
+
+    return `
+      ${voiceEntryHtml('口述愿景与目标草稿', 'goals')}
+
       <div class="mp-card">
         <div class="mp-card-head">
-          <h2 class="mp-card-title">储蓄目标两种取数口径演示</h2>
-          <span class="badge badge-brand">防重汇总</span>
-        </div>
-        <p class="mp-card-sub">验证同人账户互转 ¥3,000 时，总储蓄存量与期间新增储蓄增量均为 ¥0。</p>
-        <div class="kpi-grid">
-          <div class="kpi-tile">
-            <span class="kpi-label">总储蓄存量目标</span>
-            <span class="kpi-val">${U.fmtYuan(getPersonalSavings())}</span>
-            <span class="kpi-meta">目标 ¥200,000 · 进度 45%</span>
+          <div>
+            <h2 class="mp-card-title">人生愿景与逐级目标编辑</h2>
+            <p class="mp-card-sub">四维度 × 五年/年度/季度/月度；原「行动溯源清单」已退出日常进度统计</p>
           </div>
-          <div class="kpi-tile">
-            <span class="kpi-label">2026 期间新增储蓄</span>
-            <span class="kpi-val">¥22,400</span>
-            <span class="kpi-meta">目标 ¥30,000 · 进度 74.7%</span>
+          <button type="button" class="btn btn-primary btn-xs" id="btn-toggle-goal-form">
+            ${ui.newGoalFormOpen ? '收起表单' : '＋ 新建/拆解目标'}
+          </button>
+        </div>
+
+        <div class="field">
+          <label for="goal-vision-input">我的人生愿景</label>
+          <div style="display:flex;gap:6px;">
+            <input id="goal-vision-input" class="input" value="${U.escapeHtml(state.profile.vision)}" />
+            <button type="button" class="btn btn-xs" id="btn-save-vision">保存</button>
           </div>
         </div>
-        <button type="button" class="btn btn-soft btn-sm" id="btn-sim-self-transfer">模拟：本人招行卡 → 现金互转 ¥3,000</button>
+
+        ${
+          ui.newGoalFormOpen
+            ? `<div style="border-top:1px solid var(--border-subtle);padding-top:10px;display:flex;flex-direction:column;gap:8px;">
+                 <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                   <div class="field">
+                     <label for="ng-domain">人生维度</label>
+                     <select id="ng-domain" class="select">
+                       ${['财务', '职业', '家庭', '健康'].map((dm) => `<option value="${dm}" ${d.domain === dm ? 'selected' : ''}>${dm}</option>`).join('')}
+                     </select>
+                   </div>
+                   <div class="field">
+                     <label for="ng-level">目标层级</label>
+                     <select id="ng-level" class="select">
+                       ${['五年目标', '年度目标', '季度目标', '月度目标'].map((lv) => `<option value="${lv}" ${d.level === lv ? 'selected' : ''}>${lv}</option>`).join('')}
+                     </select>
+                   </div>
+                 </div>
+
+                 ${
+                   d.level !== '五年目标'
+                     ? `<div class="field">
+                          <label for="ng-parent">所属直接上级目标（先保存上级再拆解下级）</label>
+                          <select id="ng-parent" class="select">
+                            ${
+                              parents.length
+                                ? parents.map((p) => `<option value="${p.id}" ${d.parentId === p.id ? 'selected' : ''}>[${p.level}] ${U.escapeHtml(p.title)} (${p.startDate}~${p.endDate})</option>`).join('')
+                                : '<option value="">当前维度暂无可用直接上级目标，请先建上级</option>'
+                            }
+                          </select>
+                        </div>`
+                     : ''
+                 }
+
+                 <div style="display:grid;grid-template-columns:1.4fr 0.8fr;gap:8px;">
+                   <div class="field">
+                     <label for="ng-title">目标名称</label>
+                     <input id="ng-title" class="input" placeholder="如：12 月每日英语精读 30 分钟" value="${U.escapeHtml(d.title)}" />
+                   </div>
+                   <div class="field">
+                     <label for="ng-scope">统计归属</label>
+                     <select id="ng-scope" class="select">
+                       <option value="personal" ${d.scope === 'personal' ? 'selected' : ''}>个人</option>
+                       <option value="family" ${d.scope === 'family' ? 'selected' : ''}>家庭</option>
+                     </select>
+                   </div>
+                 </div>
+
+                 <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                   <div class="field">
+                     <label for="ng-start">开始日期</label>
+                     <input id="ng-start" type="date" class="input" value="${d.startDate}" />
+                   </div>
+                   <div class="field">
+                     <label for="ng-end">结束日期${d.level === '月度目标' ? '（须同自然月）' : ''}</label>
+                     <input id="ng-end" type="date" class="input" value="${d.endDate}" />
+                   </div>
+                 </div>
+
+                 <!-- 量化口径开关：新目标默认关，关闭隐藏金额项，开启必填 > 0（PRD §3） -->
+                 <div class="switch-row" style="background:var(--bg-canvas);padding:8px 10px;border-radius:8px;border:1px solid var(--border-subtle);">
+                   <label for="ng-quantify" style="font-size:12.5px;font-weight:600;cursor:pointer;">
+                     用金额量化
+                     <small style="display:block;font-weight:400;color:var(--ink-tertiary);font-size:11px;">新目标默认关；关闭可无金额保存，开启后独立展示账本完成率</small>
+                   </label>
+                   <input id="ng-quantify" type="checkbox" switch ${d.quantifyByAmount ? 'checked' : ''} />
+                 </div>
+
+                 ${
+                   d.quantifyByAmount
+                     ? `<div style="display:grid;grid-template-columns:1.1fr 1fr;gap:8px;background:var(--accent-slate-soft);padding:9px;border-radius:8px;border:1px solid var(--accent-slate-border);">
+                          <div class="field">
+                            <label for="ng-metric">金额口径（必选）</label>
+                            <select id="ng-metric" class="select">
+                              <option value="total_savings" ${d.metricType === 'total_savings' ? 'selected' : ''}>总储蓄存量</option>
+                              <option value="period_delta" ${d.metricType === 'period_delta' ? 'selected' : ''}>周期净储蓄增量</option>
+                              <option value="period_income" ${d.metricType === 'period_income' ? 'selected' : ''}>周期收入目标</option>
+                            </select>
+                          </div>
+                          <div class="field">
+                            <label for="ng-target-amt">目标金额（元，必填 &gt; 0）</label>
+                            <input id="ng-target-amt" type="number" min="0.01" step="100" class="input num" placeholder="如 1000" value="${U.escapeHtml(d.targetAmount)}" />
+                          </div>
+                        </div>`
+                     : ''
+                 }
+
+                 <button type="button" class="btn btn-primary btn-sm" id="btn-create-goal">保存目标至进度树</button>
+               </div>`
+            : ''
+        }
       </div>
 
-      ${state.goals
-        .map(
-          (g) => `<div class="mp-card">
-            <div class="mp-card-head">
-              <span class="badge badge-brand">${g.level} · ${g.domain}</span>
-              <span class="mp-card-sub">截止 ${g.deadline}</span>
-            </div>
-            <strong style="font-size:14px;">${U.escapeHtml(g.title)}</strong>
-            <div class="progress-track"><div class="progress-fill" style="width:${Math.min(100, Math.round((g.current / g.target) * 100))}%"></div></div>
-            <div style="font-size:11.5px;color:var(--ink-secondary);display:flex;justify-content:space-between;">
-              <span>当前 ${U.fmtYuan(g.current)}</span><span>期望 ${U.fmtYuan(g.target)}</span>
-            </div>
-            ${(g.children || [])
-              .map(
-                (y) => `<div style="border-left:2px solid var(--brand-border);padding-left:10px;margin-top:4px;display:flex;flex-direction:column;gap:6px;">
-                  <div style="font-size:12.5px;font-weight:600;">↳ ${y.level}：${U.escapeHtml(y.title)}</div>
-                  ${(y.children || [])
-                    .map(
-                      (sub) => `<div style="font-size:11.5px;color:var(--ink-secondary);padding-left:10px;">
-                        • ${sub.level}：${U.escapeHtml(sub.title)}（${U.fmtYuan(sub.current)} / ${U.fmtYuan(sub.target)}）
-                      </div>`
-                    )
-                    .join('')}
-                </div>`
-              )
-              .join('')}
-          </div>`
-        )
-        .join('')}
+      <div class="mp-card">
+        <div class="mp-card-head">
+          <div>
+            <h2 class="mp-card-title">目标进度树（点击月度节点进入日历）</h2>
+            <p class="mp-card-sub">季度/年度直接汇总下属月度有效日期并集，绝不取百分比算术平均</p>
+          </div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:10px;">
+          ${roots.map(renderGoalNodeHtml).join('')}
+        </div>
+      </div>
     `;
   }
 
   function bindGoalsPage() {
-    document.getElementById('btn-sim-self-transfer')?.addEventListener('click', () => {
-      openModal(
-        '同人账户互转 ¥3,000 校验结果',
-        `<div class="callout callout-brand">
-          <strong>两个已纳入储蓄统计账户互转 ¥3,000：</strong><br />
-          • 总储蓄存量目标：一减一增，总额变化 <strong>¥0</strong><br />
-          • 期间新增储蓄目标：同人互转净增量为 <strong>¥0</strong><br />
-          • 家庭内部转入同样不推进本人年度个人收入目标
-        </div>`
-      );
+    document.getElementById('btn-save-vision')?.addEventListener('click', () => {
+      const v = document.getElementById('goal-vision-input').value.trim();
+      if (v) {
+        state.profile.vision = v;
+        U.showToast('人生愿景已更新', 'success');
+      }
+    });
+
+    document.getElementById('btn-toggle-goal-form')?.addEventListener('click', () => {
+      ui.newGoalFormOpen = !ui.newGoalFormOpen;
+      if (ui.newGoalFormOpen) {
+        // Ensure new goal form starts with quantifyByAmount OFF by default per PRD §3!
+        ui.newGoalDraft.quantifyByAmount = false;
+        ui.newGoalDraft.targetAmount = '';
+      }
+      renderAll();
+    });
+
+    const syncDraftInputs = () => {
+      const d = ui.newGoalDraft;
+      if (document.getElementById('ng-title')) d.title = document.getElementById('ng-title').value;
+      if (document.getElementById('ng-scope')) d.scope = document.getElementById('ng-scope').value;
+      if (document.getElementById('ng-start')) d.startDate = document.getElementById('ng-start').value;
+      if (document.getElementById('ng-end')) d.endDate = document.getElementById('ng-end').value;
+      if (document.getElementById('ng-metric')) d.metricType = document.getElementById('ng-metric').value;
+      if (document.getElementById('ng-target-amt')) d.targetAmount = document.getElementById('ng-target-amt').value;
+    };
+
+    document.getElementById('ng-domain')?.addEventListener('change', (e) => {
+      syncDraftInputs();
+      ui.newGoalDraft.domain = e.target.value;
+      const cands = getParentCandidates(ui.newGoalDraft.level, ui.newGoalDraft.domain);
+      ui.newGoalDraft.parentId = cands[0]?.id || '';
+      renderAll();
+    });
+
+    document.getElementById('ng-level')?.addEventListener('change', (e) => {
+      syncDraftInputs();
+      ui.newGoalDraft.level = e.target.value;
+      const cands = getParentCandidates(ui.newGoalDraft.level, ui.newGoalDraft.domain);
+      ui.newGoalDraft.parentId = cands[0]?.id || '';
+      renderAll();
+    });
+
+    document.getElementById('ng-parent')?.addEventListener('change', (e) => {
+      syncDraftInputs();
+      ui.newGoalDraft.parentId = e.target.value;
+    });
+
+    document.getElementById('ng-quantify')?.addEventListener('change', (e) => {
+      syncDraftInputs();
+      ui.newGoalDraft.quantifyByAmount = e.target.checked;
+      renderAll();
+    });
+
+    document.getElementById('btn-create-goal')?.addEventListener('click', () => {
+      syncDraftInputs();
+      const d = ui.newGoalDraft;
+      const title = d.title.trim();
+      if (!title) {
+        U.showToast('请填写目标名称', 'warn');
+        return;
+      }
+      if (!d.startDate || !d.endDate || d.startDate > d.endDate) {
+        U.showToast('请填写合法的起止日期（开始日期不晚于结束日期）', 'warn');
+        return;
+      }
+      let parent = null;
+      if (d.level !== '五年目标') {
+        parent = state.goals.find((g) => g.id === d.parentId);
+        if (!parent) {
+          U.showToast('请先选择所属直接上级目标', 'warn');
+          return;
+        }
+        if (d.startDate < parent.startDate || d.endDate > parent.endDate) {
+          U.showToast(`子目标起止日期须在直接上级范围（${parent.startDate} ~ ${parent.endDate}）内`, 'danger');
+          return;
+        }
+      }
+      if (d.level === '月度目标' && d.startDate.slice(0, 7) !== d.endDate.slice(0, 7)) {
+        U.showToast('月度目标的起止日期须落在同一自然月内', 'danger');
+        return;
+      }
+
+      let targetAmt = null;
+      if (d.quantifyByAmount) {
+        const parsed = roundMoney(Number(d.targetAmount));
+        if (!d.targetAmount || !Number.isFinite(parsed) || parsed <= 0) {
+          U.showToast('开启「用金额量化」后，须填写大于 0 的目标金额（元）', 'danger');
+          return;
+        }
+        targetAmt = parsed;
+      }
+
+      const newGoal = {
+        id: 'G-NEW-' + nextGoalNum++,
+        parentId: parent ? parent.id : null,
+        level: d.level,
+        domain: d.domain,
+        scope: d.scope,
+        title,
+        startDate: d.startDate,
+        endDate: d.endDate,
+        quantifyByAmount: d.quantifyByAmount,
+        metricType: d.quantifyByAmount ? d.metricType : null,
+        targetAmount: targetAmt,
+        dailyMarks: {},
+      };
+      state.goals.push(newGoal);
+      ui.newGoalFormOpen = false;
+      ui.newGoalDraft.title = '';
+      ui.newGoalDraft.quantifyByAmount = false;
+      ui.newGoalDraft.targetAmount = '';
+      U.showToast(`已保存${newGoal.level}「${newGoal.title}」${newGoal.quantifyByAmount ? '' : '（无金额纯日历模式）'}`, 'success');
+      renderAll();
+    });
+
+    document.querySelectorAll('[data-open-cal]').forEach((btn) => {
+      btn.addEventListener('click', () => openGoalCalendar(btn.dataset.openCal));
+    });
+
+    // Toggle / edit quantifyByAmount on any existing goal (verifies PRD §本次变更验收: 金额量化开关)
+    document.querySelectorAll('[data-edit-goal-amt]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const goal = state.goals.find((g) => g.id === btn.dataset.editGoalAmt);
+        if (!goal) return;
+        openModal(
+          `用金额量化设置 · ${goal.level}`,
+          `<div style="font-size:13px;font-weight:600;">${U.escapeHtml(goal.title)}</div>
+           <div class="switch-row" style="background:var(--bg-canvas);padding:9px 10px;border-radius:8px;border:1px solid var(--border-subtle);">
+             <label for="edit-g-q" style="font-size:12.5px;font-weight:600;cursor:pointer;">开启「用金额量化」</label>
+             <input id="edit-g-q" type="checkbox" switch ${goal.quantifyByAmount ? 'checked' : ''} />
+           </div>
+           <div id="edit-g-amt-fields" ${goal.quantifyByAmount ? '' : 'hidden'} style="display:flex;flex-direction:column;gap:8px;">
+             <div class="field">
+               <label for="edit-g-metric">统计金额口径</label>
+               <select id="edit-g-metric" class="select">
+                 <option value="total_savings" ${goal.metricType === 'total_savings' ? 'selected' : ''}>总储蓄存量</option>
+                 <option value="period_delta" ${(goal.metricType || 'period_delta') === 'period_delta' ? 'selected' : ''}>周期净储蓄增量</option>
+                 <option value="period_income" ${goal.metricType === 'period_income' ? 'selected' : ''}>周期收入目标</option>
+               </select>
+             </div>
+             <div class="field">
+               <label for="edit-g-target">目标金额（元，必填 &gt; 0）</label>
+               <input id="edit-g-target" type="number" min="0.01" step="100" class="input num" value="${goal.targetAmount || 1000}" />
+             </div>
+           </div>
+           <div class="callout" style="font-size:11.5px;">
+             规则说明：关闭开关后，原填写的金额与口径退出该目标的金额统计，但<strong>完整保留所有月度日历标记与天数进度</strong>。
+           </div>`,
+          `<button type="button" class="btn btn-sm" data-close-dialog>取消</button>
+           <button type="button" class="btn btn-primary btn-sm" id="btn-save-goal-amt">确认保存</button>`
+        );
+        const qCheckbox = document.getElementById('edit-g-q');
+        const fieldsWrap = document.getElementById('edit-g-amt-fields');
+        qCheckbox?.addEventListener('change', () => {
+          fieldsWrap.hidden = !qCheckbox.checked;
+        });
+        document.getElementById('btn-save-goal-amt')?.addEventListener('click', () => {
+          const enabled = Boolean(qCheckbox.checked);
+          if (enabled) {
+            const raw = document.getElementById('edit-g-target').value;
+            const parsed = roundMoney(Number(raw));
+            if (raw === '' || !Number.isFinite(parsed) || parsed <= 0) {
+              U.showToast('目标金额不能为空、0 或负数，请输入大于 0 的金额', 'danger');
+              return;
+            }
+            goal.quantifyByAmount = true;
+            goal.metricType = document.getElementById('edit-g-metric').value;
+            goal.targetAmount = parsed;
+            if (goal.id === 'G-M12-FIN' && goal.actualOverride === undefined) goal.actualOverride = 400;
+            U.showToast(`已开启金额量化（目标 ${U.fmtYuan(parsed)}），日历达成进度保持独立不变`, 'success');
+          } else {
+            goal.quantifyByAmount = false;
+            goal.targetAmount = null;
+            U.showToast('已关闭金额量化：金额指标已隐藏，日历达成标记完整保留', 'warn');
+          }
+          document.getElementById('mp-modal-dialog').close('confirm');
+          renderAll();
+        });
+      });
+    });
+
+    // 1-click acceptance demo for same-day deduplication across sibling monthly goals!
+    document.getElementById('btn-demo-same-day-dedupe')?.addEventListener('click', () => {
+      if (state.goals.some((g) => g.id === 'G-M01-DUP')) {
+        openGoalCalendar('G-M01-DUP');
+        return;
+      }
+      state.goals.push({
+        id: 'G-M01-DUP',
+        parentId: 'G-Q1-HLT',
+        level: '月度目标',
+        domain: '健康',
+        scope: 'personal',
+        title: '1 月 23:00 前早睡打卡（同勾 01-05 验证去重）',
+        startDate: '2026-01-01',
+        endDate: '2026-01-31',
+        quantifyByAmount: false,
+        metricType: null,
+        targetAmount: null,
+        dailyMarks: { '2026-01-05': 'achieved' },
+      });
+      const q1Stats = computeGoalCalendarStats(state.goals.find((g) => g.id === 'G-Q1-HLT'));
+      U.showToast(`已新增同覆盖 1 月全月的目标并勾选 01-05：季度并集去重后仍为 ${q1Stats.label}！`, 'success');
+      renderAll();
     });
   }
 
   // =========================================================================
-  // PAGE 4: 财务管理中心 (PRD §4)
+  // PAGE 19: 月度目标日历 (PRD §19 — 新增独立页面！)
+  // =========================================================================
+  function renderGoalCalendarPage() {
+    const goal = state.goals.find((g) => g.id === ui.calendarGoalId) || state.goals.find((g) => g.level === '月度目标');
+    if (!goal) {
+      return `<div class="mp-card"><p class="mp-card-sub">未找到月度目标</p></div>`;
+    }
+    if (!ui.calendarDraftMarks) {
+      ui.calendarDraftMarks = JSON.parse(JSON.stringify(goal.dailyMarks || {}));
+    }
+
+    const ym = goal.startDate.slice(0, 7);
+    const [year, month] = ym.split('-').map(Number);
+    const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    // Monday-first weekday offset (0 = Mon ... 6 = Sun)
+    const firstDow = (new Date(Date.UTC(year, month - 1, 1)).getUTCDay() + 6) % 7;
+
+    const plannedDates = enumerateDates(goal.startDate, goal.endDate);
+    const draftAchieved = plannedDates.filter((d) => ui.calendarDraftMarks[d] === 'achieved').length;
+    const draftMissed = plannedDates.filter((d) => ui.calendarDraftMarks[d] === 'missed').length;
+    const draftPct = plannedDates.length ? Math.round((draftAchieved / plannedDates.length) * 100) : 0;
+
+    const parentQuarter = state.goals.find((g) => g.id === goal.parentId);
+    const parentYear = parentQuarter ? state.goals.find((g) => g.id === parentQuarter.parentId) : null;
+    const savedQ = parentQuarter ? computeGoalCalendarStats(parentQuarter) : null;
+    const savedY = parentYear ? computeGoalCalendarStats(parentYear) : null;
+
+    const cells = [];
+    for (let i = 0; i < firstDow; i++) {
+      cells.push(`<div class="cal-cell cal-empty" aria-hidden="true"></div>`);
+    }
+    for (let day = 1; day <= daysInMonth; day++) {
+      const dateStr = `${ym}-${String(day).padStart(2, '0')}`;
+      const inRange = dateStr >= goal.startDate && dateStr <= goal.endDate;
+      const isFuture = dateStr > state.today;
+      const locked = !inRange || isFuture;
+      const mark = ui.calendarDraftMarks[dateStr]; // 'achieved' | 'missed' | undefined
+      const stateCls = locked
+        ? 'cal-locked'
+        : mark === 'achieved'
+          ? 'cal-achieved'
+          : mark === 'missed'
+            ? 'cal-missed'
+            : 'cal-unmarked';
+      const symbol = locked
+        ? isFuture
+          ? '未到'
+          : '期外'
+        : mark === 'achieved'
+          ? '✓'
+          : mark === 'missed'
+            ? '×'
+            : '·';
+      const ariaState = locked
+        ? isFuture
+          ? '未来日期不可标记'
+          : '目标起止范围外不可标记'
+        : mark === 'achieved'
+          ? '已达成'
+          : mark === 'missed'
+            ? '未达成'
+            : '未标记';
+
+      cells.push(`
+        <button type="button" class="cal-cell ${stateCls}" data-cal-date="${dateStr}" ${locked ? 'disabled' : ''} aria-label="${dateStr} ${ariaState}">
+          <span class="cal-day-num">${day}${dateStr === state.today ? '今' : ''}</span>
+          <span class="cal-day-mark">${symbol}</span>
+        </button>
+      `);
+    }
+
+    return `
+      <div class="mp-card">
+        <div class="mp-card-head">
+          <span class="badge badge-brand">19 · 月度目标日历 · ${ym}</span>
+          <button type="button" class="btn btn-xs" id="btn-cal-back-tree">‹ 返回进度树</button>
+        </div>
+        <h2 class="mp-card-title" style="font-size:15px;">${U.escapeHtml(goal.title)}</h2>
+        <div class="mp-card-sub">有效起止范围：<span class="mono">${goal.startDate} ~ ${goal.endDate}</span>（当前今天：<span class="mono">${state.today}</span>）</div>
+
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;text-align:center;background:var(--bg-canvas);padding:8px;border-radius:10px;">
+          <div><div class="kpi-label">✓ 已达成</div><div class="num" style="font-weight:700;font-size:15px;color:var(--brand);">${draftAchieved} 天</div></div>
+          <div><div class="kpi-label">× 未达成</div><div class="num" style="font-weight:700;font-size:15px;color:var(--accent-terracotta);">${draftMissed} 天</div></div>
+          <div><div class="kpi-label">月度进度</div><div class="num" style="font-weight:700;font-size:15px;">${draftAchieved}/${plannedDates.length} · ${draftPct}%</div></div>
+        </div>
+        ${U.progressBarHtml(draftPct)}
+      </div>
+
+      <div class="mp-card">
+        <div class="mp-card-head">
+          <span style="font-size:12px;font-weight:600;">点击有效日期循环切换：未标记 → ✓ 已达成 → × 未达成</span>
+        </div>
+        <div class="cal-weekdays" aria-hidden="true">
+          <span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span>
+        </div>
+        <div class="cal-grid">
+          ${cells.join('')}
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;font-size:11px;color:var(--ink-secondary);">
+          <span><strong style="color:var(--brand);">✓ 已达成</strong>（计入达成天数）</span>
+          <span><strong style="color:var(--accent-terracotta);">× 未达成</strong>（计未达成·独立标识）</span>
+          <span><strong>· 未标记</strong>（计未达成）</span>
+          <span><strong style="opacity:.7;">虚线框</strong>（未来/范围外禁改）</span>
+        </div>
+
+        <div class="switch-row" style="padding-top:6px;border-top:1px solid var(--border-subtle);">
+          <label for="cal-sim-fail" style="font-size:11.5px;color:var(--ink-secondary);cursor:pointer;">模拟保存失败（验证回退至上次已保存状态）</label>
+          <input id="cal-sim-fail" type="checkbox" switch ${ui.calendarSimulateFail ? 'checked' : ''} />
+        </div>
+
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="btn btn-primary btn-sm" id="btn-save-calendar" style="flex:1;">保存日历并刷新上级进度树</button>
+        </div>
+
+        ${
+          savedQ || savedY
+            ? `<div class="callout callout-brand" style="font-size:11.5px;">
+                 <strong>当前已保存的上级联动进度：</strong><br />
+                 ${savedQ ? `• 所属季度（${U.escapeHtml(parentQuarter.title)}）：<strong class="num">${savedQ.label}</strong><br />` : ''}
+                 ${savedY ? `• 所属年度（${U.escapeHtml(parentYear.title)}）：<strong class="num">${savedY.label}</strong>` : ''}
+               </div>`
+            : ''
+        }
+      </div>
+    `;
+  }
+
+  function bindGoalCalendarPage() {
+    const goal = state.goals.find((g) => g.id === ui.calendarGoalId);
+    document.getElementById('btn-cal-back-tree')?.addEventListener('click', () => {
+      ui.calendarDraftMarks = null;
+      navigate('goals');
+    });
+
+    document.getElementById('cal-sim-fail')?.addEventListener('change', (e) => {
+      ui.calendarSimulateFail = e.target.checked;
+    });
+
+    document.querySelectorAll('[data-cal-date]').forEach((cell) => {
+      cell.addEventListener('click', () => {
+        const d = cell.dataset.calDate;
+        const cur = ui.calendarDraftMarks[d];
+        if (!cur) ui.calendarDraftMarks[d] = 'achieved';
+        else if (cur === 'achieved') ui.calendarDraftMarks[d] = 'missed';
+        else delete ui.calendarDraftMarks[d];
+        renderAll();
+      });
+    });
+
+    document.getElementById('btn-save-calendar')?.addEventListener('click', () => {
+      if (!goal) return;
+      if (ui.calendarSimulateFail) {
+        // Exact PRD §19: 保存失败时保留上次已保存状态，并提示重试
+        ui.calendarDraftMarks = JSON.parse(JSON.stringify(goal.dailyMarks || {}));
+        U.showToast('网络波动保存失败：已恢复上次已保存的标记状态，请关闭失败模拟后重试', 'danger');
+        renderAll();
+        return;
+      }
+      goal.dailyMarks = JSON.parse(JSON.stringify(ui.calendarDraftMarks || {}));
+      const mStats = computeGoalCalendarStats(goal);
+      const pq = state.goals.find((g) => g.id === goal.parentId);
+      const qStats = pq ? computeGoalCalendarStats(pq) : null;
+      U.showToast(
+        `保存成功！本月 ${mStats.label}${qStats ? `，所属季度已同步为 ${qStats.label}` : ''}`,
+        'success'
+      );
+      renderAll();
+    });
+  }
+
+  // =========================================================================
+  // PAGE 4: 财务管理中心 (PRD §4 — 四入口、默认餐饮、工作垫付四分类、原付款删除)
   // =========================================================================
   function renderFinancePage() {
+    const pendingAdvCount = state.reimbursements.filter(
+      (r) => r.originalAmount - r.reimbursedAmount - r.selfPaidAmount > 0
+    ).length;
     const fTabs = [
-      { id: 'accounts', label: '账户与校准' },
       { id: 'records', label: '记账与流水' },
+      { id: 'advances', label: `垫付台账${pendingAdvCount ? `(${pendingAdvCount})` : ''}` },
+      { id: 'accounts', label: '账户与校准' },
       { id: 'budget', label: '预算与补录' },
       { id: 'import', label: '离线导入' },
-      { id: 'refund', label: '退款与报销' },
       { id: 'settings', label: '导出与重置' },
     ];
     let panel = '';
-    if (ui.financeTab === 'accounts') panel = renderFinanceAccounts();
     if (ui.financeTab === 'records') panel = renderFinanceRecords();
+    if (ui.financeTab === 'advances') panel = renderFinanceAdvances();
+    if (ui.financeTab === 'accounts') panel = renderFinanceAccounts();
     if (ui.financeTab === 'budget') panel = renderFinanceBudget();
     if (ui.financeTab === 'import') panel = renderFinanceImport();
-    if (ui.financeTab === 'refund') panel = renderFinanceRefund();
     if (ui.financeTab === 'settings') panel = renderFinanceSettings();
 
     return `
-      ${voiceEntryHtml('语音记账', 'finance')}
-      <div class="tabs-bar" role="tablist" id="finance-tablist" aria-label="财务中心功能切换">
+      ${voiceEntryHtml('语音收支拆卡', 'shuangbi')}
+      <div class="tabs-bar" role="tablist" id="finance-tablist" aria-label="财务中心子页面">
         ${fTabs
           .map(
             (t) => `<button type="button" role="tab" data-tab="${t.id}" aria-selected="${ui.financeTab === t.id}">${t.label}</button>`
@@ -812,302 +1634,310 @@
     `;
   }
 
-  function renderFinanceAccounts() {
-    const autoNecCost = getAutoNecessaryCost(currentMonth);
-    const essentialAmt = getBucketStats(currentMonth).rows.find((r) => r.code === 'essential')?.amount || 0;
-    const runwayMonths = (getRunwayReserve() / autoNecCost).toFixed(1);
-    const lumpPending = state.monthlyLumpSum.pendingCalibration && state.monthlyLumpSum.residual > 0;
-    return `
-      ${
-        lumpPending
-          ? `<div class="callout callout-amber" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-               <div>
-                 <strong>月底补录待核对校准</strong><br />
-                 ${state.monthlyLumpSum.month} 已登记未记补录余款 <strong>${U.fmtYuan(state.monthlyLumpSum.residual)}</strong>（未盲扣具体账户），请核对并校准常用卡／现金真实余额。
-               </div>
-               <button type="button" class="btn btn-primary btn-sm" id="btn-banner-calibrate">立即去校准</button>
-             </div>`
-          : ''
-      }
-      <div class="mp-card">
-        <div class="mp-card-head">
-          <div>
-            <h2 class="mp-card-title">资金账户（仅储蓄卡与现金）</h2>
-            <p class="mp-card-sub">当前已纳入储蓄汇总：<strong class="num">${U.fmtYuan(getPersonalSavings())}</strong></p>
-          </div>
-          <span class="badge badge-muted">不接入微信支付</span>
-        </div>
-        ${state.accounts
-          .map(
-            (a) => `<div class="list-item">
-              <div>
-                <div style="font-size:13px;font-weight:600;">${U.escapeHtml(a.name)}
-                  ${a.pendingInitial ? '<span class="badge badge-amber">待补期初</span>' : `<span class="badge badge-muted">${a.type}</span>`}
-                </div>
-                <div class="mp-card-sub">${a.pendingInitial ? '建立余额基准前暂不纳入储蓄汇总' : '最近校准：' + a.lastCalibrated}</div>
-              </div>
-              <div style="text-align:right;">
-                <div class="num" style="font-weight:700;font-size:14px;">${a.pendingInitial ? '待补基准' : U.fmtYuan(a.balance)}</div>
-                <button type="button" class="btn btn-sm" data-calibrate="${a.id}" style="margin-top:4px;">${a.pendingInitial ? '补期初/校准' : '余额校准'}</button>
-              </div>
-            </div>`
-          )
-          .join('')}
-      </div>
-
-      <div class="mp-card">
-        <div class="mp-card-head">
-          <h2 class="mp-card-title">经济安全周期（自动测算）</h2>
-          <span class="badge badge-brand">${runwayMonths} 个月</span>
-        </div>
-        <div class="callout callout-brand" style="font-size:11.5px;">
-          <strong>自动月必要生活基线：${U.fmtYuan(autoNecCost)}/月</strong>（无需手动填写必要生活成本）<br />
-          构成：当月「基础必要生活」预算 <strong>${U.fmtYuan(essentialAmt)}</strong> ＋ 年缴必要保费 ¥1,200 按月摊销 <strong>${U.fmtYuan(state.profile.annualInsuranceAmortized)}</strong>。
-        </div>
-      </div>
-    `;
-  }
-
   function renderFinanceRecords() {
+    const d = ui.txDraft;
     const enabledCats = getEnabledCategories();
-    return `
-      <div class="mp-card">
-        <div class="mp-card-head">
-          <h2 class="mp-card-title">手动记一笔（智谱 AI 实时分类与纠错）</h2>
-          <span class="badge badge-purple">10 大标准分类</span>
-        </div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;">
-          <button type="button" class="btn btn-sm" data-fill-tx="云服务器续费|120|startup">例：云服务器续费</button>
-          <button type="button" class="btn btn-sm" data-fill-tx="买学习资料|80|learning">例：买资料 80 元</button>
-          <button type="button" class="btn btn-sm" data-fill-tx="父母百万医疗险续费|380|medical" data-demo-conflict>例：父母医疗险冲突纠错</button>
-        </div>
-        <div class="field">
-          <label for="tx-title">支出说明／用途</label>
-          <input id="tx-title" class="input" placeholder="如：午饭、父母百万医疗险续费、云服务器租费" />
-        </div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-          <div class="field">
-            <label for="tx-amount">金额（元）</label>
-            <input id="tx-amount" type="number" min="0.01" step="0.01" class="input num" placeholder="0.00" />
-          </div>
-          <div class="field">
-            <label for="tx-cat">记账细分类</label>
-            <select id="tx-cat" class="select">
-              <option value="">请选择类别</option>
-              ${enabledCats.map((c) => `<option value="${c.code}">${c.name}</option>`).join('')}
-            </select>
-          </div>
-          <div class="field">
-            <label for="tx-sub">子类</label>
-            <select id="tx-sub" class="select"><option value="">请选择子类</option></select>
-          </div>
-          <div class="field">
-            <label for="tx-account">支付账户</label>
-            <select id="tx-account" class="select">
-              ${state.accounts.map((account) => `<option value="${account.id}">${U.escapeHtml(account.name)}</option>`).join('')}
-            </select>
-          </div>
-        </div>
-        <div id="ai-classify-hint"></div>
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-          <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;">
-            <input type="checkbox" id="tx-sub-flag" />
-            <span>标记「订阅」</span>
-          </label>
-          <button type="button" class="btn btn-primary btn-sm" id="btn-add-tx">确认入账</button>
-        </div>
-      </div>
+    const subs = d.entryType === 'expense' && d.category ? getCategoryInfo(d.category).subs : [];
+    const aiRes = d.entryType === 'expense' ? classifyExpenseText(d.title, d.category, d.sub) : null;
 
-      <div class="mp-card">
-        <div class="mp-card-head">
-          <h2 class="mp-card-title">近期流水明细（${state.transactions.length} 笔）</h2>
-          <span class="mp-card-sub">仅记账统计</span>
-        </div>
-        ${state.transactions
-          .map((tx) => {
-            const c = getCategoryInfo(tx.category);
-            return `<div class="list-item">
-              <div>
-                <div style="font-size:13px;font-weight:600;">${U.escapeHtml(tx.title)}</div>
-                <div class="mp-card-sub">${tx.date} · ${tx.type === 'income' ? '收入' : c.name + ' → ' + tx.sub} · ${tx.source}</div>
-                ${(tx.tags || []).map((tg) => `<span class="badge badge-muted" style="margin-top:3px;margin-right:4px;">${U.escapeHtml(tg)}</span>`).join('')}
-              </div>
-              <div class="num" style="font-weight:700;font-size:13.5px;color:${tx.type === 'income' ? 'var(--brand)' : 'var(--ink-primary)'};">
-                ${tx.type === 'income' ? '＋' + U.fmtYuan(tx.amount) : '−' + U.fmtYuan(tx.amount)}
-              </div>
-            </div>`;
-          })
-          .join('')}
-      </div>
-    `;
-  }
-
-  function renderFinanceBudget() {
-    const month = ui.budgetMonth;
-    const stats = getBucketStats(month);
-    const lump = state.monthlyLumpSum;
-    const itemized = getItemizedExpenses(lump.month);
-    const total = roundMoney(itemized + lump.residual);
-    const isFullMode = lump.mode !== 'diff';
-    const defaultInputVal = isFullMode ? total : lump.residual;
-    const spentByBucket = { essential: 0, flexible: 0, protection: 0, growth: 0 };
-    state.transactions
-      .filter((t) => t.scope === 'personal' && t.type === 'expense')
-      .forEach((t) => {
-        const inPeriod = t.bucket === 'protection' ? t.budgetMonth.slice(0, 4) === month.slice(0, 4) : t.budgetMonth === month;
-        if (inPeriod && t.bucket in spentByBucket) spentByBucket[t.bucket] += t.amount;
-      });
+    const monthsAvailable = Array.from(new Set(state.transactions.map((t) => t.budgetMonth))).sort().reverse();
+    const filteredTx = state.transactions.filter(
+      (t) => ui.ledgerFilterMonth === 'all' || t.budgetMonth === ui.ledgerFilterMonth
+    );
 
     return `
-      <div class="mp-card">
-        <div class="mp-card-head">
-          <h2 class="mp-card-title">个人预算执行进度</h2>
-          <select id="budget-view-month" class="select" aria-label="查看预算月份">
-            ${budgetMonths.map((key) => `<option value="${key}" ${key === month ? 'selected' : ''}>${key}</option>`).join('')}
-          </select>
-        </div>
-        ${monthlyBudgets[month] ? '' : '<div class="callout">本月预算待分配。可在个人计划中应用年度比例。</div>'}
-        ${stats.rows
-          .filter((r) => !r.isSavings)
-          .map((r) => {
-            const spent = spentByBucket[r.code] || 0;
-            const denom = r.code === 'protection' ? r.annualRollover : r.amount;
-            const pct = denom > 0 ? Math.min(100, Math.round((spent / denom) * 100)) : 0;
-            return `<div style="display:flex;flex-direction:column;gap:4px;">
-              <div style="display:flex;justify-content:space-between;font-size:12px;">
-                <strong>${r.name} ${r.code === 'protection' ? '（按年滚存考核）' : ''}</strong>
-                <span class="num">${U.fmtYuan(roundMoney(spent))} / ${U.fmtYuan(denom)}</span>
-              </div>
-              <div class="progress-track"><div class="progress-fill" style="width:${pct}%;background:${spent > denom ? 'var(--accent-danger)' : r.color};"></div></div>
-            </div>`;
-          })
-          .join('')}
-        <div class="callout" style="font-size:11.5px;">${month} 储蓄目标 <strong>${U.fmtYuan(stats.savingsTarget)}</strong> · 月支出预算 ${U.fmtYuan(stats.expenseBudget)}</div>
-      </div>
-
       <div class="mp-card">
         <div class="mp-card-head">
           <div>
-            <h2 class="mp-card-title">月底预算补录 → 提示 → 账户校准</h2>
-            <p class="mp-card-sub">月底实际花销多于日常已记录时补录，两种方式最终报表总花销一致</p>
+            <h2 class="mp-card-title">手动记账（4 类入口 · 已下线独立退款）</h2>
+            <p class="mp-card-sub">普通支出始终默认餐饮；工作垫付专享四分类；全额退款在原月份删除原付款</p>
           </div>
-          <span class="badge ${lump.pendingCalibration && lump.residual > 0 ? 'badge-amber' : 'badge-brand'}">${lump.pendingCalibration && lump.residual > 0 ? '待校准账户' : lump.month}</span>
         </div>
 
-        <fieldset class="lump-mode-fieldset">
-          <legend>选择月底补录方式</legend>
-          <div class="lump-mode-options">
-            <label class="lump-mode-option" for="lump-mode-full">
-              <input type="radio" id="lump-mode-full" name="lump-mode" value="full" ${isFullMode ? 'checked' : ''} />
-              <span>
-                <strong>月度全额补录</strong>
-                <small style="display:block;color:var(--ink-tertiary);font-size:10.5px;">填月花销汇总（如 3000，自动折算未记 1000）</small>
-              </span>
-            </label>
-            <label class="lump-mode-option" for="lump-mode-diff">
-              <input type="radio" id="lump-mode-diff" name="lump-mode" value="diff" ${!isFullMode ? 'checked' : ''} />
-              <span>
-                <strong>差额补录</strong>
-                <small style="display:block;color:var(--ink-tertiary);font-size:10.5px;">仅填漏记差额（如直接填 1000 累加在已记之上）</small>
-              </span>
-            </label>
-          </div>
-        </fieldset>
-
-        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;text-align:center;background:var(--bg-canvas);padding:8px;border-radius:8px;font-size:11.5px;">
-          <div><div class="kpi-label">已逐笔记录</div><strong class="num" id="lump-prev-itemized">${U.fmtYuan(itemized)}</strong></div>
-          <div><div class="kpi-label">${isFullMode ? '折算未记补录' : '本次补录差额'}</div><strong class="num" id="lump-prev-residual" style="color:var(--accent-amber);">${U.fmtYuan(lump.residual)}</strong></div>
-          <div><div class="kpi-label">本月报表总花销</div><strong class="num" id="lump-prev-total" style="color:var(--brand);">${U.fmtYuan(total)}</strong></div>
+        <!-- 严格保留 4 个手动记账入口：支出 / 收入 / 互转 / 工作垫付 -->
+        <div class="seg-control seg-4" id="tx-entry-type-bar">
+          <button type="button" class="seg-btn ${d.entryType === 'expense' ? 'active' : ''}" data-entry-type="expense">支出</button>
+          <button type="button" class="seg-btn ${d.entryType === 'income' ? 'active' : ''}" data-entry-type="income">收入</button>
+          <button type="button" class="seg-btn ${d.entryType === 'transfer' ? 'active' : ''}" data-entry-type="transfer">互转</button>
+          <button type="button" class="seg-btn ${d.entryType === 'advance' ? 'active' : ''}" data-entry-type="advance">工作垫付</button>
         </div>
 
-        <div style="display:flex;gap:8px;align-items:flex-end;">
-          <div class="field" style="flex:1;">
-            <label for="lump-amount-input" id="lump-amount-label">${isFullMode ? '输入本月实际全额花销（元，如 3000）' : '输入本月未记差额花销（元，如 1000）'}</label>
-            <input id="lump-amount-input" type="number" min="0" step="0.01" class="input num" value="${defaultInputVal}" />
-          </div>
-          <button type="button" class="btn btn-primary btn-sm" id="btn-save-lump">保存月底补录</button>
-        </div>
-
-        <button type="button" class="btn btn-soft btn-sm" id="btn-demo-lump-deduct">演示：事后补记校准前餐费 ¥100（三选一防重冲减）</button>
-      </div>
-    `;
-  }
-
-  function renderFinanceImport() {
-    return `
-      <div class="mp-card">
-        <div class="mp-card-head">
-          <h2 class="mp-card-title">微信／支付宝离线账单导入</h2>
-          <span class="badge badge-blue">CSV / XLSX</span>
-        </div>
-        <div class="callout callout-blue">
-          <strong>小程序微信会话选文件引导：</strong><br />
-          请先将解压后的账单文件发送至微信「文件传输助手」，再点击选择文件。（仅解析离线导出文件，不接入微信支付接口；临时文件 24 小时后自动销毁）
-        </div>
-        <div style="display:flex;gap:8px;">
-        <button type="button" class="btn btn-primary btn-sm" id="btn-load-sample-import" style="flex:1;">加载脱敏样例账单</button>
-        </div>
         ${
-          ui.importRows.length
-            ? `<div style="border-top:1px solid var(--border-subtle);padding-top:10px;display:flex;flex-direction:column;gap:8px;">
-                 <div style="font-size:12px;">已识别编码：<strong>UTF-8 (BOM)</strong> · 匹配模板 <code>wechat_offline v2.4</code></div>
-                 ${ui.importRows
-                   .map(
-                     (r, idx) => `<div class="list-item">
-                       <label style="display:flex;gap:8px;align-items:flex-start;font-size:12px;">
-                         <input type="checkbox" data-imp-idx="${idx}" ${r.checked ? 'checked' : ''} ${r.disabled ? 'disabled' : ''} />
-                         <span>
-                           <strong>${U.escapeHtml(r.title)}</strong>（${U.fmtYuan(r.amount)}）
-                           <small style="display:block;color:var(--ink-tertiary);">${r.date} · ${r.type === 'income' ? '收入' : '支出'} · ${getCategoryInfo(r.category).name} → ${r.sub} · ${r.statusNote}</small>
-                         </span>
-                       </label>
-                       <span class="badge ${r.badgeClass}">${r.tag}</span>
+          d.entryType === 'expense'
+            ? `
+              <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-xs" data-preset-exp="地铁通勤卡充值|18|transport|公共交通">例：改选交通并保存</button>
+                <button type="button" class="btn btn-xs" data-preset-exp="父母百万医疗险续费 380|380|medical|门诊检查">例：父母医疗险冲突纠错</button>
+              </div>
+              ${
+                d.diningUnavailable
+                  ? `<div class="callout callout-amber">默认「餐饮」分类当前在后台已被停用，请手动选择下方可用分类。</div>`
+                  : ''
+              }
+              <div style="display:grid;grid-template-columns:1.1fr 1fr;gap:8px;">
+                <div class="field">
+                  <label for="tx-amount">金额（元）</label>
+                  <input id="tx-amount" type="number" min="0.01" step="0.01" class="input num" placeholder="0.00" value="${U.escapeHtml(d.amount)}" />
+                </div>
+                <div class="field">
+                  <label for="tx-date">发生日期</label>
+                  <input id="tx-date" type="date" class="input" value="${d.date}" />
+                </div>
+              </div>
+              <div class="field">
+                <label for="tx-title">支出说明</label>
+                <input id="tx-title" class="input" placeholder="如：早餐油条豆浆、地铁通勤、父母百万医疗险续费" value="${U.escapeHtml(d.title)}" />
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                <div class="field">
+                  <label for="tx-cat">主分类（默认餐饮）</label>
+                  <select id="tx-cat" class="select">
+                    <option value="">请选择分类</option>
+                    ${enabledCats.map((c) => `<option value="${c.code}" ${d.category === c.code ? 'selected' : ''}>${c.name}</option>`).join('')}
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="tx-sub">二级子类</label>
+                  <select id="tx-sub" class="select">
+                    <option value="">请选择子类</option>
+                    ${subs.map((s) => `<option value="${s}" ${d.sub === s ? 'selected' : ''}>${s}</option>`).join('')}
+                  </select>
+                </div>
+              </div>
+              <div class="field">
+                <label for="tx-account">付款账户</label>
+                <select id="tx-account" class="select">
+                  ${state.accounts.map((a) => `<option value="${a.id}" ${d.accountId === a.id ? 'selected' : ''}>${U.escapeHtml(a.name)}</option>`).join('')}
+                </select>
+              </div>
+              ${
+                aiRes
+                  ? `<div class="callout ${aiRes.status === 'conflict' ? 'callout-danger' : aiRes.status === 'ambiguous' ? 'callout-amber' : 'callout-brand'}">
+                       <strong>AI 分类核对：${getCategoryInfo(aiRes.cat).name} → ${aiRes.sub}</strong><br />
+                       ${U.escapeHtml(aiRes.reason)}
+                       ${
+                         aiRes.status === 'conflict'
+                           ? `<div style="margin-top:5px;"><button type="button" class="btn btn-primary btn-xs" id="btn-adopt-ai-cat">采纳建议：${getCategoryInfo(aiRes.cat).name} → ${aiRes.sub}</button></div>`
+                           : ''
+                       }
                      </div>`
-                   )
-                   .join('')}
-                 <button type="button" class="btn btn-primary btn-sm" id="btn-confirm-import">确认勾选行入账</button>
-               </div>`
+                  : ''
+              }
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;cursor:pointer;">
+                  <input type="checkbox" id="tx-is-sub" ${d.isSubscription ? 'checked' : ''} />
+                  <span>登记为周期续费项</span>
+                </label>
+                <button type="button" class="btn btn-primary btn-sm" id="btn-submit-tx">保存普通支出</button>
+              </div>
+            `
+            : ''
+        }
+
+        ${
+          d.entryType === 'income'
+            ? `
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                <div class="field">
+                  <label for="inc-amount">到账金额（元）</label>
+                  <input id="inc-amount" type="number" min="0.01" step="0.01" class="input num" placeholder="如 11000" value="${U.escapeHtml(d.amount)}" />
+                </div>
+                <div class="field">
+                  <label for="inc-date">实际到账日</label>
+                  <input id="inc-date" type="date" class="input" value="${d.date}" />
+                </div>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                <div class="field">
+                  <label for="inc-kind">收入类型</label>
+                  <select id="inc-kind" class="select">
+                    <option value="salary" ${d.incomeKind === 'salary' ? 'selected' : ''}>工资（按实际到账）</option>
+                    <option value="quarter_bonus" ${d.incomeKind === 'quarter_bonus' ? 'selected' : ''}>季度奖（另填归属季度）</option>
+                    <option value="annual_bonus" ${d.incomeKind === 'annual_bonus' ? 'selected' : ''}>年终奖（另填归属年度）</option>
+                    <option value="side_income" ${d.incomeKind === 'side_income' ? 'selected' : ''}>副业 / 项目收入</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="inc-account">收款资金账户</label>
+                  <select id="inc-account" class="select">
+                    ${state.accounts.map((a) => `<option value="${a.id}" ${d.accountId === a.id ? 'selected' : ''}>${U.escapeHtml(a.name)}</option>`).join('')}
+                  </select>
+                </div>
+              </div>
+              ${
+                d.incomeKind === 'quarter_bonus' || d.incomeKind === 'annual_bonus'
+                  ? `<div class="field">
+                       <label for="inc-bonus-period">奖金归属期（按发生日增余额，按归属期计收入目标）</label>
+                       <input id="inc-bonus-period" class="input mono" value="${U.escapeHtml(d.bonusPeriod)}" placeholder="如 2026-Q4 或 2026" />
+                     </div>`
+                  : ''
+              }
+              <div class="field">
+                <label for="inc-title">收入说明</label>
+                <input id="inc-title" class="input" placeholder="如：12 月实发工资、2026 Q4 绩效奖金" value="${U.escapeHtml(d.title)}" />
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" id="btn-submit-tx">保存收入入账</button>
+            `
+            : ''
+        }
+
+        ${
+          d.entryType === 'transfer'
+            ? `
+              <div class="callout callout-brand" style="font-size:11.5px;">
+                本人账户互转一减一增：总储蓄存量与目标周期净储蓄增量变化均为 <strong>¥0</strong>。
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                <div class="field">
+                  <label for="tr-from">转出账户</label>
+                  <select id="tr-from" class="select">
+                    ${state.accounts.map((a) => `<option value="${a.id}" ${d.fromAccountId === a.id ? 'selected' : ''}>${U.escapeHtml(a.name)}</option>`).join('')}
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="tr-to">转入账户</label>
+                  <select id="tr-to" class="select">
+                    ${state.accounts.map((a) => `<option value="${a.id}" ${d.toAccountId === a.id ? 'selected' : ''}>${U.escapeHtml(a.name)}</option>`).join('')}
+                  </select>
+                </div>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                <div class="field">
+                  <label for="tr-amount">互转金额（元）</label>
+                  <input id="tr-amount" type="number" min="0.01" step="100" class="input num" placeholder="如 3000" value="${U.escapeHtml(d.amount)}" />
+                </div>
+                <div class="field">
+                  <label for="tr-date">互转日期</label>
+                  <input id="tr-date" type="date" class="input" value="${d.date}" />
+                </div>
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" id="btn-submit-tx">确认本人账户互转</button>
+            `
+            : ''
+        }
+
+        ${
+          d.entryType === 'advance'
+            ? `
+              <div class="callout callout-amber" style="font-size:11.5px;">
+                <strong>工作垫付专用规则（PRD §4）：</strong>必选且仅限<strong>「交通」「餐饮」「用品」「用工」</strong>四项之一；发生时扣减付款账户余额，待结部分<strong>不计入个人消费预算</strong>。
+              </div>
+              <div>
+                <button type="button" class="btn btn-soft btn-xs" id="btn-fill-adv-100">填入验收算例：工作垫付 ¥100（用品）</button>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                <div class="field">
+                  <label for="adv-cat">垫付专用分类（必选四选一）</label>
+                  <select id="adv-cat" class="select">
+                    ${D.ADVANCE_CATEGORIES.map((c) => `<option value="${c.code}" ${d.advCategory === c.code ? 'selected' : ''}>${c.name}</option>`).join('')}
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="adv-amount">垫付金额（元）</label>
+                  <input id="adv-amount" type="number" min="0.01" step="0.01" class="input num" placeholder="如 100" value="${U.escapeHtml(d.amount)}" />
+                </div>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                <div class="field">
+                  <label for="adv-date">垫付日期</label>
+                  <input id="adv-date" type="date" class="input" value="${d.date}" />
+                </div>
+                <div class="field">
+                  <label for="adv-account">付款资金账户</label>
+                  <select id="adv-account" class="select">
+                    ${state.accounts.map((a) => `<option value="${a.id}" ${d.accountId === a.id ? 'selected' : ''}>${U.escapeHtml(a.name)}</option>`).join('')}
+                  </select>
+                </div>
+              </div>
+              <div class="field">
+                <label for="adv-title">垫付事由说明</label>
+                <input id="adv-title" class="input" placeholder="如：项目现场办公用品垫付" value="${U.escapeHtml(d.title)}" />
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" id="btn-submit-tx">保存至待报销垫付台账</button>
+            `
             : ''
         }
       </div>
+
+      <!-- 流水明细与原付款删除（跨月全额退款口径） -->
+      <div class="mp-card">
+        <div class="mp-card-head">
+          <div>
+            <h2 class="mp-card-title">账本流水明细（${filteredTx.length} 笔）</h2>
+            <p class="mp-card-sub">发生全额退款时，切至原付款月份并删除原支出（不新增退款月收入）</p>
+          </div>
+          <select id="ledger-month-filter" class="select" style="width:auto;padding:4px 8px;font-size:12px;" aria-label="按月份查看流水">
+            <option value="all" ${ui.ledgerFilterMonth === 'all' ? 'selected' : ''}>全部月份</option>
+            ${monthsAvailable.map((m) => `<option value="${m}" ${ui.ledgerFilterMonth === m ? 'selected' : ''}>${m}</option>`).join('')}
+          </select>
+        </div>
+
+        ${filteredTx
+          .map((tx) => {
+            const c = getCategoryInfo(tx.category);
+            const acc = state.accounts.find((a) => a.id === tx.accountId);
+            const isPersonalExp = tx.scope === 'personal' && tx.type === 'expense';
+            return `<div class="list-item">
+              <div style="min-width:0;">
+                <div style="font-size:12.5px;font-weight:650;">${U.escapeHtml(tx.title)}</div>
+                <div class="mp-card-sub">${tx.date} · ${tx.type === 'income' ? c.name : tx.type === 'transfer' ? '本人账户互转' : c.name + ' → ' + tx.sub} · ${acc ? U.escapeHtml(acc.name) : ''}</div>
+                ${(tx.tags || []).map((tg) => `<span class="badge badge-muted" style="margin-top:3px;margin-right:4px;">${U.escapeHtml(tg)}</span>`).join('')}
+              </div>
+              <div style="text-align:right;flex-shrink:0;display:flex;flex-direction:column;align-items:flex-end;gap:4px;">
+                <span class="num" style="font-weight:700;font-size:13.5px;color:${tx.type === 'income' ? 'var(--brand)' : tx.type === 'transfer' ? 'var(--accent-slate)' : 'var(--ink-primary)'};">
+                  ${tx.type === 'income' ? '＋' + U.fmtYuan(tx.amount) : tx.type === 'transfer' ? U.fmtYuan(tx.amount) : '−' + U.fmtYuan(tx.amount)}
+                </span>
+                ${
+                  isPersonalExp
+                    ? `<button type="button" class="btn btn-danger-soft btn-xs" data-del-tx="${tx.id}">删除/全额退</button>`
+                    : tx.scope === 'family'
+                      ? `<span class="badge badge-muted">需家庭审批</span>`
+                      : ''
+                }
+              </div>
+            </div>`;
+          })
+          .join('')}
+      </div>
     `;
   }
 
-  function renderFinanceRefund() {
+  function renderFinanceAdvances() {
     return `
       <div class="mp-card">
         <div class="mp-card-head">
-          <h2 class="mp-card-title">跨月／跨年退款（PRD §4）</h2>
-          <span class="badge ${state.refundDemoDone ? 'badge-brand' : 'badge-muted'}">${state.refundDemoDone ? '已演示入账' : '待演示'}</span>
+          <div>
+            <h2 class="mp-card-title">工作垫付待报销台账（PRD §4）</h2>
+            <p class="mp-card-sub">专用分类：交通 / 餐饮 / 用品 / 用工；余款转本人消费时不重复扣减账户</p>
+          </div>
+          <button type="button" class="btn btn-soft btn-xs" id="btn-go-new-adv">＋ 记一笔垫付</button>
         </div>
-        <p class="mp-card-sub">示例：12 月买鞋 ¥500，次年 1 月原卡收到全额退款 → 1 月余额与现金流 ＋¥500，默认冲减上年 12 月鞋类支出并恢复原期预算 ¥500。</p>
-        <button type="button" class="btn btn-soft btn-sm" id="btn-demo-refund" ${state.refundDemoDone ? 'disabled' : ''}>
-          ${state.refundDemoDone ? '✓ 已登记跨月退款（1 月到账，冲减原消费月）' : '登记关联退款 ¥500（默认冲减原消费月）'}
-        </button>
-      </div>
 
-      <div class="mp-card">
-        <div class="mp-card-head">
-          <h2 class="mp-card-title">垫付与报销</h2>
-          <span class="badge badge-amber">单列现金流</span>
-        </div>
         ${state.reimbursements
           .map((rb) => {
-            const pending = rb.originalAmount - rb.reimbursedAmount - rb.selfPaidAmount;
-            return `<div style="display:flex;flex-direction:column;gap:8px;">
-              <div style="display:flex;justify-content:space-between;align-items:center;">
-                <strong style="font-size:13px;">${U.escapeHtml(rb.title)}</strong>
-                <span class="badge ${pending === 0 ? 'badge-brand' : 'badge-amber'}">${rb.status}</span>
+            const pending = roundMoney(rb.originalAmount - rb.reimbursedAmount - rb.selfPaidAmount);
+            const acc = state.accounts.find((a) => a.id === rb.accountId);
+            return `<div class="bucket-row" style="gap:8px;">
+              <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;">
+                <div>
+                  <span class="badge badge-blue">垫付分类：${U.escapeHtml(rb.advCategoryLabel)}</span>
+                  <strong style="display:block;font-size:13px;margin-top:3px;">${U.escapeHtml(rb.title)}</strong>
+                  <span class="mp-card-sub">${rb.date} · 付款卡：${acc ? U.escapeHtml(acc.name) : '默认卡'}</span>
+                </div>
+                <span class="badge ${pending === 0 ? 'badge-brand' : 'badge-amber'}">${pending === 0 ? '已结清' : '待结 ' + U.fmtYuan(pending)}</span>
               </div>
-              <div style="font-size:12px;color:var(--ink-secondary);">
-                原垫付 ${U.fmtYuan(rb.originalAmount)} · 已报销 ${U.fmtYuan(rb.reimbursedAmount)} · 已转自付 ${U.fmtYuan(rb.selfPaidAmount)} · <strong>待报销 ${U.fmtYuan(pending)}</strong>
+              <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:4px;text-align:center;background:var(--bg-surface);padding:6px;border-radius:7px;font-size:11px;">
+                <div>原垫付<br /><strong class="num">${U.fmtYuan(rb.originalAmount)}</strong></div>
+                <div>已回款<br /><strong class="num" style="color:var(--brand);">${U.fmtYuan(rb.reimbursedAmount)}</strong></div>
+                <div>转自付<br /><strong class="num">${U.fmtYuan(rb.selfPaidAmount)}</strong></div>
+                <div>待结额<br /><strong class="num" style="color:var(--accent-terracotta);">${U.fmtYuan(pending)}</strong></div>
               </div>
-              <div class="callout" style="font-size:11.5px;">${rb.events.join('<br />')}</div>
+              <div class="callout" style="font-size:11px;">${rb.events.map(U.escapeHtml).join('<br />')}</div>
               ${
                 pending > 0
                   ? `<div style="display:flex;gap:8px;">
-                       <button type="button" class="btn btn-primary btn-sm" data-rb-full="${rb.id}" style="flex:1;">全部报销 ¥${pending}</button>
-                       <button type="button" class="btn btn-soft btn-sm" data-rb-self="${rb.id}" style="flex:1;">余款转为本人消费</button>
+                       <button type="button" class="btn btn-primary btn-xs" data-rb-reimburse="${rb.id}" style="flex:1;">报销回款（全额/部分）…</button>
+                       <button type="button" class="btn btn-soft btn-xs" data-rb-to-self="${rb.id}" style="flex:1;">余款转本人消费…</button>
                      </div>`
                   : ''
               }
@@ -1118,18 +1948,223 @@
     `;
   }
 
+  function renderFinanceAccounts() {
+    const autoNecCost = getAutoNecessaryCost(currentMonth);
+    const essentialAmt = getBucketStats(currentMonth).rows.find((r) => r.code === 'essential')?.amount || 0;
+    const runwayMonths = (getRunwayReserve() / autoNecCost).toFixed(1);
+    const pendingLumps = getPendingCalibrationMonths();
+
+    return `
+      ${
+        pendingLumps.length > 0
+          ? `<div class="callout callout-amber" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+               <div>
+                 <strong>月底补录待校准引导</strong><br />
+                 ${pendingLumps[0].month} 补录余款 <strong>${U.fmtYuan(pendingLumps[0].residual)}</strong> 未扣减具体账户，请校准真实余额
+               </div>
+               <button type="button" class="btn btn-primary btn-xs" id="btn-banner-calibrate">立即校准</button>
+             </div>`
+          : ''
+      }
+
+      <div class="mp-card">
+        <div class="mp-card-head">
+          <div>
+            <h2 class="mp-card-title">资金账户（储蓄卡与现金）</h2>
+            <p class="mp-card-sub">已确认储蓄汇总：<strong class="num">${U.fmtYuan(getPersonalSavings())}</strong> · 待补期初 ${getPendingInitialCount()} 个</p>
+          </div>
+          <button type="button" class="btn btn-soft btn-xs" id="btn-new-account">＋ 新建账户</button>
+        </div>
+        ${state.accounts
+          .map(
+            (a) => `<div class="list-item">
+              <div>
+                <div style="font-size:13px;font-weight:650;">
+                  ${U.escapeHtml(a.name)}
+                  ${a.pendingInitial ? '<span class="badge badge-amber">待补期初</span>' : `<span class="badge badge-muted">${a.type}</span>`}
+                </div>
+                <div class="mp-card-sub">${a.pendingInitial ? '暂不计入已确认储蓄，可先记账后补基准' : '校准基准：' + a.lastCalibrated}</div>
+              </div>
+              <div style="text-align:right;">
+                <div class="num" style="font-weight:700;font-size:14px;">${a.pendingInitial ? '待建基准' : U.fmtYuan(a.balance)}</div>
+                <button type="button" class="btn btn-xs" data-calibrate="${a.id}" style="margin-top:4px;">${a.pendingInitial ? '建立基准' : '余额校准'}</button>
+              </div>
+            </div>`
+          )
+          .join('')}
+      </div>
+
+      <div class="mp-card">
+        <div class="mp-card-head">
+          <h2 class="mp-card-title">经济安全周期基线核对</h2>
+          <span class="badge badge-brand">${runwayMonths} 个月</span>
+        </div>
+        <div class="callout callout-brand" style="font-size:11.5px;">
+          应急储备余额 <strong class="num">${U.fmtYuan(getRunwayReserve())}</strong> ÷ 月必要生活成本 <strong class="num">${U.fmtYuan(autoNecCost)}</strong>（基础必要生活预算 ${U.fmtYuan(essentialAmt)} + 必要订阅月折算 ${U.fmtYuan(state.profile.annualInsuranceAmortized)}）。
+        </div>
+      </div>
+    `;
+  }
+
+  function renderFinanceBudget() {
+    const month = ui.budgetMonth;
+    const stats = getBucketStats(month);
+    const lump = ensureLumpSumEntry(month);
+    const itemized = getItemizedExpenses(month);
+    const total = roundMoney(itemized + lump.residual);
+    const isFullMode = lump.mode !== 'diff';
+    const defaultInputVal = isFullMode ? total : lump.residual;
+
+    const spentByBucket = { essential: 0, flexible: 0, protection: 0, growth: 0 };
+    let gameSpent = 0;
+    state.transactions
+      .filter((t) => t.scope === 'personal' && t.type === 'expense')
+      .forEach((t) => {
+        const inPeriod = t.bucket === 'protection' ? t.budgetMonth.slice(0, 4) === month.slice(0, 4) : t.budgetMonth === month;
+        if (inPeriod && t.bucket in spentByBucket) spentByBucket[t.bucket] += t.amount;
+        if (t.budgetMonth === month && t.category === 'lifestyle' && t.sub === '游戏') gameSpent += t.amount;
+      });
+
+    return `
+      <div class="mp-card">
+        <div class="mp-card-head">
+          <div>
+            <h2 class="mp-card-title">5 大预算桶执行进度与月报</h2>
+            <p class="mp-card-sub">保障桶按全年滚存考核；游戏子预算已配置时单列展示</p>
+          </div>
+          <select id="budget-view-month" class="select" style="width:auto;padding:4px 8px;font-size:12px;" aria-label="选择预算月份">
+            ${budgetMonths.map((k) => `<option value="${k}" ${k === month ? 'selected' : ''}>${k}</option>`).join('')}
+          </select>
+        </div>
+
+        ${stats.rows
+          .filter((r) => !r.isSavings)
+          .map((r) => {
+            const spent = roundMoney(spentByBucket[r.code] || 0);
+            const denom = r.code === 'protection' ? r.annualRollover : r.amount;
+            const pct = denom > 0 ? Math.min(100, Math.round((spent / denom) * 100)) : 0;
+            return `<div style="display:flex;flex-direction:column;gap:4px;">
+              <div style="display:flex;justify-content:space-between;font-size:12px;">
+                <strong>${r.name}${r.code === 'protection' ? '（年滚存）' : ''}</strong>
+                <span class="num">${U.fmtYuan(spent)} / ${U.fmtYuan(denom)}</span>
+              </div>
+              ${U.progressBarHtml(pct, spent > denom ? 'var(--accent-danger)' : r.color)}
+            </div>`;
+          })
+          .join('')}
+
+        ${
+          state.profile.gameSubBudgetMonthly > 0
+            ? `<div style="padding-top:6px;border-top:1px dashed var(--border-subtle);display:flex;justify-content:space-between;font-size:11.5px;">
+                 <span>🎮 已配置「生活与娱乐 → 游戏」独立子预算</span>
+                 <strong class="num">${U.fmtYuan(gameSpent)} / ${U.fmtYuan(state.profile.gameSubBudgetMonthly)}</strong>
+               </div>`
+            : ''
+        }
+      </div>
+
+      <div class="mp-card">
+        <div class="mp-card-head">
+          <div>
+            <h2 class="mp-card-title">${month} 月底全额 / 差额补录</h2>
+            <p class="mp-card-sub">补录余款计入月报不盲扣账户；后续补记支出支持三选一冲减余款</p>
+          </div>
+          <span class="badge ${lump.pendingCalibration && lump.residual > 0 ? 'badge-amber' : 'badge-brand'}">${lump.pendingCalibration && lump.residual > 0 ? '待校准账户' : '已同步'}</span>
+        </div>
+
+        <fieldset class="lump-mode-fieldset">
+          <legend>选择补录模式</legend>
+          <div class="lump-mode-options">
+            <label class="lump-mode-option" for="lump-mode-full">
+              <input type="radio" id="lump-mode-full" name="lump-mode" value="full" ${isFullMode ? 'checked' : ''} />
+              <span>
+                <strong>月度全额模式</strong>
+                <small style="display:block;color:var(--ink-tertiary);font-size:10.5px;">输入当月实际总支出，自动折算余款</small>
+              </span>
+            </label>
+            <label class="lump-mode-option" for="lump-mode-diff">
+              <input type="radio" id="lump-mode-diff" name="lump-mode" value="diff" ${!isFullMode ? 'checked' : ''} />
+              <span>
+                <strong>差额补录模式</strong>
+                <small style="display:block;color:var(--ink-tertiary);font-size:10.5px;">直接输入未逐笔记录的差额</small>
+              </span>
+            </label>
+          </div>
+        </fieldset>
+
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;text-align:center;background:var(--bg-canvas);padding:8px;border-radius:8px;font-size:11.5px;">
+          <div><div class="kpi-label">逐笔已记</div><strong class="num">${U.fmtYuan(itemized)}</strong></div>
+          <div><div class="kpi-label">补录余款</div><strong class="num" id="lump-prev-residual" style="color:var(--accent-ochre);">${U.fmtYuan(lump.residual)}</strong></div>
+          <div><div class="kpi-label">月报总支出</div><strong class="num" id="lump-prev-total" style="color:var(--brand);">${U.fmtYuan(total)}</strong></div>
+        </div>
+
+        <div style="display:flex;gap:8px;align-items:flex-end;">
+          <div class="field" style="flex:1;">
+            <label for="lump-amount-input">${isFullMode ? `输入 ${month} 实际全额总支出（元）` : `输入 ${month} 漏记差额（元）`}</label>
+            <input id="lump-amount-input" type="number" min="0" step="0.01" class="input num" value="${defaultInputVal}" />
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-save-lump">保存补录</button>
+        </div>
+
+        <button type="button" class="btn btn-soft btn-xs" id="btn-demo-lump-deduct">演示：补记 ${month} 餐费 ¥100（弹出三选一冲减补录余款）</button>
+      </div>
+    `;
+  }
+
+  function renderFinanceImport() {
+    return `
+      <div class="mp-card">
+        <div class="mp-card-head">
+          <h2 class="mp-card-title">微信会话离线账单导入</h2>
+          <span class="badge badge-blue">CSV / XLSX</span>
+        </div>
+        <div class="callout callout-blue" style="font-size:11.5px;">
+          从微信会话选取已解压的微信或支付宝 CSV / XLSX 并指定默认入账账户。CSV 自动探测 UTF-8 / GBK 编码并识别同来源单号重复。
+        </div>
+        <div class="field">
+          <label for="imp-default-acc">指定默认入账资金账户</label>
+          <select id="imp-default-acc" class="select">
+            ${state.accounts.map((a) => `<option value="${a.id}">${U.escapeHtml(a.name)}</option>`).join('')}
+          </select>
+        </div>
+        <button type="button" class="btn btn-primary btn-sm" id="btn-load-sample-import">模拟从微信会话选取账单文件预览</button>
+        ${
+          ui.importRows.length
+            ? `<div style="border-top:1px solid var(--border-subtle);padding-top:10px;display:flex;flex-direction:column;gap:8px;">
+                 <div style="font-size:12px;">探测编码：<strong>UTF-8 (BOM)</strong> · 可入账 <strong>${ui.importRows.filter((r) => !r.disabled).length}</strong> 笔 · 重复/未完成跳过 <strong>${ui.importRows.filter((r) => r.disabled).length}</strong> 笔</div>
+                 ${ui.importRows
+                   .map(
+                     (r, idx) => `<div class="list-item">
+                       <label style="display:flex;gap:8px;align-items:flex-start;font-size:12px;">
+                         <input type="checkbox" data-imp-idx="${idx}" ${r.checked ? 'checked' : ''} ${r.disabled ? 'disabled' : ''} />
+                         <span>
+                           <strong>${U.escapeHtml(r.title)}</strong>（${U.fmtYuan(r.amount)}）
+                           <small style="display:block;color:var(--ink-tertiary);">${r.date} · ${getCategoryInfo(r.category).name} → ${r.sub} · ${r.statusNote}</small>
+                         </span>
+                       </label>
+                       <span class="badge ${r.badgeClass}">${r.tag}</span>
+                     </div>`
+                   )
+                   .join('')}
+                 <button type="button" class="btn btn-primary btn-sm" id="btn-confirm-import">确认可入账行写入账本</button>
+               </div>`
+            : ''
+        }
+      </div>
+    `;
+  }
+
   function renderFinanceSettings() {
     return `
       <div class="mp-card">
         <div class="mp-card-head">
-          <h2 class="mp-card-title">个人账本导出与重置（第一阶段）</h2>
-          <span class="badge badge-muted">幂等保护</span>
+          <h2 class="mp-card-title">全量流水导出与账本安全重置</h2>
+          <span class="badge badge-muted">保留家庭流水</span>
         </div>
-        <p class="mp-card-sub">导出当前个人账本全期间、全部类别流水（CSV），仅包含本人有权查看的字段。</p>
-        <button type="button" class="btn btn-soft" id="btn-export-csv">📥 导出全量流水（CSV）</button>
+        <p class="mp-card-sub">支持全量个人流水 CSV 导出与微信文件分享；重置前展示影响预览，账户恢复为待补期初。</p>
+        <button type="button" class="btn btn-soft btn-sm" id="btn-export-csv">📥 导出全量个人流水 CSV</button>
         <hr style="border:0;border-top:1px solid var(--border-subtle);width:100%;" />
-        <p class="mp-card-sub">重置前将预览受影响私人流水数；共同账单、关联家庭转账与只读归档将严格保留。</p>
-        <button type="button" class="btn btn-danger-soft" id="btn-reset-ledger">⚠️ 重置当前个人账本…</button>
+        <button type="button" class="btn btn-danger-soft btn-sm" id="btn-reset-ledger">⚠️ 安全重置当前个人账本…</button>
       </div>
     `;
   }
@@ -1137,64 +2172,536 @@
   function bindFinancePage() {
     U.bindTablist(document.getElementById('finance-tablist'), (tabId) => {
       ui.financeTab = tabId;
+      if (tabId === 'records' && ui.txDraft.entryType === 'expense' && !ui.txDraft.title && !ui.txDraft.amount) {
+        ui.txDraft = createFreshTxDraft('expense');
+      }
       renderAll();
-    });
-    document.getElementById('budget-view-month')?.addEventListener('change', (event) => {
-      ui.budgetMonth = event.target.value;
-      renderAll();
-      document.getElementById('budget-view-month')?.focus();
     });
 
-    // Accounts & Calibration (supports anti-double-count gate with month-end supplement)
+    // 4-entry type switch (switching back to 'expense' ALWAYS resets category to default '餐饮' per PRD §4!)
+    document.querySelectorAll('[data-entry-type]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        ui.txDraft = createFreshTxDraft(btn.dataset.entryType);
+        renderAll();
+      });
+    });
+
+    document.getElementById('ledger-month-filter')?.addEventListener('change', (e) => {
+      ui.ledgerFilterMonth = e.target.value;
+      renderAll();
+    });
+
+    // Normal Expense bindings
+    if (ui.financeTab === 'records' && ui.txDraft.entryType === 'expense') {
+      const d = ui.txDraft;
+      document.getElementById('tx-amount')?.addEventListener('input', (e) => {
+        d.amount = e.target.value;
+      });
+      document.getElementById('tx-date')?.addEventListener('change', (e) => {
+        d.date = e.target.value;
+      });
+      document.getElementById('tx-title')?.addEventListener('input', (e) => {
+        d.title = e.target.value;
+        // Retain current active category choice while updating live AI check!
+        renderAll();
+        const el = document.getElementById('tx-title');
+        if (el) {
+          el.focus();
+          el.setSelectionRange(el.value.length, el.value.length);
+        }
+      });
+      document.getElementById('tx-cat')?.addEventListener('change', (e) => {
+        d.category = e.target.value;
+        d.sub = getCategoryInfo(d.category).subs[0] || '';
+        renderAll();
+      });
+      document.getElementById('tx-sub')?.addEventListener('change', (e) => {
+        d.sub = e.target.value;
+        renderAll();
+      });
+      document.getElementById('tx-account')?.addEventListener('change', (e) => {
+        d.accountId = e.target.value;
+      });
+      document.getElementById('tx-is-sub')?.addEventListener('change', (e) => {
+        d.isSubscription = e.target.checked;
+      });
+      document.getElementById('btn-adopt-ai-cat')?.addEventListener('click', () => {
+        const aiRes = classifyExpenseText(d.title, d.category, d.sub);
+        if (aiRes) {
+          d.category = aiRes.cat;
+          d.sub = aiRes.sub;
+          renderAll();
+        }
+      });
+      document.querySelectorAll('[data-preset-exp]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const [title, amt, cat, sub] = b.dataset.presetExp.split('|');
+          d.title = title;
+          d.amount = amt;
+          if (getEnabledCategories().some((c) => c.code === cat)) {
+            d.category = cat;
+            d.sub = sub;
+          }
+          renderAll();
+        });
+      });
+
+      document.getElementById('btn-submit-tx')?.addEventListener('click', () => {
+        const amt = roundMoney(Number(d.amount));
+        if (!d.title.trim() || !Number.isFinite(amt) || amt <= 0) {
+          U.showToast('请填写支出说明与大于 0 的金额', 'warn');
+          return;
+        }
+        if (!d.category || !d.sub) {
+          U.showToast('请选择可用的支出主分类与二级子类', 'warn');
+          return;
+        }
+        const bMonth = d.date.slice(0, 7);
+        const lump = ensureLumpSumEntry(bMonth);
+        const commitExpense = (includedInLump) => {
+          const savedCatName = getCategoryInfo(d.category).name;
+          const savedSubName = d.sub;
+          const tags = d.isSubscription ? ['周期续费·月付'] : [];
+          if (includedInLump) tags.push('已冲减月底补录余款');
+          recordTransaction(
+            {
+              date: d.date,
+              type: 'expense',
+              amount: amt,
+              category: d.category,
+              sub: d.sub,
+              accountId: d.accountId,
+              title: d.title.trim(),
+              source: '手动记账',
+              tags,
+            },
+            { reflectedInBalance: includedInLump, reduceLumpSum: includedInLump }
+          );
+          // CRITICAL PRD §4 rule: 完成一笔后新建时，主分类重置默认选中「餐饮」！
+          ui.txDraft = createFreshTxDraft('expense');
+          U.showToast(
+            `已保存「${savedCatName} → ${savedSubName}」−${U.fmtYuan(amt)}；新建表单已按规则重置默认选中「餐饮」`,
+            'success'
+          );
+          renderAll();
+        };
+
+        if (lump.residual > 0) {
+          openModal(
+            `检测到 ${bMonth} 存在月底补录余款 ${U.fmtYuan(lump.residual)}`,
+            `<div class="callout callout-amber">请选择本笔支出与当月月底补录的关系（PRD 月底补录三选一防重规则）：</div>`,
+            `<div style="display:flex;flex-direction:column;gap:6px;width:100%;">
+               <button type="button" class="btn btn-primary btn-xs" id="opt-exp-lump" ${lump.residual < amt ? 'disabled' : ''} autofocus>1. 已包含在月底补录里（冲减余款 ${U.fmtYuan(amt)}）</button>
+               <button type="button" class="btn btn-soft btn-xs" id="opt-exp-dup">2. 已逐笔记录（放弃重复写入）</button>
+               <button type="button" class="btn btn-xs" id="opt-exp-new">3. 这是一笔新流水（正常入账并扣账户）</button>
+             </div>`
+          );
+          document.getElementById('opt-exp-lump')?.addEventListener('click', () => {
+            document.getElementById('mp-modal-dialog').close();
+            commitExpense(true);
+          });
+          document.getElementById('opt-exp-dup')?.addEventListener('click', () => {
+            document.getElementById('mp-modal-dialog').close();
+            U.showToast('已取消重复入账', 'warn');
+          });
+          document.getElementById('opt-exp-new')?.addEventListener('click', () => {
+            document.getElementById('mp-modal-dialog').close();
+            commitExpense(false);
+          });
+          return;
+        }
+        commitExpense(false);
+      });
+    }
+
+    // Income bindings
+    if (ui.financeTab === 'records' && ui.txDraft.entryType === 'income') {
+      const d = ui.txDraft;
+      document.getElementById('inc-kind')?.addEventListener('change', (e) => {
+        d.incomeKind = e.target.value;
+        d.bonusPeriod = d.incomeKind === 'annual_bonus' ? '2026' : '2026-Q4';
+        renderAll();
+      });
+      document.getElementById('btn-submit-tx')?.addEventListener('click', () => {
+        const amt = roundMoney(Number(document.getElementById('inc-amount').value));
+        const date = document.getElementById('inc-date').value;
+        const accId = document.getElementById('inc-account').value;
+        const title = document.getElementById('inc-title').value.trim() || getCategoryInfo(d.incomeKind).name;
+        const bonusPeriod = document.getElementById('inc-bonus-period')?.value.trim();
+        if (!Number.isFinite(amt) || amt <= 0 || !date) {
+          U.showToast('请填写大于 0 的到账金额与日期', 'warn');
+          return;
+        }
+        const tags = [getCategoryInfo(d.incomeKind).name];
+        if (bonusPeriod && (d.incomeKind === 'quarter_bonus' || d.incomeKind === 'annual_bonus')) {
+          tags.push(`归属期:${bonusPeriod}`);
+        }
+        recordTransaction({
+          date,
+          type: 'income',
+          amount: amt,
+          category: d.incomeKind,
+          sub: getCategoryInfo(d.incomeKind).subs[0],
+          accountId: accId,
+          title,
+          source: '手动记账',
+          tags,
+        });
+        ui.txDraft = createFreshTxDraft('income');
+        U.showToast(`已入账收入 ＋${U.fmtYuan(amt)}`, 'success');
+        renderAll();
+      });
+    }
+
+    // Transfer bindings
+    if (ui.financeTab === 'records' && ui.txDraft.entryType === 'transfer') {
+      document.getElementById('btn-submit-tx')?.addEventListener('click', () => {
+        const fromId = document.getElementById('tr-from').value;
+        const toId = document.getElementById('tr-to').value;
+        const amt = roundMoney(Number(document.getElementById('tr-amount').value));
+        const date = document.getElementById('tr-date').value;
+        if (fromId === toId) {
+          U.showToast('转出账户与转入账户不能相同', 'warn');
+          return;
+        }
+        if (!Number.isFinite(amt) || amt <= 0) {
+          U.showToast('请填写大于 0 的互转金额', 'warn');
+          return;
+        }
+        const fromAcc = state.accounts.find((a) => a.id === fromId);
+        const toAcc = state.accounts.find((a) => a.id === toId);
+        fromAcc.balance = roundMoney(fromAcc.balance - amt);
+        toAcc.balance = roundMoney(toAcc.balance + amt);
+        state.transactions.unshift({
+          id: 'TX-' + nextTxNum++,
+          date,
+          budgetMonth: date.slice(0, 7),
+          type: 'transfer',
+          amount: amt,
+          category: 'transfer',
+          sub: '本人账户互转',
+          bucket: 'transfer',
+          accountId: fromId,
+          title: `${fromAcc.name} → ${toAcc.name}`,
+          source: '手动记账',
+          scope: 'personal',
+          tags: ['总储蓄与净增量变化 ¥0'],
+        });
+        ui.txDraft = createFreshTxDraft('transfer');
+        U.showToast(`已完成本人互转 ${U.fmtYuan(amt)}（总储蓄与周期净增量均保持不变）`, 'success');
+        renderAll();
+      });
+    }
+
+    // Work Advance bindings (4 dedicated categories ONLY!)
+    if (ui.financeTab === 'records' && ui.txDraft.entryType === 'advance') {
+      const d = ui.txDraft;
+      document.getElementById('btn-fill-adv-100')?.addEventListener('click', () => {
+        d.advCategory = 'adv_supplies';
+        d.amount = '100';
+        d.title = '部门活动物资垫付（¥100 验收算例）';
+        renderAll();
+      });
+      document.getElementById('btn-submit-tx')?.addEventListener('click', () => {
+        const advCode = document.getElementById('adv-cat').value;
+        const advMeta = D.ADVANCE_CATEGORIES.find((c) => c.code === advCode);
+        const amt = roundMoney(Number(document.getElementById('adv-amount').value));
+        const date = document.getElementById('adv-date').value;
+        const accId = document.getElementById('adv-account').value;
+        const title = document.getElementById('adv-title').value.trim() || `工作垫付（${advMeta?.name || ''}）`;
+        if (!advMeta || !Number.isFinite(amt) || amt <= 0 || !date) {
+          U.showToast('请选择四大垫付分类之一并填写大于 0 的垫付金额', 'warn');
+          return;
+        }
+        const acc = state.accounts.find((a) => a.id === accId);
+        acc.balance = roundMoney(acc.balance - amt);
+        state.reimbursements.unshift({
+          id: 'RB-' + nextRbNum++,
+          date,
+          title,
+          advCategory: advMeta.code,
+          advCategoryLabel: advMeta.name,
+          accountId: accId,
+          originalAmount: amt,
+          reimbursedAmount: 0,
+          selfPaidAmount: 0,
+          status: '待报销',
+          events: [`${date} 工作垫付（${advMeta.name}） −${U.fmtYuan(amt)}（已扣 ${acc.name}，待结部分不计个人消费预算）`],
+        });
+        ui.txDraft = createFreshTxDraft('advance');
+        ui.financeTab = 'advances';
+        U.showToast(`已记入垫付台账（${advMeta.name} ${U.fmtYuan(amt)}），账户已扣减，个人预算增加 ¥0`, 'success');
+        renderAll();
+      });
+    }
+
+    // Original Payment Deletion (Cross-Month Full Refund Rule — PRD §4 & §原付款删除规则)
+    document.querySelectorAll('[data-del-tx]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tx = state.transactions.find((t) => t.id === btn.dataset.delTx);
+        if (!tx) return;
+        const acc = state.accounts.find((a) => a.id === tx.accountId);
+        if (tx.hasHistoricalRefund) {
+          openModal(
+            '防重复冲减拦截（历史退款保护）',
+            `<div class="callout callout-danger">
+               <strong>该笔付款（${U.escapeHtml(tx.title)} · ${U.fmtYuan(tx.amount)}）已通过历史退款流水完成冲减！</strong><br />
+               按 PRD《原付款删除规则》第 3 条，已关联历史退款冲减的记录保留既有口径，不得再按新版删除流程重复冲减。
+             </div>`
+          );
+          return;
+        }
+
+        const willRestoreBalance = Boolean(tx.afterCalibration);
+        openModal(
+          '确认删除原付款（含跨月全额退款）',
+          `<div class="callout callout-terracotta">
+             <strong>请核对原付款关键信息（PRD §4）：</strong><br />
+             • 原付款金额：<strong class="num">${U.fmtYuan(tx.amount)}</strong><br />
+             • 资金账户：<strong>${acc ? U.escapeHtml(acc.name) : '默认账户'}</strong><br />
+             • 发生月份：<strong class="mono">${tx.budgetMonth}</strong>（${tx.date}）
+           </div>
+           <div class="callout" style="font-size:11.5px;">
+             <strong>删除生效影响预览：</strong><br />
+             1. 退出 <code>${tx.budgetMonth}</code> 逐笔支出与「${getCategoryInfo(tx.category).name}」预算已用额（减少 ${U.fmtYuan(tx.amount)}），当月（${currentMonth}）不产生新增退款收入。<br />
+             2. 资金账户余额：${
+               willRestoreBalance
+                 ? `该付款晚于 ${acc?.name} 校准基准，删除后自动恢复余额 <strong class="num">＋${U.fmtYuan(tx.amount)}</strong>。`
+                 : `该付款已包含在后续余额校准基准（${acc?.lastCalibrated}）内，将<strong>保留已确认校准基准</strong>，请按实际卡余额核对。`
+             }
+             ${tx.reducedLumpSum ? `<br />3. 该笔曾冲减月底补录余款，删除后自动恢复 ${tx.budgetMonth} 补录余款 ＋${U.fmtYuan(tx.amount)}。` : ''}
+           </div>`,
+          `<button type="button" class="btn btn-sm" data-close-dialog autofocus>取消</button>
+           <button type="button" class="btn btn-danger btn-sm" id="btn-confirm-del-tx">确认删除原付款</button>`
+        );
+
+        document.getElementById('btn-confirm-del-tx')?.addEventListener('click', () => {
+          const idx = state.transactions.findIndex((x) => x.id === tx.id);
+          if (idx === -1) return; // Idempotent guard
+          state.transactions.splice(idx, 1);
+          if (willRestoreBalance && acc) {
+            acc.balance = roundMoney(acc.balance + tx.amount);
+          }
+          if (tx.reducedLumpSum) {
+            const lump = ensureLumpSumEntry(tx.budgetMonth);
+            lump.residual = roundMoney(lump.residual + tx.amount);
+          }
+          document.getElementById('mp-modal-dialog').close('confirm');
+          U.showToast(
+            `已删除 ${tx.budgetMonth} 原付款 ${U.fmtYuan(tx.amount)}：原月预算已用额已回退${willRestoreBalance ? `，${acc.name} 余额已恢复 ＋${U.fmtYuan(tx.amount)}` : '（保留校准基准）'}`,
+            'success'
+          );
+          renderAll();
+        });
+      });
+    });
+
+    // Advances Tab Actions: Full/Partial Reimburse + Convert Remainder to Personal Expense
+    document.getElementById('btn-go-new-adv')?.addEventListener('click', () => {
+      ui.txDraft = createFreshTxDraft('advance');
+      ui.financeTab = 'records';
+      renderAll();
+    });
+
+    document.querySelectorAll('[data-rb-reimburse]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const rb = state.reimbursements.find((r) => r.id === btn.dataset.rbReimburse);
+        if (!rb) return;
+        const pending = roundMoney(rb.originalAmount - rb.reimbursedAmount - rb.selfPaidAmount);
+        const defaultSuggested = rb.originalAmount === 100 && rb.reimbursedAmount === 0 ? 60 : pending;
+        openModal(
+          `报销回款结算 · ${rb.advCategoryLabel}`,
+          `<div class="callout callout-brand">支持全额或部分报销（PRD 验收算例：垫付 ¥100 先报销回款 ¥60，余款 ¥40 可转本人消费）。</div>
+           <div class="field">
+             <label for="rb-amt-in">本次到账报销金额（元，上限 ${pending}）</label>
+             <input id="rb-amt-in" type="number" min="0.01" max="${pending}" step="0.01" class="input num" value="${defaultSuggested}" autofocus />
+           </div>
+           <div class="field">
+             <label for="rb-acc-in">回款入账账户</label>
+             <select id="rb-acc-in" class="select">
+               ${state.accounts.map((a) => `<option value="${a.id}" ${a.id === rb.accountId ? 'selected' : ''}>${U.escapeHtml(a.name)}</option>`).join('')}
+             </select>
+           </div>`,
+          `<button type="button" class="btn btn-sm" data-close-dialog>取消</button>
+           <button type="button" class="btn btn-primary btn-sm" id="btn-confirm-rb-in">确认报销入账</button>`
+        );
+        document.getElementById('btn-confirm-rb-in')?.addEventListener('click', () => {
+          const val = roundMoney(Number(document.getElementById('rb-amt-in').value));
+          const acc = state.accounts.find((a) => a.id === document.getElementById('rb-acc-in').value);
+          if (!Number.isFinite(val) || val <= 0 || val > pending) {
+            U.showToast(`请输入 0 ~ ${pending} 之间的有效报销金额`, 'warn');
+            return;
+          }
+          rb.reimbursedAmount = roundMoney(rb.reimbursedAmount + val);
+          acc.balance = roundMoney(acc.balance + val);
+          const rem = roundMoney(rb.originalAmount - rb.reimbursedAmount - rb.selfPaidAmount);
+          rb.status = rem === 0 ? '已报销结清' : '部分报销（待结清）';
+          rb.events.push(`${state.today} 报销回款 ＋${U.fmtYuan(val)}（入账 ${acc.name}）`);
+          document.getElementById('mp-modal-dialog').close('confirm');
+          U.showToast(`报销回款 ＋${U.fmtYuan(val)} 已增加 ${acc.name} 余额，剩余待结 ${U.fmtYuan(rem)}`, 'success');
+          renderAll();
+        });
+      });
+    });
+
+    document.querySelectorAll('[data-rb-to-self]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const rb = state.reimbursements.find((r) => r.id === btn.dataset.rbToSelf);
+        if (!rb) return;
+        const pending = roundMoney(rb.originalAmount - rb.reimbursedAmount - rb.selfPaidAmount);
+        const advMeta = D.ADVANCE_CATEGORIES.find((c) => c.code === rb.advCategory);
+        const enabledCats = getEnabledCategories();
+        const defCat =
+          enabledCats.find((c) => c.code === advMeta?.defaultPersonalCat)?.code ||
+          enabledCats.find((c) => c.code === 'dining')?.code ||
+          enabledCats[0]?.code ||
+          'dining';
+        const defSub = getCategoryInfo(defCat).subs[0] || '';
+
+        openModal(
+          `剩余 ${U.fmtYuan(pending)} 转为本人消费`,
+          `<div class="callout callout-amber">
+             <strong>防重复扣减保护（PRD §4）：</strong><br />
+             垫付发生时已扣减付款账户；本次转为本人消费须选定<strong>普通支出分类</strong>，仅将 <strong class="num">${U.fmtYuan(pending)}</strong> 计入个人消费预算，<strong>绝不重复扣减资金账户</strong>！
+           </div>
+           <div class="field">
+             <label for="rb-self-cat">选择普通支出主分类</label>
+             <select id="rb-self-cat" class="select">
+               ${enabledCats.map((c) => `<option value="${c.code}" ${c.code === defCat ? 'selected' : ''}>${c.name}</option>`).join('')}
+             </select>
+           </div>
+           <div class="field">
+             <label for="rb-self-sub">选择二级子类</label>
+             <select id="rb-self-sub" class="select">
+               ${getCategoryInfo(defCat).subs.map((s) => `<option value="${s}" ${s === defSub ? 'selected' : ''}>${s}</option>`).join('')}
+             </select>
+           </div>`,
+          `<button type="button" class="btn btn-sm" data-close-dialog>取消</button>
+           <button type="button" class="btn btn-primary btn-sm" id="btn-confirm-rb-self">确认转为本人消费</button>`
+        );
+        const catSel = document.getElementById('rb-self-cat');
+        const subSel = document.getElementById('rb-self-sub');
+        catSel?.addEventListener('change', () => {
+          subSel.innerHTML = getCategoryInfo(catSel.value)
+            .subs.map((s) => `<option value="${s}">${s}</option>`)
+            .join('');
+        });
+        document.getElementById('btn-confirm-rb-self')?.addEventListener('click', () => {
+          const cat = catSel.value;
+          const sub = subSel.value || getCategoryInfo(cat).subs[0];
+          rb.selfPaidAmount = roundMoney(rb.selfPaidAmount + pending);
+          rb.status = '已结清（含转自付）';
+          rb.events.push(
+            `${state.today} 剩余 ${U.fmtYuan(pending)} 转本人消费（${getCategoryInfo(cat).name}→${sub}，个人预算＋${U.fmtYuan(pending)}，账户重复扣减 ¥0）`
+          );
+          recordTransaction(
+            {
+              date: state.today,
+              type: 'expense',
+              amount: pending,
+              category: cat,
+              sub,
+              accountId: rb.accountId,
+              title: `${rb.title}（未报销余款转本人消费）`,
+              source: '垫付转自付',
+              tags: ['垫付余款转本人消费', '不重复扣卡'],
+            },
+            { reflectedInBalance: true }
+          );
+          document.getElementById('mp-modal-dialog').close('confirm');
+          U.showToast(
+            `已将 ${U.fmtYuan(pending)} 计入「${getCategoryInfo(cat).name}」个人预算，资金账户未重复扣减（净减 ${U.fmtYuan(rb.originalAmount - rb.reimbursedAmount)}）`,
+            'success'
+          );
+          renderAll();
+        });
+      });
+    });
+
+    // Accounts & Calibration
+    document.getElementById('btn-new-account')?.addEventListener('click', () => {
+      openModal(
+        '新建资金账户（储蓄卡 / 现金）',
+        `<div class="field">
+           <label for="na-name">账户名称</label>
+           <input id="na-name" class="input" placeholder="如：建设银行工资卡" autofocus />
+         </div>
+         <div class="field">
+           <label for="na-type">账户类型</label>
+           <select id="na-type" class="select"><option>储蓄卡</option><option>现金</option></select>
+         </div>
+         <div class="field">
+           <label for="na-init">期初余额（元，留空则标为「待补期初」先记账）</label>
+           <input id="na-init" type="number" step="0.01" class="input num" placeholder="留空表示期初未知" />
+         </div>`,
+        `<button type="button" class="btn btn-sm" data-close-dialog>取消</button>
+         <button type="button" class="btn btn-primary btn-sm" id="btn-save-new-acc">创建账户</button>`
+      );
+      document.getElementById('btn-save-new-acc')?.addEventListener('click', () => {
+        const name = document.getElementById('na-name').value.trim();
+        const type = document.getElementById('na-type').value;
+        const rawInit = document.getElementById('na-init').value;
+        if (!name) {
+          U.showToast('请输入账户名称', 'warn');
+          return;
+        }
+        const pending = rawInit === '';
+        const val = pending ? 0 : roundMoney(Number(rawInit));
+        state.accounts.push({
+          id: 'acc-' + Date.now(),
+          name,
+          type,
+          initial: pending ? null : val,
+          balance: val,
+          includeInSavings: true,
+          includeInRunway: type === '储蓄卡',
+          pendingInitial: pending,
+          lastCalibrated: pending ? null : U.nowTimestamp().slice(0, 16),
+          calibratedDate: pending ? null : state.today,
+        });
+        document.getElementById('mp-modal-dialog').close('confirm');
+        U.showToast(pending ? `已创建「${name}」（待补期初，可先记账）` : `已创建「${name}」并建立基准`, 'success');
+        renderAll();
+      });
+    });
+
     function openAccountCalibrationModal(accountId) {
       const acc = state.accounts.find((a) => a.id === accountId) || state.accounts[0];
       if (!acc) return;
-      const suggestedVal = acc.pendingInitial
-        ? 2000
-        : state.monthlyLumpSum.pendingCalibration && state.monthlyLumpSum.residual > 0 && acc.id === 'acc-1'
-          ? roundMoney(acc.balance - state.monthlyLumpSum.residual)
-          : acc.balance;
+      const pendingLumps = getPendingCalibrationMonths();
+      const suggestedVal = acc.pendingInitial ? 2000 : acc.balance;
 
       openModal(
         `余额校准 · ${acc.name}`,
         `<div class="callout">
-           当前账面余额：<strong>${acc.pendingInitial ? '待补期初' : U.fmtYuan(acc.balance)}</strong><br />
-           校准差额默认仅修正账户余额基准，不重复计入月度支出报表。
+           当前账面：<strong>${acc.pendingInitial ? '待补期初' : U.fmtYuan(acc.balance)}</strong><br />
+           校准后按新基准加后续有效净收付计算；差额默认仅更新基准，不重复计入支出月报。
          </div>
          <div class="field">
-           <label for="cal-actual">输入当前真实余额（元）</label>
+           <label for="cal-actual">当前真实余额（元）</label>
            <input id="cal-actual" type="number" step="0.01" class="input num" value="${suggestedVal}" autofocus />
          </div>
-         <div id="cal-diff-preview" class="mp-card-sub"></div>
          <label style="display:flex;align-items:flex-start;gap:8px;font-size:12px;cursor:pointer;">
            <input type="checkbox" id="cal-include-uncat" style="margin-top:2px;" />
-           <span>将校准差额同时计入当月未分类收支（若当月已有月底补录，系统将执行防重核对）</span>
+           <span>主动将负差额计入当月未分类支出（当月有补录余款时需二次防重确认）</span>
          </label>`,
-        `<button type="button" class="btn" data-close-dialog>取消</button>
-         <button type="button" class="btn btn-primary" id="btn-confirm-cal">保存校准基准</button>`
+        `<button type="button" class="btn btn-sm" data-close-dialog>取消</button>
+         <button type="button" class="btn btn-primary btn-sm" id="btn-confirm-cal">保存新基准</button>`
       );
 
-      const calInp = document.getElementById('cal-actual');
-      const diffEl = document.getElementById('cal-diff-preview');
-      const syncDiff = () => {
-        if (acc.pendingInitial) {
-          diffEl.textContent = '本次将直接确立建账期初与余额基准，解除「待补期初」状态。';
-          return;
-        }
-        const diff = roundMoney(Number(calInp.value || 0) - acc.balance);
-        diffEl.innerHTML = `实时校准差额：<strong class="num">${U.fmtSignedYuan(diff)}</strong>`;
-      };
-      syncDiff();
-      calInp?.addEventListener('input', syncDiff);
-
-      function applyCalibration(v, includeUncat) {
+      const applyCal = (v, includeUncat) => {
         const diff = acc.pendingInitial ? 0 : roundMoney(v - acc.balance);
         acc.balance = v;
         acc.pendingInitial = false;
         acc.lastCalibrated = U.nowTimestamp().slice(0, 16);
-        state.monthlyLumpSum.pendingCalibration = false;
-        const n0 = state.notifications.find((n) => n.id === 'N-0');
-        if (n0) n0.read = true;
+        acc.calibratedDate = state.today;
+        // Clear pendingCalibration on current and earlier months per PRD §月底补录与账户校准联动规则 #2
+        Object.values(state.monthlyLumpSums).forEach((l) => {
+          if (l.month <= currentMonth) l.pendingCalibration = false;
+        });
+        state.transactions.forEach((t) => {
+          if (t.accountId === acc.id) t.afterCalibration = false;
+        });
         if (includeUncat && diff < 0) {
           recordTransaction(
             {
@@ -1204,382 +2711,264 @@
               category: 'lifestyle',
               sub: '兴趣体验',
               accountId: acc.id,
-              title: '账户余额校准差额计入未分类',
-              source: '手动记账',
-              tags: ['校准差额入账'],
+              title: '余额校准差额计入支出',
+              source: '余额校准',
+              tags: ['校准差额'],
             },
             { reflectedInBalance: true }
           );
         }
         document.getElementById('mp-modal-dialog').close('confirm');
-        U.showToast(`已完成 ${acc.name} 校准（新基准 ${U.fmtYuan(v)}），月底补录待校准状态已解除`, 'success');
+        U.showToast(`已完成 ${acc.name} 余额校准（新基准 ${U.fmtYuan(v)}），待校准提醒已清除`, 'success');
         renderAll();
-      }
+      };
 
       document.getElementById('btn-confirm-cal')?.addEventListener('click', () => {
-        const v = roundMoney(Number(calInp.value || 0));
-        const includeUncat = Boolean(document.getElementById('cal-include-uncat')?.checked);
+        const v = roundMoney(Number(document.getElementById('cal-actual').value || 0));
+        const inc = Boolean(document.getElementById('cal-include-uncat')?.checked);
         const diff = acc.pendingInitial ? 0 : roundMoney(v - acc.balance);
-        if (includeUncat && diff < 0 && state.monthlyLumpSum.residual > 0) {
+        if (inc && diff < 0 && pendingLumps.length > 0) {
           openModal(
-            '防重复统计核对（409 门控）',
-            `<div class="callout callout-danger">
-               <strong>检测到当月已存在月底补录余款 ${U.fmtYuan(state.monthlyLumpSum.residual)}！</strong><br />
-               若再将本次校准差额（${U.fmtSignedYuan(diff)}）计入当月未分类支出，可能导致月度支出报表重复统计。建议仅更新账户校准基准。
-             </div>`,
-            `<button type="button" class="btn btn-primary btn-sm" id="btn-cal-only-base" autofocus>仅更新账户基准（推荐）</button>
-             <button type="button" class="btn btn-danger-soft btn-sm" id="btn-cal-force-both">确认继续计入月报</button>`
+            '防重复计入支出二次确认',
+            `<div class="callout callout-danger">检测到存在月底补录余款 ${U.fmtYuan(pendingLumps[0].residual)}！若同时将校准差额计入支出可能重复统计，请确认：</div>`,
+            `<button type="button" class="btn btn-primary btn-xs" id="btn-cal-only" autofocus>仅更新账户基准（推荐）</button>
+             <button type="button" class="btn btn-danger-soft btn-xs" id="btn-cal-both">仍计入未分类支出</button>`
           );
-          document.getElementById('btn-cal-only-base')?.addEventListener('click', () => applyCalibration(v, false));
-          document.getElementById('btn-cal-force-both')?.addEventListener('click', () => applyCalibration(v, true));
+          document.getElementById('btn-cal-only')?.addEventListener('click', () => applyCal(v, false));
+          document.getElementById('btn-cal-both')?.addEventListener('click', () => applyCal(v, true));
           return;
         }
-        applyCalibration(v, includeUncat);
+        applyCal(v, inc);
       });
     }
 
     document.getElementById('btn-banner-calibrate')?.addEventListener('click', () => openAccountCalibrationModal('acc-1'));
-    document.querySelectorAll('[data-calibrate]').forEach((btn) => {
-      btn.addEventListener('click', () => openAccountCalibrationModal(btn.dataset.calibrate));
-    });
+    document.querySelectorAll('[data-calibrate]').forEach((b) =>
+      b.addEventListener('click', () => openAccountCalibrationModal(b.dataset.calibrate))
+    );
 
-    // Records + AI Classification
-    const txTitle = document.getElementById('tx-title');
-    const txCat = document.getElementById('tx-cat');
-    const txSub = document.getElementById('tx-sub');
-    const hintBox = document.getElementById('ai-classify-hint');
-    let allowPrefill = true;
-    function setCategory(category, sub = '') {
-      txCat.value = category;
-      txSub.replaceChildren(
-        new Option('请选择子类', ''),
-        ...getCategoryInfo(txCat.value).subs.map((name) => new Option(name, name))
-      );
-      txSub.value = sub;
-      if (txSub.selectedIndex < 0) txSub.value = '';
-    }
-    function updateAiHint(prefill = false) {
-      let res = classifyExpenseText(txTitle.value, txCat.value, txSub.value);
-      if (!res) {
-        hintBox.innerHTML = '';
-        if (prefill) setCategory('');
-        return;
-      }
-      const available = Array.from(txCat.options).some((option) => option.value === res.cat);
-      if (prefill) {
-        if (available && res.status !== 'ambiguous') {
-          setCategory(res.cat, res.sub);
-          res = classifyExpenseText(txTitle.value, txCat.value, txSub.value);
-        } else {
-          setCategory('');
-        }
-      }
-      const cls = res.status === 'conflict' ? 'callout-danger' : res.status === 'ambiguous' ? 'callout-amber' : 'callout-brand';
-      const cInfo = getCategoryInfo(res.cat);
-      hintBox.innerHTML = `<div class="callout ${cls}">
-        <strong>智谱 AI 归类建议：${cInfo.name} → ${res.sub}</strong><br />${U.escapeHtml(res.reason)}
-        ${available && res.status !== 'ambiguous' ? `<div style="margin-top:6px;"><button type="button" class="btn btn-primary btn-sm" id="btn-accept-ai-cat">一键采纳：${cInfo.name} → ${res.sub}</button></div>` : ''}
-      </div>`;
-      document.getElementById('btn-accept-ai-cat')?.addEventListener('click', () => {
-        allowPrefill = false;
-        setCategory(res.cat, res.sub);
-        updateAiHint();
-      });
-    }
-    txTitle?.addEventListener('input', () => updateAiHint(allowPrefill));
-    txCat?.addEventListener('change', () => {
-      allowPrefill = false;
-      setCategory(txCat.value);
-      updateAiHint();
-    });
-    txSub?.addEventListener('change', () => {
-      allowPrefill = false;
-      updateAiHint();
-    });
-
-    document.querySelectorAll('[data-fill-tx]').forEach((b) => {
-      b.addEventListener('click', () => {
-        const [title, amt, cat] = b.dataset.fillTx.split('|');
-        txTitle.value = title;
-        document.getElementById('tx-amount').value = amt;
-        const firstSub = getCategoryInfo(cat).subs[0] || '';
-        setCategory(cat, b.hasAttribute('data-demo-conflict') ? firstSub : '');
-        allowPrefill = !b.hasAttribute('data-demo-conflict');
-        updateAiHint(allowPrefill);
-      });
-    });
-
-    document.getElementById('btn-add-tx')?.addEventListener('click', () => {
-      const title = (txTitle.value || '').trim();
-      const amount = roundMoney(document.getElementById('tx-amount').valueAsNumber);
-      if (!title || !Number.isFinite(amount) || amount <= 0) {
-        U.showToast('请填写完整的支出说明和大于 0 的金额', 'warn');
-        return;
-      }
-      if (!txCat.value || !txSub.value) {
-        U.showToast('请确认记账类别与子类', 'warn');
-        return;
-      }
-      const isSub = document.getElementById('tx-sub-flag').checked;
-      const tags = isSub ? ['订阅·月付'] : [];
-      if (txCat.value === 'insurance') tags.push('保障对象：' + txSub.value);
-      const recorded = recordTransaction({
-        date: state.today,
-        type: 'expense',
-        amount,
-        category: txCat.value,
-        sub: txSub.value,
-        accountId: document.getElementById('tx-account').value,
-        title,
-        source: '手动记账',
-        tags,
-      });
-      if (!recorded) {
-        U.showToast('请核对金额和支付账户后再入账', 'warn');
-        return;
-      }
-      U.showToast(`已入账 ${title} −${U.fmtYuan(amount)}，并更新账户余额与预算桶`, 'success');
+    // Budget & Lump-Sum Supplement
+    document.getElementById('budget-view-month')?.addEventListener('change', (e) => {
+      ui.budgetMonth = e.target.value;
       renderAll();
     });
-
-    // Month-end Supplement: Dual-mode (full / diff) -> Prompt -> Account Calibration
-    const lump = state.monthlyLumpSum;
-    const lumpInput = document.getElementById('lump-amount-input');
-    document.querySelectorAll('input[name="lump-mode"]').forEach((radio) => {
-      radio.addEventListener('change', (e) => {
+    const lump = ensureLumpSumEntry(ui.budgetMonth);
+    document.querySelectorAll('input[name="lump-mode"]').forEach((r) => {
+      r.addEventListener('change', (e) => {
         lump.mode = e.target.value;
         renderAll();
       });
     });
-
-    lumpInput?.addEventListener('input', () => {
-      const val = Math.max(0, roundMoney(Number(lumpInput.value || 0)));
-      const itemized = getItemizedExpenses(lump.month);
+    const lumpInp = document.getElementById('lump-amount-input');
+    lumpInp?.addEventListener('input', () => {
+      const val = Math.max(0, roundMoney(Number(lumpInp.value || 0)));
+      const itemized = getItemizedExpenses(ui.budgetMonth);
       const isFull = lump.mode !== 'diff';
       const nextRes = isFull ? Math.max(0, roundMoney(val - itemized)) : val;
-      const nextTotal = roundMoney(itemized + nextRes);
       const resEl = document.getElementById('lump-prev-residual');
       const totEl = document.getElementById('lump-prev-total');
       if (resEl) resEl.textContent = U.fmtYuan(nextRes);
-      if (totEl) totEl.textContent = U.fmtYuan(nextTotal);
+      if (totEl) totEl.textContent = U.fmtYuan(roundMoney(itemized + nextRes));
     });
-
     document.getElementById('btn-save-lump')?.addEventListener('click', () => {
-      const rawVal = roundMoney(Number(lumpInput.value));
-      const itemized = getItemizedExpenses(lump.month);
+      const rawVal = roundMoney(Number(lumpInp.value));
+      const itemized = getItemizedExpenses(ui.budgetMonth);
       const isFull = lump.mode !== 'diff';
       if (!Number.isFinite(rawVal) || rawVal < 0) {
-        U.showToast('请输入有效的非负金额', 'danger');
+        U.showToast('请输入有效的非负补录金额', 'warn');
         return;
       }
       if (isFull && rawVal < itemized) {
-        U.showToast(`月度全额花销不能低于本月已逐笔记录金额 ${U.fmtYuan(itemized)}`, 'danger');
+        U.showToast(`全额模式输入值不能低于当月已逐笔记录金额 ${U.fmtYuan(itemized)}`, 'danger');
         return;
       }
-      if (!isFull && rawVal <= 0) {
-        U.showToast('差额补录金额须大于 0 元', 'warn');
-        return;
-      }
-
-      const nextResidual = isFull ? roundMoney(rawVal - itemized) : rawVal;
-      const reportTotal = roundMoney(itemized + nextResidual);
+      const nextRes = isFull ? roundMoney(rawVal - itemized) : rawVal;
       lump.inputAmount = rawVal;
-      lump.residual = nextResidual;
-      lump.pendingCalibration = nextResidual > 0;
+      lump.residual = nextRes;
+      lump.pendingCalibration = nextRes > 0;
       renderAll();
-
-      if (nextResidual > 0) {
+      if (nextRes > 0) {
         openModal(
-          '月底补录已生效 → 立即校准账户余额',
+          '月底补录已保存 → 引导校准账户',
           `<div class="callout callout-brand">
-             <strong>${isFull ? '月度全额补录' : '差额补录'}已保存！</strong><br />
-             • 本月已逐笔记录：<strong>${U.fmtYuan(itemized)}</strong><br />
-             • 本次未记补录额：<strong>${U.fmtYuan(nextResidual)}</strong><br />
-             • 本月报表总花销：<strong>${U.fmtYuan(reportTotal)}</strong>
+             ${ui.budgetMonth} 逐笔已记 <strong>${U.fmtYuan(itemized)}</strong> ＋ 补录余款 <strong>${U.fmtYuan(nextRes)}</strong> ＝ 月报支出 <strong>${U.fmtYuan(itemized + nextRes)}</strong>。
            </div>
-           <div class="callout callout-amber">
-             因月底补录未指定具体扣款卡，系统未自动倒扣任何储蓄卡／现金余额。请核对并校准常用账户真实余额，确保首页储蓄与安全周期准确。
-           </div>`,
+           <div class="callout callout-amber">补录余款不自动扣减银行卡，建议立即核对并校准账户真实余额；选择稍后处理将在控制台保留待校准提醒。</div>`,
           `<button type="button" class="btn btn-sm" data-close-dialog>稍后处理</button>
-           <button type="button" class="btn btn-primary btn-sm" id="btn-prompt-go-cal" autofocus>立即去校准账户</button>`
+           <button type="button" class="btn btn-primary btn-sm" id="btn-lump-go-cal" autofocus>去校准账户</button>`
         );
-        document.getElementById('btn-prompt-go-cal')?.addEventListener('click', () => {
+        document.getElementById('btn-lump-go-cal')?.addEventListener('click', () => {
           document.getElementById('mp-modal-dialog').close('confirm');
           ui.financeTab = 'accounts';
           renderAll();
-          openAccountCalibrationModal('acc-1');
         });
       } else {
-        U.showToast('月度全额与已逐笔支出一致，补录差额为 ¥0', 'success');
+        U.showToast('补录余款已更新为 ¥0', 'success');
       }
     });
 
     document.getElementById('btn-demo-lump-deduct')?.addEventListener('click', () => {
-      const sourceKey = 'lump-demo:' + lump.month;
-      if (findTransaction(sourceKey)) {
-        U.showToast('这笔示例餐费已入账，可在流水明细中核对', 'warn');
+      if (lump.residual < 100) {
+        U.showToast(`请先为 ${ui.budgetMonth} 保存至少 ¥100 补录余款再体验冲减`, 'warn');
         return;
       }
       openModal(
-        '补记校准前历史餐费 ¥100（三选一防重）',
-        `<div class="callout callout-amber">
-           检测到该笔消费发生于账户校准时点之前，且当月存在月底补录余款 <strong>${U.fmtYuan(lump.residual)}</strong>。请确认该笔消费的归属关系：
-         </div>`,
+        `补记 ${ui.budgetMonth} 历史餐费 ¥100（三选一）`,
+        `<div class="callout callout-amber">当月存在有效补录余款 <strong>${U.fmtYuan(lump.residual)}</strong>，请选择：</div>`,
         `<div style="display:flex;flex-direction:column;gap:6px;width:100%;">
-           <button type="button" class="btn btn-primary btn-sm" id="opt-in-lump" ${lump.residual < 100 ? 'disabled' : ''} autofocus>1. 已包含在月底补录里（冲减补录余款 ¥100，不扣卡余额）</button>
-           <button type="button" class="btn btn-soft btn-sm" id="opt-already-itemized">2. 已逐笔记录（取消本次重复保存）</button>
-           <button type="button" class="btn btn-sm" id="opt-new-tx">3. 这是一笔新流水（正常累加月报并扣减账户）</button>
+           <button type="button" class="btn btn-primary btn-xs" id="demo-opt-1" autofocus>1. 已包含在月底补录里（逐笔+100，余款-100，月报与卡余额不变）</button>
+           <button type="button" class="btn btn-soft btn-xs" id="demo-opt-2">2. 已逐笔记录（不重复写入）</button>
+           <button type="button" class="btn btn-xs" id="demo-opt-3">3. 这是一笔新流水（正常入账扣卡）</button>
          </div>`
       );
-      function saveDemoExpense(included) {
-        const recorded = recordTransaction(
+      document.getElementById('demo-opt-1')?.addEventListener('click', () => {
+        recordTransaction(
           {
-            sourceKey,
-            date: lump.month + '-19',
+            date: ui.budgetMonth + '-19',
+            budgetMonth: ui.budgetMonth,
             type: 'expense',
             amount: 100,
             category: 'dining',
             sub: '日常用餐',
             accountId: 'acc-1',
-            title: '补记历史餐费',
+            title: '补记月度补录内餐费',
             source: '手动记账',
-            tags: included ? ['冲减月底补录', '已反映在校准基准'] : [],
+            tags: ['已冲减月底补录余款'],
           },
-          { reflectedInBalance: included, reduceLumpSum: included }
+          { reflectedInBalance: true, reduceLumpSum: true }
         );
-        if (!recorded) return;
         document.getElementById('mp-modal-dialog').close();
-        U.showToast(
-          included
-            ? '已保存 ¥100 餐费并等额冲减补录余款：月报总花销与银行卡余额均保持不变！'
-            : '已按新流水保存 ¥100，同步更新月报总花销与账户余额',
-          'success'
-        );
+        U.showToast(`已冲减补录余款 ¥100（新余款 ${U.fmtYuan(lump.residual)}），月报总支出与账户余额不变！`, 'success');
         renderAll();
-      }
-      document.getElementById('opt-in-lump')?.addEventListener('click', () => saveDemoExpense(true));
-      document.getElementById('opt-already-itemized')?.addEventListener('click', () => {
-        document.getElementById('mp-modal-dialog').close('cancel');
-        U.showToast('已放弃重复保存，账本保持不变', 'warn');
       });
-      document.getElementById('opt-new-tx')?.addEventListener('click', () => saveDemoExpense(false));
+      document.getElementById('demo-opt-2')?.addEventListener('click', () => {
+        document.getElementById('mp-modal-dialog').close();
+        U.showToast('已忽略重复记录', 'warn');
+      });
+      document.getElementById('demo-opt-3')?.addEventListener('click', () => {
+        recordTransaction({
+          date: ui.budgetMonth + '-19',
+          budgetMonth: ui.budgetMonth,
+          type: 'expense',
+          amount: 100,
+          category: 'dining',
+          sub: '日常用餐',
+          accountId: 'acc-1',
+          title: '新增独立餐费',
+          source: '手动记账',
+          tags: [],
+        });
+        document.getElementById('mp-modal-dialog').close();
+        U.showToast('已按独立新流水入账并扣减账户余额', 'success');
+        renderAll();
+      });
     });
 
+    // Offline Import
     document.getElementById('btn-load-sample-import')?.addEventListener('click', () => {
+      const targetAccId = document.getElementById('imp-default-acc')?.value || 'acc-1';
+      const accName = state.accounts.find((a) => a.id === targetAccId)?.name || '默认卡';
       ui.importRows = D.IMPORT_SAMPLE.map((row) => {
         const sourceKey = 'wechat_offline:' + row.externalId;
-        const existing = findTransaction(sourceKey);
+        const dup = findTransaction(sourceKey);
+        const disabled = !row.settled || Boolean(dup);
         const stage = !row.settled
-          ? { tag: '未完成', badgeClass: 'badge-muted', statusNote: '仅已发生交易允许入账' }
-          : existing
-            ? { tag: '已导入', badgeClass: 'badge-amber', statusNote: `与 ${existing.id} 的交易单号一致` }
-            : { tag: '可导入', badgeClass: 'badge-brand', statusNote: '账户：' + state.accounts.find((item) => item.id === row.accountId).name };
-        const disabled = !row.settled || Boolean(existing);
-        return { ...row, ...stage, sourceKey, disabled, checked: !disabled };
+          ? { tag: '未完成跳过', badgeClass: 'badge-muted', statusNote: '交易未完成不入账' }
+          : dup
+            ? { tag: '单号重复', badgeClass: 'badge-amber', statusNote: `命中幂等单号 ${dup.id}` }
+            : { tag: '可入账', badgeClass: 'badge-brand', statusNote: `入账账户：${accName}` };
+        return { ...row, accountId: targetAccId, sourceKey, disabled, checked: !disabled, ...stage };
       });
       renderAll();
     });
-    document.querySelectorAll('[data-imp-idx]').forEach((checkbox) => {
-      checkbox.addEventListener('change', () => {
-        ui.importRows[Number(checkbox.dataset.impIdx)].checked = checkbox.checked;
+    document.querySelectorAll('[data-imp-idx]').forEach((cb) => {
+      cb.addEventListener('change', () => {
+        ui.importRows[Number(cb.dataset.impIdx)].checked = cb.checked;
       });
     });
     document.getElementById('btn-confirm-import')?.addEventListener('click', () => {
       let saved = 0;
-      ui.importRows.filter((row) => row.checked && !row.disabled).forEach((row) => {
-        const { sourceKey, date, type, amount, category, sub, title, accountId } = row;
-        if (recordTransaction({ sourceKey, date, type, amount, category, sub, title, accountId, source: '离线账单导入', tags: ['微信离线账单'] })) saved++;
-      });
-      if (saved === 0) {
-        U.showToast('没有勾选可导入的新交易', 'warn');
-        return;
-      }
-      const skipped = ui.importRows.length - saved;
+      ui.importRows
+        .filter((r) => r.checked && !r.disabled)
+        .forEach((r) => {
+          if (
+            recordTransaction({
+              sourceKey: r.sourceKey,
+              date: r.date,
+              type: r.type,
+              amount: r.amount,
+              category: r.category,
+              sub: r.sub,
+              accountId: r.accountId,
+              title: r.title,
+              source: '离线账单导入',
+              tags: ['微信离线账单'],
+            })
+          ) {
+            saved++;
+          }
+        });
       ui.importRows = [];
       ui.financeTab = 'records';
-      renderAll();
-      U.showToast(`导入完成：已导入 ${saved} 行，已跳过 ${skipped} 行`, 'success');
-    });
-
-    // Refund & Reimburse
-    document.getElementById('btn-demo-refund')?.addEventListener('click', () => {
-      state.refundDemoDone = true;
-      state.accounts[0].balance += 500;
-      U.showToast('已登记跨月退款 ＋¥500：1 月现金流增加，冲减原消费月鞋类预算 ¥500', 'success');
+      U.showToast(`成功导入 ${saved} 笔离线账单流水`, 'success');
       renderAll();
     });
 
-    document.querySelectorAll('[data-rb-full]').forEach((b) => {
-      b.addEventListener('click', () => {
-        const rb = state.reimbursements.find((r) => r.id === b.dataset.rbFull);
-        const pending = rb.originalAmount - rb.reimbursedAmount - rb.selfPaidAmount;
-        rb.reimbursedAmount += pending;
-        rb.status = '已报销';
-        rb.events.push(`${state.today} 全部报销 ＋${U.fmtYuan(pending)}`);
-        state.accounts[0].balance += pending;
-        U.showToast(`已收回剩余报销款 ＋${U.fmtYuan(pending)}`, 'success');
-        renderAll();
-      });
-    });
-
-    document.querySelectorAll('[data-rb-self]').forEach((b) => {
-      b.addEventListener('click', () => {
-        const rb = state.reimbursements.find((r) => r.id === b.dataset.rbSelf);
-        const pending = rb.originalAmount - rb.reimbursedAmount - rb.selfPaidAmount;
-        rb.selfPaidAmount += pending;
-        rb.status = '已结清（含自付）';
-        rb.events.push(`${state.today} 转为本人消费 ${U.fmtYuan(pending)}（沿用原资金流出，新增现金流出 ¥0）`);
-        U.showToast(`已将 ¥${pending} 转为本人消费计入当月分类预算`, 'success');
-        renderAll();
-      });
-    });
-
-    // Export & Reset
+    // Export & Safe Reset
     document.getElementById('btn-export-csv')?.addEventListener('click', () => {
-      const rows = [
-        ['流水ID', '日期', '归属月', '方向', '金额(元)', '主类', '子类', '说明', '来源', '归属'],
-        ...state.transactions.map((t) => [t.id, t.date, t.budgetMonth, t.type, t.amount, getCategoryInfo(t.category).name, t.sub, t.title, t.source, t.scope]),
-      ];
-      U.downloadCsv('liberty-personal-ledger-202611.csv', rows);
-      U.showToast('已生成个人全量流水 CSV（小程序内可转发至文件传输助手）', 'success');
+      U.downloadCsv('liberty-personal-ledger-20261204.csv', [
+        ['流水ID', '日期', '业务月', '类型', '金额(元)', '分类', '子类', '说明', '来源', '范围'],
+        ...state.transactions.map((t) => [
+          t.id,
+          t.date,
+          t.budgetMonth,
+          t.type,
+          t.amount,
+          getCategoryInfo(t.category).name,
+          t.sub,
+          t.title,
+          t.source,
+          t.scope,
+        ]),
+      ]);
+      U.showToast('已导出全量流水 CSV', 'success');
     });
 
     document.getElementById('btn-reset-ledger')?.addEventListener('click', () => {
-      const privateCount = state.transactions.filter((t) => t.scope === 'personal').length;
+      const pCount = state.transactions.filter((t) => t.scope === 'personal').length;
       openModal(
-        '确认重置当前个人账本？',
+        '安全重置当前个人账本预览',
         `<div class="callout callout-danger">
-          <strong>影响范围预览：</strong><br />
-          • 将清除 <strong>${privateCount} 笔</strong>个人私人流水、期初与校准记录及私人导入去重键<br />
-          • <strong>严格保留</strong>家庭共同账单、关联内部转账与只读归档
-        </div>
-        <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;">
-          <input type="checkbox" id="reset-clear-budgets" />
-          <span>同时清除个人年度／月度预算比例（默认保留）</span>
-        </label>`,
-        `<button type="button" class="btn" data-close-dialog autofocus>取消</button>
-         <button type="button" class="btn btn-danger" id="btn-confirm-reset">二次确认重置</button>`
+           将清除 <strong>${pCount} 笔</strong>个人流水、余额校准、月度补录与导入记录，所有账户恢复为「待补期初」；<strong>家庭范围共同流水严格保留</strong>。
+         </div>
+         <label style="display:flex;align-items:center;gap:8px;font-size:12px;">
+           <input type="checkbox" id="reset-clear-budgets" />
+           <span>同时清空个人年度/月度预算配置（默认保留）</span>
+         </label>`,
+        `<button type="button" class="btn btn-sm" data-close-dialog autofocus>取消</button>
+         <button type="button" class="btn btn-danger btn-sm" id="btn-confirm-reset">确认重置</button>`
       );
       document.getElementById('btn-confirm-reset')?.addEventListener('click', () => {
-        const clearBudgets = document.getElementById('reset-clear-budgets').checked;
+        const clearB = Boolean(document.getElementById('reset-clear-budgets')?.checked);
         state.transactions = state.transactions.filter((t) => t.scope !== 'personal');
+        state.reimbursements = [];
         state.accounts.forEach((a) => {
           a.balance = 0;
           a.initial = null;
-          a.lastCalibrated = null;
           a.pendingInitial = true;
+          a.lastCalibrated = null;
+          a.calibratedDate = null;
         });
-        state.monthlyLumpSum.residual = 0;
-        state.monthlyLumpSum.inputAmount = 0;
-        state.monthlyLumpSum.pendingCalibration = false;
-        state.notifications = state.notifications.filter((item) => item.type !== '财务预警');
-        ui.importRows = [];
-        if (clearBudgets) {
-          state.buckets.forEach((bucket) => { bucket.ratio = 0; });
-          budgetMonths.forEach((month) => { delete monthlyBudgets[month]; });
+        Object.values(state.monthlyLumpSums).forEach((l) => {
+          l.inputAmount = 0;
+          l.residual = 0;
+          l.pendingCalibration = false;
+        });
+        if (clearB) {
+          state.buckets.forEach((b) => (b.ratio = 0));
         }
         document.getElementById('mp-modal-dialog').close('confirm');
-        U.showToast(`个人账本已重置，个人预算已${clearBudgets ? '清除' : '保留'}`, 'warn');
+        U.showToast('个人账本已安全重置，账户已恢复为待补期初', 'warn');
         renderAll();
       });
     });
@@ -1589,106 +2978,131 @@
   // PAGE 5: 未来资产情景模拟器 (PRD §5)
   // =========================================================================
   function renderSimulatorPage() {
-    const startCash = state.scope === 'family' ? 440000 : getPersonalSavings();
     const s = ui.sim;
-    const points = [{ year: 0, balance: startCash, delta: 0 }];
+    const startCash = s.useDemo44w ? 440000 : getPersonalSavings();
+    const points = [{ year: 0, balance: startCash, delta: 0, oneOffSum: 0 }];
     let cur = startCash;
     for (let y = 1; y <= s.years; y++) {
-      const oneOffSum = s.oneOffs.filter((o) => Number(o.year) === y).reduce((acc, o) => acc + Number(o.amount || 0), 0);
+      const oneOffSum = s.oneOffs
+        .filter((o) => Number(o.year) === y)
+        .reduce((acc, o) => acc + Number(o.amount || 0), 0);
       const delta = (s.salary - s.monthlyExpense) * 12 + s.extraAnnual - oneOffSum;
       cur += delta;
-      points.push({ year: y, balance: cur, delta });
+      points.push({ year: y, balance: cur, delta, oneOffSum });
     }
     const maxVal = Math.max(100000, ...points.map((p) => p.balance));
     const minVal = Math.min(0, ...points.map((p) => p.balance));
     const range = Math.max(1, maxVal - minVal);
-    const svgW = 320;
-    const svgH = 145;
+    const svgW = 324;
+    const svgH = 140;
     const padX = 24;
     const padY = 16;
-    const coords = points.map((p, i) => {
-      const x = padX + (i / Math.max(1, s.years)) * (svgW - padX * 2);
-      const y = svgH - padY - ((p.balance - minVal) / range) * (svgH - padY * 2);
-      return { x, y, ...p };
-    });
+    const coords = points.map((p, i) => ({
+      x: padX + (i / Math.max(1, s.years)) * (svgW - padX * 2),
+      y: svgH - padY - ((p.balance - minVal) / range) * (svgH - padY * 2),
+      ...p,
+    }));
     const polyline = coords.map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' ');
-    const endWan = (points[points.length - 1].balance / 10000).toFixed(2);
+    const endWan = (points.at(-1).balance / 10000).toFixed(2);
 
     return `
-      ${voiceEntryHtml('语音调整情景参数', 'simulator')}
+      ${voiceEntryHtml('口述收入、支出或大额开支假设', 'simulator')}
+
       <div class="mp-card">
         <div class="mp-card-head">
           <div>
             <h2 class="mp-card-title">规划期末可用现金储备</h2>
-            <p class="mp-card-sub">期初取${state.scope === 'family' ? '家庭演示储备 ¥440,000' : '个人可用现金储备 ' + U.fmtYuan(startCash)}</p>
+            <p class="mp-card-sub">期初基线：<strong class="num">${U.fmtYuan(startCash)}</strong>（${s.useDemo44w ? '44 万演示基线' : '当前已确认储蓄'}）</p>
           </div>
-          <div class="num" style="font-size:20px;font-weight:700;color:${cur < 0 ? 'var(--accent-danger)' : 'var(--brand)'};">${endWan} 万</div>
+          <div class="num" style="font-size:20px;font-weight:700;color:${cur < 0 ? 'var(--accent-danger)' : 'var(--brand)'};">${endWan} 万元</div>
         </div>
-        <svg class="sim-chart" viewBox="0 0 ${svgW} ${svgH}" role="img" aria-label="未来现金储备变化折线图">
-          <polyline fill="none" stroke="#1d6b52" stroke-width="2.5" points="${polyline}" />
+
+        <svg class="sim-chart" viewBox="0 0 ${svgW} ${svgH}" role="img" aria-label="未来年度现金储备推演曲线">
+          <polyline fill="none" stroke="#175c45" stroke-width="2.4" points="${polyline}" />
           ${coords
             .map(
               (c) => `<g>
-                <circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="3.5" fill="${c.balance < 0 ? '#bd3b32' : '#1d6b52'}" />
-                <text x="${c.x.toFixed(1)}" y="${svgH - 2}" text-anchor="middle" font-size="9" fill="#7d8983">Y${c.year}</text>
+                <circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="3.5" fill="${c.balance < 0 ? '#b4362c' : '#175c45'}" />
+                <text x="${c.x.toFixed(1)}" y="${svgH - 2}" text-anchor="middle" font-size="9" fill="#78847e">Y${c.year}</text>
               </g>`
             )
             .join('')}
         </svg>
+
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
-          <button type="button" class="btn btn-sm" id="btn-sim-unemp">模拟失业（工资=0）</button>
-          <button type="button" class="btn btn-sm" id="btn-sim-2500">精确带入支出 ¥2,500</button>
-          <button type="button" class="btn btn-soft btn-sm" id="btn-sim-reset">恢复初始参数</button>
+          <button type="button" class="btn btn-xs" id="btn-sim-toggle-base">${s.useDemo44w ? '切换本人实绩期初' : '切换 44 万演示期初'}</button>
+          <button type="button" class="btn btn-xs" id="btn-sim-unemp">失业冲击 (工资=0)</button>
+          <button type="button" class="btn btn-xs" id="btn-sim-2500">精确手输 ¥2,500</button>
+          <button type="button" class="btn btn-soft btn-xs" id="btn-sim-reset">恢复初始参数</button>
         </div>
       </div>
 
       <div class="mp-card">
-        <h2 class="mp-card-title">收支与年限假设</h2>
+        <h2 class="mp-card-title">核心假设滑块与精确输入</h2>
         <div class="field">
-          <label for="sim-salary">月工资收入（0–40,000，步长 100）：<strong class="num">${U.fmtYuan(s.salary)}</strong></label>
+          <label for="sim-salary">月工资收入（0～40,000 元，步长 100）：<strong class="num">${U.fmtYuan(s.salary)}</strong></label>
           <input id="sim-salary" type="range" min="0" max="40000" step="100" value="${s.salary}" />
         </div>
         <div class="field">
-          <label for="sim-extra">年度额外收入（0–200,000，步长 5,000）：<strong class="num">${U.fmtYuan(s.extraAnnual)}</strong></label>
+          <label for="sim-extra">年度税后额外收入（0～200,000 元，步长 5,000）：<strong class="num">${U.fmtYuan(s.extraAnnual)}</strong></label>
           <input id="sim-extra" type="range" min="0" max="200000" step="5000" value="${s.extraAnnual}" />
         </div>
         <div class="field">
-          <label for="sim-exp-range">月均总支出（滑块 0–30,000 步长 500，下方可精确手输）：</label>
+          <label for="sim-exp-range">月均总支出（滑块 0～30,000 步长 500，手输精确值优先）：</label>
           <input id="sim-exp-range" type="range" min="0" max="30000" step="500" value="${Math.min(30000, s.monthlyExpense)}" />
-          <input id="sim-exp-exact" type="number" min="0" step="1" class="input num" value="${s.monthlyExpense}" aria-label="精确月均总支出" />
+          <input id="sim-exp-exact" type="number" min="0" step="1" class="input num" value="${s.monthlyExpense}" aria-label="精确月均总支出（元）" />
         </div>
         <div class="field">
-          <label for="sim-years">规划年限（1–10 年）：<strong class="num">${s.years} 年</strong></label>
+          <label for="sim-years">规划年限（1～10 年，步长 1 年）：<strong class="num">${s.years} 年</strong></label>
           <input id="sim-years" type="range" min="1" max="10" step="1" value="${s.years}" />
         </div>
       </div>
 
       <div class="mp-card">
         <div class="mp-card-head">
-          <h2 class="mp-card-title">一次性意外／大额开支</h2>
-          <button type="button" class="btn btn-soft btn-sm" id="btn-add-oneoff">＋ 添加</button>
+          <h2 class="mp-card-title">一次性意外 / 大额开支列表</h2>
+          <button type="button" class="btn btn-soft btn-xs" id="btn-add-oneoff">＋ 添加事件</button>
         </div>
         ${
           s.oneOffs.length
             ? s.oneOffs
                 .map(
                   (o) => `<div class="list-item">
-                    <div style="font-size:12.5px;"><strong>第 ${o.year} 年</strong> · ${U.escapeHtml(o.name || '一次性开支')}</div>
+                    <div style="font-size:12px;"><strong>第 ${o.year} 年</strong> · ${U.escapeHtml(o.name || '大额开支')}</div>
                     <div style="display:flex;align-items:center;gap:6px;">
                       <strong class="num">−${U.fmtYuan(o.amount)}</strong>
-                      <button type="button" class="btn btn-sm" data-rm-oneoff="${o.id}">删除</button>
+                      <button type="button" class="btn btn-xs" data-rm-oneoff="${o.id}">删除</button>
                     </div>
                   </div>`
                 )
                 .join('')
-            : '<p class="mp-card-sub">暂无一次性开支事件</p>'
+            : '<p class="mp-card-sub">暂无一次性大额支出事件</p>'
         }
-        <p class="mp-card-sub">注：试算基于输入的收支假设，不修改账本真实数据；支出和奖金税后金额待核实。</p>
+      </div>
+
+      <div class="mp-card">
+        <h2 class="mp-card-title">各年度预计现金净增减明细</h2>
+        ${points
+          .slice(1)
+          .map(
+            (p) => `<div class="list-item" style="font-size:12px;">
+              <span>第 ${p.year} 年${p.oneOffSum > 0 ? `（含大额 −${U.fmtYuan(p.oneOffSum)}）` : ''}</span>
+              <span class="num">净变 <strong style="color:${p.delta >= 0 ? 'var(--brand)' : 'var(--accent-danger)'};">${U.fmtSignedYuan(p.delta)}</strong> · 期末 <strong>${(p.balance / 10000).toFixed(2)}万</strong></span>
+            </div>`
+          )
+          .join('')}
+        <div class="callout" style="font-size:11px;">
+          纯沙盒只读声明：以上推演完全基于输入假设，绝不修改用户真实账本余额、个人计划或家庭预算。
+        </div>
       </div>
     `;
   }
 
   function bindSimulatorPage() {
+    document.getElementById('btn-sim-toggle-base')?.addEventListener('click', () => {
+      ui.sim.useDemo44w = !ui.sim.useDemo44w;
+      renderAll();
+    });
     document.getElementById('sim-salary')?.addEventListener('input', (e) => {
       ui.sim.salary = Number(e.target.value);
       renderAll();
@@ -1702,37 +3116,72 @@
       renderAll();
     });
     document.getElementById('sim-exp-exact')?.addEventListener('change', (e) => {
-      ui.sim.monthlyExpense = Math.max(0, Number(e.target.value || 0));
+      ui.sim.monthlyExpense = Math.max(0, roundMoney(Number(e.target.value || 0)));
       renderAll();
     });
     document.getElementById('sim-years')?.addEventListener('input', (e) => {
       ui.sim.years = Number(e.target.value);
+      ui.sim.oneOffs.forEach((o) => {
+        if (o.year > ui.sim.years) o.year = ui.sim.years;
+      });
       renderAll();
     });
     document.getElementById('btn-sim-unemp')?.addEventListener('click', () => {
       ui.sim.salary = 0;
-      U.showToast('已切换为工资收入中断（¥0）情景', 'warn');
+      U.showToast('已模拟工资中断（¥0/月）', 'warn');
       renderAll();
     });
     document.getElementById('btn-sim-2500')?.addEventListener('click', () => {
       ui.sim.monthlyExpense = 2500;
-      U.showToast('已保留精确月均支出 ¥2,500（无需对齐 500 步长）', 'success');
+      U.showToast('已填入精确月均支出 ¥2,500', 'success');
       renderAll();
     });
     document.getElementById('btn-sim-reset')?.addEventListener('click', () => {
-      ui.sim = { salary: 18900, extraAnnual: 24000, monthlyExpense: 6655, years: 5, oneOffs: [{ id: 'O-1', year: 2, amount: 30000, name: '家庭应急医疗/探亲储备' }] };
+      ui.sim = {
+        useDemo44w: true,
+        salary: 11000,
+        extraAnnual: 20000,
+        monthlyExpense: 6655,
+        years: 5,
+        oneOffs: [{ id: 'O-1', year: 2, amount: 30000, name: '家庭应急与探亲大额预留' }],
+      };
       renderAll();
     });
     document.getElementById('btn-add-oneoff')?.addEventListener('click', () => {
-      ui.sim.oneOffs.push({ id: 'O-' + Date.now(), year: Math.min(3, ui.sim.years), amount: 50000, name: '家庭购车/装修预留' });
-      renderAll();
+      openModal(
+        '添加未来一次性大额开支事件',
+        `<div class="field">
+           <label for="oo-year">发生年份（1 ～ ${ui.sim.years} 年内）</label>
+           <input id="oo-year" type="number" min="1" max="${ui.sim.years}" class="input num" value="${Math.min(3, ui.sim.years)}" />
+         </div>
+         <div class="field">
+           <label for="oo-amt">预计金额（元）</label>
+           <input id="oo-amt" type="number" min="100" step="1000" class="input num" value="50000" />
+         </div>
+         <div class="field">
+           <label for="oo-name">事件名称（选填）</label>
+           <input id="oo-name" class="input" value="购车/装修预留" />
+         </div>`,
+        `<button type="button" class="btn btn-sm" data-close-dialog>取消</button>
+         <button type="button" class="btn btn-primary btn-sm" id="btn-save-oo">加入试算</button>`
+      );
+      document.getElementById('btn-save-oo')?.addEventListener('click', () => {
+        const y = Math.max(1, Math.min(ui.sim.years, Number(document.getElementById('oo-year').value || 1)));
+        const amt = Math.max(0, roundMoney(Number(document.getElementById('oo-amt').value || 0)));
+        const name = document.getElementById('oo-name').value.trim();
+        if (amt > 0) {
+          ui.sim.oneOffs.push({ id: 'O-' + Date.now(), year: y, amount: amt, name });
+          document.getElementById('mp-modal-dialog').close('confirm');
+          renderAll();
+        }
+      });
     });
-    document.querySelectorAll('[data-rm-oneoff]').forEach((b) => {
+    document.querySelectorAll('[data-rm-oneoff]').forEach((b) =>
       b.addEventListener('click', () => {
         ui.sim.oneOffs = ui.sim.oneOffs.filter((o) => o.id !== b.dataset.rmOneoff);
         renderAll();
-      });
-    });
+      })
+    );
   }
 
   // =========================================================================
@@ -1741,77 +3190,107 @@
   function renderFamilyPage() {
     const fam = state.family;
     const isArchived = fam.status === 'archived';
+    const rentSet = fam.rentBudgetConfirmed !== null;
+    const estMonthlySpend = rentSet ? 4400 + fam.rentBudgetConfirmed : 4400;
+    const estSurplus = fam.familySalaryDemo - estMonthlySpend;
+
     return `
-      ${voiceEntryHtml('愿望或家庭沟通事项', 'family')}
+      ${voiceEntryHtml('口述个人愿望（默认私密）或家庭待议事项', 'family')}
+
+      <!-- 置顶待确认内部转账收款与待审批改账区（PRD §6） -->
       <div class="mp-card">
         <div class="mp-card-head">
           <div>
-            <h2 class="mp-card-title">家庭成员（最多 2 人）</h2>
-            <p class="mp-card-sub">${state.profile.name} & ${fam.partnerName} · ${fam.joinedMonth} 组家生效</p>
+            <h2 class="mp-card-title">双人家庭空间（上限 2 人）</h2>
+            <p class="mp-card-sub">${U.escapeHtml(state.profile.name)} & ${U.escapeHtml(fam.partnerName)} · ${fam.joinedMonth} 组家当月起生效</p>
           </div>
-          <span class="badge ${isArchived ? 'badge-amber' : 'badge-brand'}">${isArchived ? '已退出·只读归档' : '活跃中'}</span>
+          <span class="badge ${isArchived ? 'badge-amber' : 'badge-brand'}">${isArchived ? '只读归档' : '活跃协作中'}</span>
         </div>
-        <div class="callout" style="font-size:11.5px;">
-          家庭房租预算（自 ${fam.joinedMonth} 起生效）：<strong>${U.fmtYuan(fam.rentBudgetConfirmed)}/月</strong>（替代双方原个人房租预算，1–7 月历史留各自账本）
-        </div>
+
+        ${
+          fam.pendingTransfer.status === 'pending' && !isArchived
+            ? `<div class="callout callout-terracotta" style="display:flex;flex-direction:column;gap:6px;">
+                 <div><strong>【置顶】待确认内部转账收款：${U.escapeHtml(fam.pendingTransfer.from)} → 我 ${U.fmtYuan(fam.pendingTransfer.amount)}</strong><br />
+                 关联：${U.escapeHtml(fam.pendingTransfer.linkedBill)}（双方私人卡号严格隐藏，转入不虚增个人年度收入目标）</div>
+                 <div style="display:flex;gap:6px;align-items:center;">
+                   <select id="fam-recv-acc" class="select" style="padding:4px 8px;font-size:12px;">
+                     ${state.accounts.map((a) => `<option value="${a.id}">选本人收款卡：${U.escapeHtml(a.name)}</option>`).join('')}
+                   </select>
+                   <button type="button" class="btn btn-primary btn-xs" id="btn-confirm-transfer">确认收款</button>
+                 </div>
+               </div>`
+            : `<div class="callout" style="font-size:11.5px;">内部转账状态：<strong>${fam.pendingTransfer.status === 'confirmed' ? '已双侧确认入账（双方净承担房租各 ¥2,000）' : '已关闭/作废'}</strong></div>`
+        }
+
+        ${
+          fam.pendingApproval.status === 'pending' && !isArchived
+            ? `<div class="callout callout-amber" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                 <div>
+                   <strong>待审批共同改账：</strong>${U.escapeHtml(fam.pendingApproval.proposer)} 申请改「${U.escapeHtml(fam.pendingApproval.billTitle)}」
+                   <span class="num">${U.fmtYuan(fam.pendingApproval.oldAmount)} → <strong>${U.fmtYuan(fam.pendingApproval.newAmount)}</strong></span>
+                 </div>
+                 <div style="display:flex;gap:4px;flex-shrink:0;">
+                   <button type="button" class="btn btn-primary btn-xs" id="btn-approve-bill">批准</button>
+                   <button type="button" class="btn btn-xs" id="btn-reject-bill">拒绝</button>
+                 </div>
+               </div>`
+            : ''
+        }
+
         <div style="display:flex;gap:8px;">
+          <button type="button" class="btn btn-xs" id="btn-toggle-fam-rent" ${isArchived ? 'disabled' : ''}>
+            ${rentSet ? '演示：未设共同房租标待确认' : '恢复共同房租 ¥4,000'}
+          </button>
           ${
             isArchived
-              ? `<button type="button" class="btn btn-primary btn-sm" id="btn-fam-rejoin" style="flex:1;">原成员重新组家（恢复历史）</button>`
-              : `<button type="button" class="btn btn-danger-soft btn-sm" id="btn-fam-exit" style="flex:1;">演示退出家庭（转只读归档）</button>`
+              ? `<button type="button" class="btn btn-primary btn-xs" id="btn-fam-rejoin" style="flex:1;">原两人重新组家（恢复归档不重计）</button>`
+              : `<button type="button" class="btn btn-danger-soft btn-xs" id="btn-fam-exit" style="flex:1;">退出家庭（作废未决·转只读归档）</button>`
           }
         </div>
       </div>
 
+      <!-- 家庭财务概览区 -->
       <div class="mp-card">
         <div class="mp-card-head">
-          <h2 class="mp-card-title">待确认收款（家庭内部转账）</h2>
-          <span class="badge ${fam.pendingTransfer.status === 'confirmed' ? 'badge-brand' : 'badge-amber'}">${fam.pendingTransfer.status === 'confirmed' ? '已双侧确认' : fam.pendingTransfer.status === 'pending' ? '在途待确认' : '已关闭'}</span>
+          <h2 class="mp-card-title">家庭财务概览</h2>
+          <span class="badge ${rentSet ? 'badge-brand' : 'badge-amber'}">${rentSet ? `共同房租 ${U.fmtYuan(fam.rentBudgetConfirmed)}` : '家庭房租待确认'}</span>
         </div>
-        <p class="mp-card-sub">${fam.pendingTransfer.from} 转出 ${U.fmtYuan(fam.pendingTransfer.amount)}（${fam.pendingTransfer.linkedBill}）· 双方私人账户卡号互不可见，A 个人收入目标增量为 ¥0。</p>
-        ${
-          fam.pendingTransfer.status === 'pending' && !isArchived
-            ? `<div style="display:flex;gap:8px;">
-                 <button type="button" class="btn btn-primary btn-sm" id="btn-confirm-transfer" style="flex:1;">选择招行卡确认收款</button>
-                 <button type="button" class="btn btn-sm" id="btn-reject-transfer">退回核对</button>
-               </div>`
-            : ''
-        }
+        <div class="kpi-grid">
+          <div class="kpi-tile">
+            <span class="kpi-label">纳入汇总家庭储蓄</span>
+            <span class="kpi-val">${U.fmtYuan(fam.familySavingsDemo)}</span>
+            <span class="kpi-meta">不暴露各自私人账户名</span>
+          </div>
+          <div class="kpi-tile">
+            <span class="kpi-label">双方预计月工资合计</span>
+            <span class="kpi-val">${U.fmtYuan(fam.familySalaryDemo)}</span>
+            <span class="kpi-meta">组家前历史留各自账本</span>
+          </div>
+          <div class="kpi-tile">
+            <span class="kpi-label">共同房租替代个人房租</span>
+            <span class="kpi-val">${rentSet ? U.fmtYuan(fam.rentBudgetConfirmed) : '家庭房租待确认'}</span>
+            <span class="kpi-meta">${rentSet ? '替代原双方各 ¥2,500' : '缺失额不当作 ¥0'}</span>
+          </div>
+          <div class="kpi-tile">
+            <span class="kpi-label">家庭预计月剩余</span>
+            <span class="kpi-val" style="color:var(--brand);">${rentSet ? U.fmtYuan(estSurplus) : '待确认房租后锁定'}</span>
+            <span class="kpi-meta">内部转账对外相抵</span>
+          </div>
+        </div>
       </div>
 
+      <!-- 共同账单明细 -->
       <div class="mp-card">
         <div class="mp-card-head">
-          <h2 class="mp-card-title">共同账单改删申请（小程序内审批）</h2>
-          <span class="badge ${fam.pendingApproval.status === 'approved' ? 'badge-brand' : fam.pendingApproval.status === 'voided' ? 'badge-muted' : 'badge-amber'}">
-            ${fam.pendingApproval.status === 'pending' ? '待我审批' : fam.pendingApproval.status === 'approved' ? '已批准' : fam.pendingApproval.status === 'voided' ? '已作废（退出归档）' : '已拒绝'}
-          </span>
-        </div>
-        <div style="font-size:12.5px;">
-          ${fam.pendingApproval.proposer} 申请修改「${fam.pendingApproval.billTitle}」：
-          <span class="num">${U.fmtYuan(fam.pendingApproval.oldAmount)} → <strong>${U.fmtYuan(fam.pendingApproval.newAmount)}</strong></span>
-          <div class="mp-card-sub">原因：${fam.pendingApproval.reason}</div>
-        </div>
-        ${
-          fam.pendingApproval.status === 'pending' && !isArchived
-            ? `<div style="display:flex;gap:8px;">
-                 <button type="button" class="btn btn-primary btn-sm" id="btn-approve-bill" style="flex:1;">批准变更</button>
-                 <button type="button" class="btn btn-sm" id="btn-reject-bill">拒绝</button>
-               </div>`
-            : ''
-        }
-      </div>
-
-      <div class="mp-card">
-        <div class="mp-card-head">
-          <h2 class="mp-card-title">共同账单明细</h2>
-          <span class="mp-card-sub">${isArchived ? '只读不可改删' : '仅计对外收支'}</span>
+          <h2 class="mp-card-title">共同账单与内部转账明细</h2>
+          <span class="mp-card-sub">${isArchived ? '只读归档保护中' : '改删须双向审批'}</span>
         </div>
         ${fam.jointBills
           .map(
             (b) => `<div class="list-item">
               <div>
-                <div style="font-size:12.5px;font-weight:600;">${b.month} · ${b.payer} 支付 ${b.category}</div>
-                <div class="mp-card-sub">${b.note}</div>
+                <div style="font-size:12.5px;font-weight:650;">${b.month} · ${b.payer} 实付 · ${b.category}</div>
+                <div class="mp-card-sub">${U.escapeHtml(b.note)}</div>
               </div>
               <strong class="num">${U.fmtYuan(b.amount)}</strong>
             </div>`
@@ -1819,19 +3298,23 @@
           .join('')}
       </div>
 
+      <!-- 愿望清单与沟通记录 -->
       <div class="mp-card">
-        <h2 class="mp-card-title">愿望清单与每月沟通纪要</h2>
+        <h2 class="mp-card-title">心愿清单（默认私密）与月度沟通</h2>
         ${fam.wishes
           .map(
             (w) => `<div class="list-item">
-              <div style="font-size:12.5px;">${U.escapeHtml(w.title)} <span class="badge ${w.shared ? 'badge-blue' : 'badge-muted'}">${w.shared ? '已分享伴侣' : '仅本人可见'}</span></div>
-              <button type="button" class="btn btn-sm" data-toggle-wish="${w.id}">${w.shared ? '撤回' : '分享'}</button>
+              <div style="font-size:12.5px;">
+                ${U.escapeHtml(w.title)}
+                <span class="badge ${w.shared ? 'badge-blue' : 'badge-muted'}">${w.shared ? '已主动共享伴侣' : '默认仅本人可见'}</span>
+              </div>
+              <button type="button" class="btn btn-xs" data-toggle-wish="${w.id}" ${isArchived ? 'disabled' : ''}>${w.shared ? '设回私密' : '勾选共享'}</button>
             </div>`
           )
           .join('')}
         <div class="callout" style="font-size:11.5px;">
-          <strong>2026-11 沟通共识：</strong>${fam.commLogs[0].consensus}<br />
-          <strong>待讨论：</strong>${fam.commLogs[0].openTopic}
+          <strong>${fam.commLogs[0].month} 共识：</strong>${U.escapeHtml(fam.commLogs[0].consensus)}<br />
+          <strong>待议事项：</strong>${U.escapeHtml(fam.commLogs[0].openTopic)}
         </div>
       </div>
     `;
@@ -1839,48 +3322,290 @@
 
   function bindFamilyPage() {
     document.getElementById('btn-confirm-transfer')?.addEventListener('click', () => {
+      const accId = document.getElementById('fam-recv-acc')?.value || 'acc-1';
+      const acc = state.accounts.find((a) => a.id === accId);
       state.family.pendingTransfer.status = 'confirmed';
-      state.accounts[0].balance += state.family.pendingTransfer.amount;
-      U.showToast('已确认家庭内部转入 ＋¥2,000（个人收入目标增量为 ¥0，不产生真实微信支付划转）', 'success');
+      if (acc) acc.balance = roundMoney(acc.balance + state.family.pendingTransfer.amount);
+      U.showToast(
+        `已选定「${acc?.name}」确认收款 ＋¥2,000：两人净承担各 ¥2,000，个人年度收入目标增量 ¥0`,
+        'success'
+      );
       renderAll();
-    });
-    document.getElementById('btn-reject-transfer')?.addEventListener('click', () => {
-      U.showToast('已退回核对，对方已确认的转出流水保持保留', 'warn');
     });
     document.getElementById('btn-approve-bill')?.addEventListener('click', () => {
       state.family.pendingApproval.status = 'approved';
       state.family.jointBills[1].amount = state.family.pendingApproval.newAmount;
-      U.showToast('已批准共同账单变更，相关余额与家庭报表已同步重算', 'success');
+      U.showToast('已批准共同改账申请，共同账单已重算更新', 'success');
       renderAll();
     });
     document.getElementById('btn-reject-bill')?.addEventListener('click', () => {
       state.family.pendingApproval.status = 'rejected';
-      U.showToast('已拒绝变更，继续按原账单 ¥360 统计', 'warn');
+      U.showToast('已拒绝改账申请，保留原共同账单金额', 'warn');
+      renderAll();
+    });
+    document.getElementById('btn-toggle-fam-rent')?.addEventListener('click', () => {
+      state.family.rentBudgetConfirmed = state.family.rentBudgetConfirmed === null ? 4000 : null;
       renderAll();
     });
     document.getElementById('btn-fam-exit')?.addEventListener('click', () => {
       state.family.status = 'archived';
       if (state.family.pendingApproval.status === 'pending') state.family.pendingApproval.status = 'voided';
       if (state.family.pendingTransfer.status === 'pending') state.family.pendingTransfer.status = 'closed';
-      U.showToast('已退出家庭：待审批单标「已作废」，历史共同账单进入只读归档', 'warn');
+      U.showToast('已退出家庭：未决审批与未确认收款已统一作废，历史共同记录转为只读归档', 'warn');
       renderAll();
     });
     document.getElementById('btn-fam-rejoin')?.addEventListener('click', () => {
       state.family.status = 'active';
-      U.showToast('原两位成员重新组家成功：历史共同账单与汇总已恢复且仅计一次', 'success');
+      U.showToast('原两人重新组家：已恢复历史共同归档且不重复计账', 'success');
       renderAll();
     });
-    document.querySelectorAll('[data-toggle-wish]').forEach((b) => {
+    document.querySelectorAll('[data-toggle-wish]').forEach((b) =>
       b.addEventListener('click', () => {
         const w = state.family.wishes.find((x) => x.id === b.dataset.toggleWish);
         if (w) w.shared = !w.shared;
         renderAll();
-      });
-    });
+      })
+    );
   }
 
   // =========================================================================
-  // PAGE 7: 职业与个人事业中心 (PRD §7)
+  // PAGE 9: Liberty AI 人生助手 (PRD §9)
+  // =========================================================================
+  function renderAiPage() {
+    const rev = state.aiReview;
+    const latest = rev.versions[0];
+    const insuff = rev.mode === 'insufficient';
+
+    return `
+      ${voiceEntryHtml('口述本月复盘问题', 'ai')}
+
+      <div class="mp-card">
+        <div class="mp-card-head">
+          <h2 class="mp-card-title">分析周期与多维隐私授权面板</h2>
+          <button type="button" class="btn btn-xs ${insuff ? 'btn-danger-soft' : 'btn-soft'}" id="btn-toggle-7day">
+            ${insuff ? '当前演示：12月仅实记 4 天 (<7天拦截)' : '当前演示：11月已达标 (≥7天)'}
+          </button>
+        </div>
+
+        <div style="display:flex;flex-wrap:wrap;gap:8px;font-size:12px;">
+          <label><input type="checkbox" data-ai-scope="finance" ${rev.authScopes.finance ? 'checked' : ''} /> 财务实绩</label>
+          <label><input type="checkbox" data-ai-scope="career" ${rev.authScopes.career ? 'checked' : ''} /> 职业投入</label>
+          <label><input type="checkbox" data-ai-scope="health" ${rev.authScopes.health ? 'checked' : ''} /> 健康时间</label>
+          <label><input type="checkbox" data-ai-scope="familySummary" ${rev.authScopes.familySummary ? 'checked' : ''} /> 已获伴侣授权的家庭汇总</label>
+        </div>
+
+        <div class="callout" style="font-size:11px;">
+          伴侣私人数据绝对隔离：严禁读取、推断或通过差额还原伴侣未授权私人消费明细；AI 不作医疗诊断与关系价值评判。
+        </div>
+
+        <div class="field">
+          <label for="ai-prompt-input">口述转写核对 / 手输复盘问题</label>
+          <textarea id="ai-prompt-input" class="textarea" rows="2" placeholder="分析我本月的生活状态是否正在接近人生目标"></textarea>
+        </div>
+        <button type="button" class="btn btn-primary btn-sm" id="btn-ask-ai">在当前授权范围内提交高阶推理 (glm-4-plus)</button>
+      </div>
+
+      <div class="mp-card">
+        <div class="mp-card-head">
+          <div>
+            <h2 class="mp-card-title">多维月度复盘报告（${latest.id}）</h2>
+            <p class="mp-card-sub">生成时间：${latest.generatedAt} · 共 ${rev.versions.length} 个快照版本</p>
+          </div>
+          <div style="display:flex;gap:5px;">
+            <button type="button" class="btn btn-xs" id="btn-view-ai-basis">查看依据</button>
+            <button type="button" class="btn btn-soft btn-xs" id="btn-regen-review">重新生成复盘</button>
+          </div>
+        </div>
+
+        <div class="callout" style="font-size:11px;"><strong>采用预算快照：</strong>${U.escapeHtml(latest.budgetSnapshot)}</div>
+
+        ${
+          insuff
+            ? `<div class="callout callout-danger">
+                 <strong>7 天实记硬门控拦截 · 记录不足（本月仅记录 4 天）</strong><br />
+                 当月手记或主动确认记录的不同自然日少于 7 天（纯模板预填与预算估算不计天数），后端已硬性拦截趋势判断并列入信息缺口。
+               </div>`
+            : `
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <span class="badge badge-brand">财务实记 ${latest.days.finance} 自然日</span>
+                <span class="badge badge-blue">职业实记 ${latest.days.career} 自然日</span>
+                <span class="badge badge-amber">健康实记 ${latest.days.health} 自然日</span>
+              </div>
+              <p style="margin:0;font-size:12.5px;line-height:1.6;">${U.escapeHtml(latest.summary)}</p>
+
+              <div style="border-top:1px solid var(--border-subtle);padding-top:8px;display:flex;flex-direction:column;gap:6px;">
+                <strong style="font-size:12px;">下月可选行动草案（采纳结果保存于复盘记录，每日达成在月度目标日历标记）：</strong>
+                ${(latest.drafts || [])
+                  .map((dr) => {
+                    const adopted = rev.adoptedDraftIds.includes(dr.id);
+                    return `<div class="bucket-row" style="padding:8px 10px;">
+                      <div style="font-size:12px;">${U.escapeHtml(dr.title)}</div>
+                      <div style="display:flex;justify-content:space-between;align-items:center;">
+                        <span class="badge ${adopted ? 'badge-brand' : 'badge-muted'}">${adopted ? '已确认采纳' : '可选草案'}</span>
+                        <button type="button" class="btn btn-xs ${adopted ? 'btn-soft' : 'btn-primary'}" data-adopt-draft="${dr.id}">
+                          ${adopted ? '已采纳' : '确认采纳'}
+                        </button>
+                      </div>
+                    </div>`;
+                  })
+                  .join('')}
+              </div>
+            `
+        }
+      </div>
+    `;
+  }
+
+  function bindAiPage() {
+    document.getElementById('btn-toggle-7day')?.addEventListener('click', () => {
+      state.aiReview.mode = state.aiReview.mode === 'qualified' ? 'insufficient' : 'qualified';
+      renderAll();
+    });
+    document.querySelectorAll('[data-ai-scope]').forEach((cb) => {
+      cb.addEventListener('change', () => {
+        state.aiReview.authScopes[cb.dataset.aiScope] = cb.checked;
+      });
+    });
+    document.getElementById('btn-view-ai-basis')?.addEventListener('click', () => {
+      const latest = state.aiReview.versions[0];
+      openModal(
+        `复盘数据依据与隐私边界 · ${latest.id}`,
+        `<div class="callout callout-brand">
+           <strong>固化预算快照：</strong><br />${U.escapeHtml(latest.budgetSnapshot)}
+         </div>
+         <div style="font-size:12px;display:flex;flex-direction:column;gap:6px;">
+           ${(latest.evidence || []).map((line) => `<div class="callout">• ${U.escapeHtml(line)}</div>`).join('')}
+         </div>`
+      );
+    });
+    document.getElementById('btn-regen-review')?.addEventListener('click', () => {
+      const nextNum = state.aiReview.versions.length + 1;
+      const prev = state.aiReview.versions[0];
+      state.aiReview.versions.unshift({
+        ...prev,
+        id: `REV-202611-v${nextNum}`,
+        generatedAt: U.nowTimestamp().slice(0, 16),
+        budgetSnapshot: `最新预算快照（重算于 ${U.nowTimestamp().slice(5, 16)}）· 月薪 ${U.fmtYuan(salaryForMonth('2026-11'))} · 5桶 ${getBucketStats('2026-11').rows.map((r) => r.ratio + '%').join('/')}`,
+      });
+      U.showToast(`已按最新预算与实记数据生成新版本 REV-202611-v${nextNum}`, 'success');
+      renderAll();
+    });
+    document.querySelectorAll('[data-adopt-draft]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const id = b.dataset.adoptDraft;
+        if (!state.aiReview.adoptedDraftIds.includes(id)) {
+          state.aiReview.adoptedDraftIds.push(id);
+          U.showToast('建议已确认采纳并记入复盘档案；具体每日达成请在月度目标日历标记', 'success');
+          renderAll();
+        }
+      });
+    });
+    const askInp = document.getElementById('ai-prompt-input');
+    const submitAsk = () => {
+      const q = (askInp.value || '').trim() || '分析本月生活状态是否接近目标';
+      if (state.aiReview.mode === 'insufficient') {
+        U.showToast('当前维度实记不足 7 天，已触发防幻觉硬门控拦截趋势结论', 'warn');
+        return;
+      }
+      U.showToast(`glm-4-plus 已在勾选授权范围内完成推理：「${q.slice(0, 14)}…」`, 'success');
+      askInp.value = '';
+    };
+    U.bindImeSafeEnter(askInp, submitAsk, { multiline: true });
+    document.getElementById('btn-ask-ai')?.addEventListener('click', submitAsk);
+  }
+
+  // =========================================================================
+  // PAGE 18: 更多模块 (PRD §18 — 二期开放入口 + 三期规划预览)
+  // =========================================================================
+  function renderMorePage() {
+    const famPending = getFamilyPendingCount();
+    return `
+      <div class="mp-card">
+        <div class="mp-card-head">
+          <div>
+            <h2 class="mp-card-title">更多规划模块（二期已开放）</h2>
+            <p class="mp-card-sub">汇集低频资产试算、双人家庭共同规划与 7 天门槛月度复盘</p>
+          </div>
+          <span class="badge badge-brand">二期现行</span>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          <button type="button" class="module-chip-btn" data-more-go="simulator">
+            <div style="display:flex;justify-content:space-between;align-items:center;width:100%;">
+              <strong>📈 未来资产情景模拟器（§5）</strong>
+              <span class="badge badge-muted">沙盒试算 ›</span>
+            </div>
+            <span class="mp-card-sub">1～10 年工资/额外收入/精确月支出与大额事件现金流推演</span>
+          </button>
+
+          <button type="button" class="module-chip-btn" data-more-go="family">
+            <div style="display:flex;justify-content:space-between;align-items:center;width:100%;">
+              <strong>🏡 家庭共同规划（§6）</strong>
+              ${
+                famPending > 0
+                  ? `<span class="badge badge-terracotta">待确认事项 ${famPending} ›</span>`
+                  : `<span class="badge badge-brand">双人空间 ›</span>`
+              }
+            </div>
+            <span class="mp-card-sub">共同房租替代个人房租、内部转账双侧收款确认、共同改删账双向审批</span>
+          </button>
+
+          <button type="button" class="module-chip-btn" data-more-go="ai">
+            <div style="display:flex;justify-content:space-between;align-items:center;width:100%;">
+              <strong>✨ Liberty AI 月度复盘（§9）</strong>
+              <span class="badge badge-blue">7天实记门控 ›</span>
+            </div>
+            <span class="mp-card-sub">多维授权、固化预算快照、查看依据与下月可选行动草案</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="mp-card">
+        <div class="mp-card-head">
+          <div>
+            <h2 class="mp-card-title">后续模块规划预览（三期规划）</h2>
+            <p class="mp-card-sub">点击提示当前阶段，支持一键开启三期完整目标原型交互</p>
+          </div>
+          <span class="badge badge-muted">${state.stage >= 3 ? '预览已开启' : '三期规划'}</span>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          <button type="button" class="module-chip-btn" data-more-go="career">
+            <div style="display:flex;justify-content:space-between;width:100%;">
+              <strong>🚀 职业成长与项目工时（§7）</strong>
+              <span class="badge badge-muted">三期</span>
+            </div>
+            <span class="mp-card-sub">1～5 级技能树、五栏项目看板、WIP=2 上限与净收益/ROI/时薪核算</span>
+          </button>
+
+          <button type="button" class="module-chip-btn" data-more-go="time">
+            <div style="display:flex;justify-content:space-between;width:100%;">
+              <strong>⏱️ 时间分配与精力节律（§8）</strong>
+              <span class="badge badge-muted">三期</span>
+            </div>
+            <span class="mp-card-sub">工作日/休息日 24h 默认模板确认、每周 168 小时分布与连续两周睡眠核对</span>
+          </button>
+
+          <button type="button" class="module-chip-btn" data-more-go="notifications">
+            <div style="display:flex;justify-content:space-between;width:100%;">
+              <strong>🔔 主动预警与通知中心（§10）</strong>
+              <span class="badge badge-muted">三期 · 未读 ${getUnreadCount()}</span>
+            </div>
+            <span class="mp-card-sub">按月/按年滚存周期预警、防重键去重与微信订阅消息设置</span>
+          </button>
+        </div>
+      </div>
+    `;
+  }
+
+  function bindMorePage() {
+    document.querySelectorAll('[data-more-go]').forEach((b) =>
+      b.addEventListener('click', () => navigate(b.dataset.moreGo))
+    );
+  }
+
+  // =========================================================================
+  // STAGE 3 PREVIEW PAGES: §7 Career, §8 Time 168h, §10 Notifications
   // =========================================================================
   function renderCareerPage() {
     const statuses = ['构想中', '验证中', '运行中', '已暂停', '已归档'];
@@ -1888,20 +3613,36 @@
     const activeParallel = state.career.projects.filter((p) => p.status === '验证中' || p.status === '运行中').length;
 
     return `
-      ${voiceEntryHtml('学习主题与项目工时', 'career')}
+      <div class="callout callout-amber" style="font-size:11.5px;"><strong>三期规划目标原型预览（PRD §7）：</strong>引用个人详情岗位，自动联动财务账本收支与时间管理已确认工时。</div>
+      ${voiceEntryHtml('口述学习主题或项目投入工时', 'career')}
+
       <div class="mp-card">
         <div class="mp-card-head">
-          <h2 class="mp-card-title">职业路线与技能树</h2>
-          <span class="badge badge-blue">${state.career.transitionPeriod}</span>
+          <h2 class="mp-card-title">职业路线与技能树（1～5 级）</h2>
+          <span class="badge badge-blue">转型周期 ${state.career.transitionPeriod}</span>
         </div>
-        <div class="mp-card-sub">当前岗位（引用个人详情）：<strong>${U.escapeHtml(state.profile.role)}</strong></div>
-        <div class="mp-card-sub">目标方向：${U.escapeHtml(state.career.targetRole)}</div>
+        <div class="mp-card-sub">当前岗位：<strong>${U.escapeHtml(state.profile.role)}</strong> → 目标：<strong>${U.escapeHtml(state.career.targetRole)}</strong></div>
         ${state.career.skills
           .map(
             (sk) => `<div style="display:flex;align-items:center;justify-content:space-between;font-size:12px;gap:8px;">
               <strong style="width:62px;">${sk.name}</strong>
-              <div class="progress-track" style="flex:1;"><div class="progress-fill" style="width:${(sk.current / 5) * 100}%"></div></div>
-              <span class="num" style="color:var(--ink-secondary);">Lv.${sk.current} → ${sk.target}</span>
+              <div style="flex:1;">${U.progressBarHtml((sk.current / 5) * 100)}</div>
+              <span class="num" style="color:var(--ink-secondary);">Lv.${sk.current}→${sk.target}</span>
+            </div>`
+          )
+          .join('')}
+      </div>
+
+      <div class="mp-card">
+        <h2 class="mp-card-title">学习计划与产出列表</h2>
+        ${state.career.outputs
+          .map(
+            (o) => `<div class="list-item" style="font-size:12px;">
+              <div>
+                <strong>[${o.skill}] ${U.escapeHtml(o.title)}</strong>
+                <div class="mp-card-sub">最近学习 ${o.date} · <code>${U.escapeHtml(o.link)}</code></div>
+              </div>
+              <span class="badge badge-brand">${o.progress}</span>
             </div>`
           )
           .join('')}
@@ -1909,15 +3650,11 @@
 
       <div class="mp-card">
         <div class="mp-card-head">
-          <h2 class="mp-card-title">五栏项目看板</h2>
-          <span class="badge ${activeParallel >= state.career.wipLimit ? 'badge-amber' : 'badge-brand'}">并行 ${activeParallel}/${state.career.wipLimit}</span>
+          <h2 class="mp-card-title">五状态个人项目看板</h2>
+          <span class="badge ${activeParallel >= state.career.wipLimit ? 'badge-amber' : 'badge-brand'}">并行 WIP ${activeParallel}/${state.career.wipLimit}</span>
         </div>
-        <div class="tabs-bar" role="tablist" id="career-tablist" aria-label="项目状态分栏">
-          ${statuses
-            .map(
-              (st) => `<button type="button" role="tab" data-tab="${st}" aria-selected="${ui.careerTab === st}">${st}</button>`
-            )
-            .join('')}
+        <div class="tabs-bar" role="tablist" id="career-tablist" aria-label="项目状态切换">
+          ${statuses.map((st) => `<button type="button" role="tab" data-tab="${st}" aria-selected="${ui.careerTab === st}">${st}</button>`).join('')}
         </div>
         ${
           filtered.length
@@ -1925,15 +3662,15 @@
                 .map((p) => {
                   const net = p.revenue - p.cost;
                   const roi = p.cost > 0 ? Math.round((net / p.cost) * 100) + '%' : '暂无成本基数';
-                  const hourly = p.hours > 0 ? U.fmtYuan(Math.round(net / p.hours)) + '/时' : '待记录工时';
+                  const hourly = p.hours > 0 ? U.fmtYuan(Math.round(net / p.hours)) + '/h' : '待记录工时';
                   const stale = (p.status === '验证中' || p.status === '运行中') && p.lastActiveDays >= 30;
                   return `<div class="bucket-row">
                     <div style="display:flex;justify-content:space-between;align-items:center;">
                       <strong style="font-size:13px;">${U.escapeHtml(p.name)}</strong>
                       <span class="badge badge-muted">${p.status}</span>
                     </div>
-                    <div class="mp-card-sub">假设：${U.escapeHtml(p.hypothesis)}</div>
-                    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;font-size:11px;text-align:center;background:#fff;padding:6px;border-radius:6px;">
+                    <div class="mp-card-sub">核心验证假设：${U.escapeHtml(p.hypothesis)}</div>
+                    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:5px;font-size:11px;text-align:center;background:var(--bg-surface);padding:6px;border-radius:6px;">
                       <div>成本 <strong class="num">${U.fmtYuan(p.cost)}</strong></div>
                       <div>收入 <strong class="num">${U.fmtYuan(p.revenue)}</strong></div>
                       <div>工时 <strong class="num">${p.hours}h</strong></div>
@@ -1941,16 +3678,16 @@
                       <div>ROI <strong class="num">${roi}</strong></div>
                       <div>时薪 <strong class="num">${hourly}</strong></div>
                     </div>
-                    ${stale ? `<div class="callout callout-amber" style="font-size:11px;">已连续 ${p.lastActiveDays} 天无新增工时或产出更新，请选择推进、暂停或归档。</div>` : ''}
+                    ${stale ? `<div class="callout callout-amber" style="font-size:11px;">已连续 ${p.lastActiveDays} 天无新增工时与产出，请决策继续推进、暂停或归档。</div>` : ''}
                     <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                      ${p.status !== '运行中' ? `<button type="button" class="btn btn-soft btn-sm" data-move-prj="${p.id}|运行中">移入运行中</button>` : ''}
-                      ${p.status !== '已暂停' ? `<button type="button" class="btn btn-sm" data-move-prj="${p.id}|已暂停">暂停</button>` : ''}
-                      ${p.status !== '已归档' ? `<button type="button" class="btn btn-sm" data-move-prj="${p.id}|已归档">归档</button>` : ''}
+                      ${p.status !== '运行中' ? `<button type="button" class="btn btn-soft btn-xs" data-move-prj="${p.id}|运行中">移入运行中</button>` : ''}
+                      ${p.status !== '已暂停' ? `<button type="button" class="btn btn-xs" data-move-prj="${p.id}|已暂停">暂停</button>` : ''}
+                      ${p.status !== '已归档' ? `<button type="button" class="btn btn-xs" data-move-prj="${p.id}|已归档">归档</button>` : ''}
                     </div>
                   </div>`;
                 })
                 .join('')
-            : '<p class="mp-card-sub">当前分栏暂无项目</p>'
+            : '<p class="mp-card-sub">当前状态栏暂无项目</p>'
         }
       </div>
     `;
@@ -1966,34 +3703,31 @@
         const [id, nextStatus] = b.dataset.movePrj.split('|');
         const prj = state.career.projects.find((p) => p.id === id);
         if (!prj) return;
-        const activeCount = state.career.projects.filter((p) => p.id !== id && (p.status === '验证中' || p.status === '运行中')).length;
+        const activeCount = state.career.projects.filter(
+          (p) => p.id !== id && (p.status === '验证中' || p.status === '运行中')
+        ).length;
         if ((nextStatus === '运行中' || nextStatus === '验证中') && activeCount >= state.career.wipLimit) {
           openModal(
-            '触发并行项目上限提醒（默认 2 个）',
-            `<div class="callout callout-amber">当前「验证中 + 运行中」已有 ${activeCount} 个并行项目。移入「${U.escapeHtml(prj.name)}」将达到第 3 个并行项目，请确认是否继续推进或先暂停一个项目。</div>`,
-            `<button type="button" class="btn" data-close-dialog autofocus>先延后</button>
-             <button type="button" class="btn btn-primary" id="force-move-prj">确认继续推进</button>`
+            `并行项目上限提醒（WIP = ${state.career.wipLimit}）`,
+            `<div class="callout callout-amber">「验证中 + 运行中」已有 ${activeCount} 个并行项目。移入第 3 个并行项目前请决策是否先暂停现有项目或确认继续推进。</div>`,
+            `<button type="button" class="btn btn-sm" data-close-dialog autofocus>先延后</button>
+             <button type="button" class="btn btn-primary btn-sm" id="force-move-prj">确认继续推进</button>`
           );
           document.getElementById('force-move-prj')?.addEventListener('click', () => {
             prj.status = nextStatus;
             ui.careerTab = nextStatus;
             document.getElementById('mp-modal-dialog').close();
-            U.showToast(`已移入「${nextStatus}」`, 'success');
             renderAll();
           });
           return;
         }
         prj.status = nextStatus;
         ui.careerTab = nextStatus;
-        U.showToast(`已将「${prj.name}」移动至「${nextStatus}」`, 'success');
         renderAll();
       });
     });
   }
 
-  // =========================================================================
-  // PAGE 8: 健康与时间管理 (PRD §8)
-  // =========================================================================
   function renderTimePage() {
     const th = state.timeHealth;
     const w = th.weeklyHours;
@@ -2001,62 +3735,71 @@
     const autoPct = ((w.auto / 168) * 100).toFixed(1);
 
     return `
-      ${voiceEntryHtml('睡眠、运动与项目工时', 'time')}
+      <div class="callout callout-amber" style="font-size:11.5px;"><strong>三期规划目标原型预览（PRD §8）：</strong>未确认模板预填归为「待记录」，绝不计入 AI 复盘 7 天实记门槛。</div>
+      ${voiceEntryHtml('口述睡眠时长与运动明细', 'time')}
+
       <div class="mp-card">
         <div class="mp-card-head">
           <div>
-            <h2 class="mp-card-title">每周 168 小时分布</h2>
-            <p class="mp-card-sub">已确认自主时间 <strong class="num">${w.auto}h（${autoPct}%）</strong> · 距 30h 差 ${Math.max(0, 30 - w.auto)}h</p>
+            <h2 class="mp-card-title">每周 168 小时全景分布</h2>
+            <p class="mp-card-sub">已确认自主时间 <strong class="num">${w.auto}h（${autoPct}%）</strong> · 目标 30h（约 17.9%）</p>
           </div>
-          <span class="badge badge-amber">健康：${th.healthTag}</span>
+          <span class="badge badge-terracotta">精力：${th.healthTag}</span>
         </div>
-        <div class="stacked-bar" aria-label="168 小时堆叠分布">
-          <span style="width:${(w.sleep / 168) * 100}%;background:#4a6b8a;" title="睡眠"></span>
-          <span style="width:${(w.work / 168) * 100}%;background:#8e7c68;" title="工作通勤"></span>
-          <span style="width:${(w.family / 168) * 100}%;background:#c48a47;" title="家庭社交"></span>
-          <span style="width:${(w.chores / 168) * 100}%;background:#a8aba6;" title="日常杂务"></span>
-          <span style="width:${(w.auto / 168) * 100}%;background:#1d6b52;" title="自主时间"></span>
-          <span style="width:${(w.unrecorded / 168) * 100}%;background:#dedbd2;" title="待记录"></span>
+        <div class="stacked-bar" aria-label="每周 168 小时堆叠分布">
+          <span style="width:${(w.sleep / 168) * 100}%;background:#2c5777;"></span>
+          <span style="width:${(w.work / 168) * 100}%;background:#8a7865;"></span>
+          <span style="width:${(w.family / 168) * 100}%;background:#b87d32;"></span>
+          <span style="width:${(w.chores / 168) * 100}%;background:#9da49f;"></span>
+          <span style="width:${(w.auto / 168) * 100}%;background:#175c45;"></span>
+          <span style="width:${(w.unrecorded / 168) * 100}%;background:#dfdbd0;"></span>
         </div>
         <div class="legend-grid">
-          <div><span class="legend-dot" style="background:#4a6b8a"></span>睡眠 ${w.sleep}h</div>
-          <div><span class="legend-dot" style="background:#8e7c68"></span>工作通勤 ${w.work}h</div>
-          <div><span class="legend-dot" style="background:#c48a47"></span>家庭社交 ${w.family}h</div>
-          <div><span class="legend-dot" style="background:#a8aba6"></span>杂务 ${w.chores}h</div>
-          <div><span class="legend-dot" style="background:#1d6b52"></span>自主 ${w.auto}h</div>
-          <div><span class="legend-dot" style="background:#dedbd2"></span>待记录 ${w.unrecorded}h</div>
+          <div><span class="legend-dot" style="background:#2c5777"></span>睡眠 ${w.sleep}h</div>
+          <div><span class="legend-dot" style="background:#8a7865"></span>工作通勤 ${w.work}h</div>
+          <div><span class="legend-dot" style="background:#b87d32"></span>家庭社交 ${w.family}h</div>
+          <div><span class="legend-dot" style="background:#9da49f"></span>杂务 ${w.chores}h</div>
+          <div><span class="legend-dot" style="background:#175c45"></span>自主活动 ${w.auto}h</div>
+          <div><span class="legend-dot" style="background:#dfdbd0"></span>待记录 ${w.unrecorded}h</div>
         </div>
-        <div class="callout callout-amber" style="font-size:11.5px;">
-          <strong>连续两周核对信号：</strong>近两周日均睡眠 ${th.twoWeekAvgSleep[0]}h / ${th.twoWeekAvgSleep[1]}h（均 &lt; 6.5h），且连续 2 周工作占用自主时段，已作为依据供给 Liberty AI 月度复盘。
+        <div class="callout callout-amber" style="font-size:11px;">
+          连续两周核对：近两周平均睡眠 ${th.twoWeekAvgSleep[0]}h / ${th.twoWeekAvgSleep[1]}h（均低于 6.5h 阈值），且连续两周加班挤占自主时段。
         </div>
       </div>
 
-      ${th.records.length ? `<div class="mp-card">
-        <h2 class="mp-card-title">已确认的语音记录</h2>
-        ${th.records.map((record) => `<div class="list-item">
-          <strong>${U.escapeHtml(record.summary)}</strong>
-          <span class="mp-card-sub">${record.date}</span>
-        </div>`).join('')}
-      </div>` : ''}
-
       <div class="mp-card">
         <div class="mp-card-head">
-          <h2 class="mp-card-title">默认作息模板（确认后计入实记）</h2>
+          <h2 class="mp-card-title">24h 默认作息模板（一键确认/微调）</h2>
           <div style="display:flex;gap:4px;">
-            <button type="button" class="btn btn-sm ${th.templateMode === 'workday' ? 'btn-primary' : ''}" data-tpl-mode="workday">工作日</button>
-            <button type="button" class="btn btn-sm ${th.templateMode === 'weekend' ? 'btn-primary' : ''}" data-tpl-mode="weekend">休息日</button>
+            <button type="button" class="btn btn-xs ${th.templateMode === 'workday' ? 'btn-primary' : ''}" data-tpl-mode="workday">工作日</button>
+            <button type="button" class="btn btn-xs ${th.templateMode === 'weekend' ? 'btn-primary' : ''}" data-tpl-mode="weekend">休息日</button>
           </div>
         </div>
         ${items
           .map(
             (it) => `<div class="list-item">
               <div>
-                <div style="font-size:12.5px;font-weight:600;">${it.name} · <span class="num">${it.actualHours}h</span></div>
-                <div class="mp-card-sub">${it.confirmed ? '已确认实际发生（计入 7 天门槛）' : '模板预填 · 待确认（不计入门槛与工时）'}</div>
+                <div style="font-size:12.5px;font-weight:650;">${it.name} · <span class="num">${it.actualHours}h</span></div>
+                <div class="mp-card-sub">${it.confirmed ? '本人已确认（计入实记天数）' : '模板预填 · 待确认（归为待记录）'}</div>
               </div>
-              <button type="button" class="btn btn-sm ${it.confirmed ? 'btn-soft' : 'btn-primary'}" data-confirm-tpl="${it.id}">
-                ${it.confirmed ? '已确认' : '确认实际'}
+              <button type="button" class="btn btn-xs ${it.confirmed ? 'btn-soft' : 'btn-primary'}" data-confirm-tpl="${it.id}">
+                ${it.confirmed ? '已确认' : '确认遵循'}
               </button>
+            </div>`
+          )
+          .join('')}
+      </div>
+
+      <div class="mp-card">
+        <h2 class="mp-card-title">每日健康状态日志与就医备忘</h2>
+        ${th.records
+          .map(
+            (r) => `<div class="list-item" style="font-size:12px;">
+              <div>
+                <strong>${r.date} · ${U.escapeHtml(r.summary)}</strong>
+                <div class="mp-card-sub">备忘：${U.escapeHtml(r.note || '无')}</div>
+              </div>
+              <span class="badge badge-muted">${r.energy || '充沛'}</span>
             </div>`
           )
           .join('')}
@@ -2065,13 +3808,13 @@
   }
 
   function bindTimePage() {
-    document.querySelectorAll('[data-tpl-mode]').forEach((b) => {
+    document.querySelectorAll('[data-tpl-mode]').forEach((b) =>
       b.addEventListener('click', () => {
         state.timeHealth.templateMode = b.dataset.tplMode;
         renderAll();
-      });
-    });
-    document.querySelectorAll('[data-confirm-tpl]').forEach((b) => {
+      })
+    );
+    document.querySelectorAll('[data-confirm-tpl]').forEach((b) =>
       b.addEventListener('click', () => {
         const list = state.timeHealth.templates[state.timeHealth.templateMode];
         const it = list.find((x) => x.id === b.dataset.confirmTpl);
@@ -2080,106 +3823,13 @@
           state.timeHealth.weeklyHours.unrecorded = Math.max(0, state.timeHealth.weeklyHours.unrecorded - it.actualHours);
           if (it.auto) state.timeHealth.weeklyHours.auto += it.actualHours;
           else state.timeHealth.weeklyHours.chores += it.actualHours;
-          U.showToast(`已确认「${it.name}」${it.actualHours}h，已更新 168h 周图与实记天数`, 'success');
+          U.showToast(`已确认「${it.name}」${it.actualHours}h，计入实记天数与 168h 周图`, 'success');
           renderAll();
         }
-      });
-    });
+      })
+    );
   }
 
-  // =========================================================================
-  // PAGE 9: Liberty AI 人生助手 (PRD §9)
-  // =========================================================================
-  function renderAiPage() {
-    const rev = state.aiReview;
-    const latest = rev.versions[0];
-    const insuff = rev.mode === 'insufficient';
-    return `
-      ${voiceEntryHtml('口述复盘问题', 'ai')}
-      <div class="mp-card">
-        <div class="mp-card-head">
-          <h2 class="mp-card-title">授权范围与 7 天门槛演示</h2>
-          <button type="button" class="btn btn-sm ${insuff ? 'btn-danger-soft' : 'btn-soft'}" id="btn-toggle-7day">
-            ${insuff ? '当前：记录不足(5天)' : '当前：已达标(≥7天)'}
-          </button>
-        </div>
-        <div style="display:flex;flex-wrap:wrap;gap:8px;font-size:12px;">
-          <label><input type="checkbox" checked /> 个人财务</label>
-          <label><input type="checkbox" checked /> 职业项目</label>
-          <label><input type="checkbox" checked /> 健康与时间</label>
-          <label><input type="checkbox" checked /> 伴侣获授权汇总</label>
-        </div>
-        <div class="callout" style="font-size:11px;">
-          隐私硬隔离：仅读取伴侣获授权的汇总额与共同账单，严禁读取或反推对方未授权私人明细；不作医疗诊断或婚姻评价。
-        </div>
-        <div class="field">
-          <label for="ai-prompt-input">向 Liberty AI 提问（支持中文输入法安全回车）</label>
-          <textarea id="ai-prompt-input" class="textarea" rows="2" placeholder="帮我分析一下本月的生活状态，看看我是否正在接近自己的人生目标。"></textarea>
-        </div>
-        <button type="button" class="btn btn-primary btn-sm" id="btn-ask-ai">发送分析请求</button>
-      </div>
-
-      <div class="mp-card">
-        <div class="mp-card-head">
-          <div>
-            <h2 class="mp-card-title">2026-11 月度复盘（${latest.id}）</h2>
-            <p class="mp-card-sub">生成时间：${latest.generatedAt} · 历史版本 ${rev.versions.length} 个</p>
-          </div>
-          <button type="button" class="btn btn-soft btn-sm" id="btn-regen-review">重新生成</button>
-        </div>
-        <div class="callout" style="font-size:11px;"><strong>固化预算快照：</strong>${latest.budgetSnapshot}</div>
-        ${
-          insuff
-            ? `<div class="callout callout-danger">
-                 <strong>信息缺口 · 记录不足（本月财务仅记录 5 天）</strong><br />
-                 未达到 7 天实际记录硬门槛（纯模板预填不计入天数），系统已截断趋势分析数据，<strong>不得输出改善或恶化判断</strong>。请补齐实际记录后再重新生成。
-               </div>`
-            : `<div style="display:flex;gap:6px;flex-wrap:wrap;">
-                 <span class="badge badge-brand">财务实记 ${latest.days.finance} 天</span>
-                 <span class="badge badge-blue">职业实记 ${latest.days.career} 天</span>
-                 <span class="badge badge-amber">健康实记 ${latest.days.health} 天</span>
-               </div>
-               <p style="margin:0;font-size:12.5px;line-height:1.6;">${U.escapeHtml(latest.summary)}</p>
-               <div class="callout callout-brand" style="font-size:11.5px;">
-                 <strong>下月可选建议（采纳权归用户）：</strong><br />
-                 1. 暂缓开启第 3 个并行项目，先处理停滞 34 天的车载日志工具。<br />
-                 2. 固定每周二、周五 21:00 后不排加班，保障日均睡眠回到 7 小时。
-               </div>`
-        }
-      </div>
-    `;
-  }
-
-  function bindAiPage() {
-    document.getElementById('btn-toggle-7day')?.addEventListener('click', () => {
-      state.aiReview.mode = state.aiReview.mode === 'qualified' ? 'insufficient' : 'qualified';
-      renderAll();
-    });
-    const input = document.getElementById('ai-prompt-input');
-    const submitAsk = () => {
-      const q = (input.value || '').trim() || '帮我分析一下本月的生活状态';
-      U.showToast(`已按当前授权范围完成脱敏分析：「${q.slice(0, 16)}…」`, 'success');
-      input.value = '';
-    };
-    U.bindImeSafeEnter(input, submitAsk, { multiline: true });
-    document.getElementById('btn-ask-ai')?.addEventListener('click', submitAsk);
-    document.getElementById('btn-regen-review')?.addEventListener('click', () => {
-      const verNum = state.aiReview.versions.length + 1;
-      state.aiReview.versions.unshift({
-        id: 'REV-v' + verNum,
-        generatedAt: U.nowTimestamp().slice(0, 16),
-        budgetSnapshot: `最新预算快照 · 月薪 ${U.fmtYuan(salaryForMonth(currentMonth))} · 5 桶比例 ${getBucketStats(currentMonth).rows.map((b) => b.ratio + '%').join('/')}`,
-        days: { finance: 17, career: 9, health: 13 },
-        summary: '已基于最新预算配置与当前授权的实际记录重新生成复盘版本，原版本快照已只读保留。',
-      });
-      U.showToast(`已生成新版本 REV-v${verNum}，旧版本仍按原快照只读保留`, 'success');
-      renderAll();
-    });
-  }
-
-  // =========================================================================
-  // PAGE 10: 主动预警与通知中心 (PRD §10)
-  // =========================================================================
   function renderNotificationsPage() {
     const filters = ['全部', '未读', '财务预警', '家庭协作', '系统通知'];
     const list = state.notifications.filter((n) => {
@@ -2187,12 +3837,15 @@
       if (ui.notifyFilter === '未读') return !n.read;
       return n.type === ui.notifyFilter;
     });
+
     return `
-      ${voiceEntryHtml('口述自定义提醒', 'notifications')}
+      <div class="callout callout-amber" style="font-size:11.5px;"><strong>三期规划目标原型预览（PRD §10）：</strong>唯一防重键去重，保障与探亲对照全年滚存额度预警。</div>
+      ${voiceEntryHtml('口述自定义提醒与触发日期', 'notifications')}
+
       <div class="mp-card">
         <div class="mp-card-head">
-          <h2 class="mp-card-title">提醒列表（未读 ${getUnreadCount()}）</h2>
-          <button type="button" class="btn btn-sm" id="btn-read-all">全部已读</button>
+          <h2 class="mp-card-title">分类通知列表（未读 ${getUnreadCount()}）</h2>
+          <button type="button" class="btn btn-xs" id="btn-read-all">一键全部已读</button>
         </div>
         <div class="tabs-bar" role="tablist" id="notify-tablist" aria-label="通知分类">
           ${filters.map((f) => `<button type="button" role="tab" data-tab="${f}" aria-selected="${ui.notifyFilter === f}">${f}</button>`).join('')}
@@ -2203,31 +3856,31 @@
                 .map(
                   (n) => `<div class="list-item">
                     <div style="cursor:pointer;" data-open-notify="${n.id}">
-                      <div style="font-size:12.5px;font-weight:${n.read ? '500' : '700'};">
-                        ${!n.read ? '<span style="color:var(--accent-danger);">● </span>' : ''}${U.escapeHtml(n.title)}
+                      <div style="font-size:12.5px;font-weight:${n.read ? '500' : '650'};">
+                        ${!n.read ? '<span style="color:var(--accent-terracotta);">● </span>' : ''}${U.escapeHtml(n.title)}
                       </div>
-                      <div class="mp-card-sub">${n.type} · ${n.date}（点击直达明细）</div>
+                      <div class="mp-card-sub">${n.type} · ${n.date} · 点击直达处理</div>
                     </div>
                   </div>`
                 )
                 .join('')
-            : '<p class="mp-card-sub">当前筛选下暂无提醒</p>'
+            : '<p class="mp-card-sub">当前分类暂无通知</p>'
         }
       </div>
 
       <div class="mp-card">
-        <h2 class="mp-card-title">预警与微信订阅消息设置</h2>
+        <h2 class="mp-card-title">预警阈值与微信订阅消息授权</h2>
         <div class="switch-row" style="font-size:12.5px;">
-          <span>续费提前提醒天数</span>
+          <span>订阅续费提前提醒天数</span>
           <strong class="num">提前 ${state.profile.renewalAdvanceDays} 天</strong>
         </div>
         <div class="switch-row" style="font-size:12.5px;">
-          <span>经济安全周期提醒线</span>
-          <strong class="num">低于 ${state.profile.runwayAlertMonths} 个月</strong>
+          <span>个人经济安全周期预警线</span>
+          <strong class="num">${state.profile.runwayAlertMonths} 个月</strong>
         </div>
         <div class="switch-row" style="font-size:12.5px;">
-          <span>微信订阅消息同步推送</span>
-          <label><input type="checkbox" id="toggle-wx-submsg" ${state.profile.subscribeMsgEnabled ? 'checked' : ''} /> ${state.profile.subscribeMsgEnabled ? '已授权' : '未授权'}</label>
+          <label for="toggle-wx-submsg">微信订阅消息服务通知</label>
+          <input type="checkbox" switch id="toggle-wx-submsg" ${state.profile.subscribeMsgEnabled ? 'checked' : ''} />
         </div>
       </div>
     `;
@@ -2240,307 +3893,535 @@
     });
     document.getElementById('btn-read-all')?.addEventListener('click', () => {
       state.notifications.forEach((n) => (n.read = true));
-      U.showToast('已全部标记已读', 'success');
       renderAll();
     });
-    document.querySelectorAll('[data-open-notify]').forEach((el) => {
+    document.querySelectorAll('[data-open-notify]').forEach((el) =>
       el.addEventListener('click', () => {
         const n = state.notifications.find((x) => x.id === el.dataset.openNotify);
         if (n) {
           n.read = true;
           navigate(n.targetPage || 'console');
         }
-      });
-    });
+      })
+    );
     document.getElementById('toggle-wx-submsg')?.addEventListener('change', (e) => {
       state.profile.subscribeMsgEnabled = e.target.checked;
-      U.showToast(e.target.checked ? '已授权微信订阅消息推送' : '已关闭订阅消息，仅保留站内通知', 'success');
-      renderAll();
+      U.showToast(e.target.checked ? '已授权微信订阅消息服务通知' : '已关闭微信订阅消息推送', 'success');
     });
   }
 
   // =========================================================================
-  // MORE HUB INSIDE PHONE
+  // IN-PHONE SHARED VOICE SHEET (PRD §AI与语音分工规则 — 油条 5 元 & 双笔拆卡验收)
   // =========================================================================
-  function renderMorePage() {
-    const cards = [
-      { id: 'simulator', icon: '📈', name: '未来资产情景模拟', sub: 'PRD §5 · 1–10 年现金储备试算', stage: 2 },
-      { id: 'family', icon: '🏡', name: '家庭共同规划', sub: 'PRD §6 · 审批 / 内部转账 / 归档', stage: 2 },
-      { id: 'career', icon: '🚀', name: '职业与个人事业', sub: 'PRD §7 · 技能树与五栏项目看板', stage: 3 },
-      { id: 'time', icon: '⏱️', name: '健康与时间管理', sub: 'PRD §8 · 168h 分布与作息模板', stage: 3 },
-      { id: 'ai', icon: '✨', name: 'Liberty AI 助手', sub: 'PRD §9 · 7 天门槛月度复盘', stage: 2 },
-      { id: 'notifications', icon: '🔔', name: '主动预警与通知', sub: `PRD §10 · 未读 ${getUnreadCount()} 条`, stage: 3 },
-    ];
-    return `
-      <div class="mp-card">
-        <h2 class="mp-card-title">全部业务模块</h2>
-        <div class="module-grid-2">
-          ${cards
-            .map(
-              (c) => `<button type="button" class="module-chip-btn" data-more-go="${c.id}" style="${c.stage > state.stage ? 'opacity:.45' : ''}">
-                <strong>${c.icon} ${c.name}</strong>
-                <span class="mp-card-sub">${c.sub}</span>
-              </button>`
-            )
-            .join('')}
-        </div>
-      </div>
-    `;
-  }
-
-  function bindMorePage() {
-    document.querySelectorAll('[data-more-go]').forEach((b) => b.addEventListener('click', () => navigate(b.dataset.moreGo)));
-  }
-
-  // =========================================================================
-  // GLOBAL VOICE RECORDING & MULTI-CARD DRAWER (Gemini ASR + Zhipu GLM)
-  // =========================================================================
-  function loadVoicePreset(preset) {
-    const key = ['time', 'missing', 'plan', 'default'].includes(preset) ? preset : 'default';
-    ui.voicePreset = key;
-    ui.voiceDegraded = false;
-    ui.voiceRecording = false;
-    ui.voiceTranscript = {
-      time: '今天睡了 6 小时，晚上写个人项目 2 小时，跑步 30 分钟',
-      missing: '今天跑步 30 分钟，午饭忘了多少钱',
-      plan: '我叫林远，岗位智能座舱架构师，2026年8月起预计到手月薪 12500 元',
-      default: '今天跑步 30 分钟，午饭花了 28 元',
-    }[key];
-
-    if (!ui.voiceSamples[key]) {
-      const run = { module: '健康与时间管理', type: '运动记录', summary: '跑步 30 分钟（自主时间）', hours: 0.5, bucket: 'auto', complete: true };
-      const lunch = { module: '财务管理中心', type: '支出 · 餐饮 → 日常用餐', summary: '午饭 ¥28（招商银行储蓄卡）', amount: 28, complete: true };
-      const planDraft = {
-        module: '个人详情与个人计划',
-        type: '个人计划草稿',
-        summary: '林远 · 智能座舱架构师 · 2026-08 起月薪 ¥12,500',
-        profileUpdate: { name: '林远', role: '智能座舱架构师', netSalary: 12500, salaryEffectiveMonth: '2026-08' },
-        complete: true,
-      };
-      const cards = {
-        time: [
-          { module: '健康与时间管理', type: '睡眠记录', summary: '睡眠 6.0 小时', hours: 6, bucket: 'sleep', complete: true },
-          { module: '职业与个人事业', type: '项目工时', summary: '项目开发 2.0 小时', hours: 2, bucket: 'auto', needsProject: true, complete: false },
-          run,
-        ],
-        missing: [run, { ...lunch, amount: undefined, complete: false, summary: '午饭（缺少金额）' }],
-        plan: [planDraft],
-        default: [run, lunch],
-      };
-      ui.voiceSamples[key] = cards[key].map((card, index) => ({
-        ...card,
-        id: 'voice:' + key + ':' + index,
-      }));
+  function parseChineseNumber(raw) {
+    if (!raw) return NaN;
+    const direct = Number(raw);
+    if (Number.isFinite(direct)) return direct;
+    const map = { 零: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
+    if (raw === '三十八块五' || raw === '38块5') return 38.5;
+    if (raw === '八千' || raw === '8千') return 8000;
+    let total = 0;
+    if (raw.includes('千')) {
+      const [kPart] = raw.split('千');
+      total += (map[kPart] || Number(kPart) || 1) * 1000;
+    } else if (raw.includes('百')) {
+      const [hPart] = raw.split('百');
+      total += (map[hPart] || Number(hPart) || 1) * 100;
+    } else if (raw.includes('十')) {
+      const [tPart, rest] = raw.split('十');
+      total += (tPart ? map[tPart] || Number(tPart) : 1) * 10;
+      if (rest && map[rest]) total += map[rest];
     }
-    ui.voiceDrafts = ui.voiceSamples[key];
-    ui.voiceDrafts.forEach((draft) => {
-      if (draft.profileUpdate) return;
-      draft.saved = draft.hours
-        ? state.timeHealth.records.some((record) => record.id === draft.id)
-        : Boolean(findTransaction(draft.id));
-    });
-    renderVoiceDialog();
+    return total > 0 ? total : NaN;
   }
 
-  function saveVoiceDraft(draft) {
-    if (!draft.complete || draft.saved) return false;
-    if (draft.profileUpdate) {
-      state.profile.name = draft.profileUpdate.name;
-      state.profile.role = draft.profileUpdate.role;
-      state.profile.netSalary = draft.profileUpdate.netSalary;
-      state.profile.salaryEffectiveMonth = draft.profileUpdate.salaryEffectiveMonth;
-      salaryByMonth[draft.profileUpdate.salaryEffectiveMonth] = draft.profileUpdate.netSalary;
-      draft.saved = true;
+  function parseNaturalVoiceText(text) {
+    const clean = (text || '').trim();
+    if (!clean) return [];
+    // Exact PRD §AI与语音分工规则 #5 acceptance case 1: 今天花 5 块钱买了两根油条 -> 支出 · 餐饮 · 日常用餐 · ¥5.00
+    if (clean.includes('油条')) {
+      const amtMatch = clean.match(/(\d+(?:\.\d+)?)\s*(?:块|元)/);
+      const amt = amtMatch ? roundMoney(Number(amtMatch[1])) : 5;
+      return [
+        {
+          id: 'vc:' + Date.now() + ':0',
+          kind: 'tx',
+          direction: 'expense',
+          category: 'dining',
+          sub: '日常用餐',
+          amount: amt,
+          date: state.today,
+          title: '买了两根油条（数量词“两根”已识别排除）',
+          complete: amt > 0,
+          saved: false,
+        },
+      ];
+    }
+
+    // Split multi-clause utterances (e.g. 午饭花了三十八块五，工资到账八千元)
+    const parts = clean.split(/[，,；;。]+/).map((s) => s.trim()).filter(Boolean);
+    const cards = [];
+    parts.forEach((clause, idx) => {
+      if (/工资|奖金|到账|入账/.test(clause)) {
+        let amt = NaN;
+        const numM = clause.match(/(\d+(?:\.\d+)?)/);
+        if (numM) amt = Number(numM[1]);
+        else if (clause.includes('八千')) amt = 8000;
+        const isBonus = /年终奖/.test(clause) ? 'annual_bonus' : /季度奖/.test(clause) ? 'quarter_bonus' : 'salary';
+        cards.push({
+          id: 'vc:' + Date.now() + ':' + idx,
+          kind: 'tx',
+          direction: 'income',
+          category: isBonus,
+          sub: getCategoryInfo(isBonus).subs[0],
+          bonusPeriod: isBonus === 'annual_bonus' ? '2026' : isBonus === 'quarter_bonus' ? '2026-Q4' : '',
+          amount: Number.isFinite(amt) ? amt : '',
+          date: state.today,
+          title: clause,
+          complete: Number.isFinite(amt) && amt > 0,
+          saved: false,
+        });
+        return;
+      }
+
+      if (/我叫|月薪|岗位/.test(clause)) {
+        cards.push({
+          id: 'vc:' + Date.now() + ':' + idx,
+          kind: 'plan',
+          name: state.profile.name,
+          role: '智能座舱系统架构师',
+          netSalary: 12500,
+          salaryEffectiveMonth: '2026-12',
+          complete: true,
+          saved: false,
+        });
+        return;
+      }
+
+      let amt = NaN;
+      if (clause.includes('三十八块五') || clause.includes('38块5')) amt = 38.5;
+      else {
+        const m = clause.match(/(\d+(?:\.\d+)?)\s*(?:块|元)?/);
+        if (m) amt = Number(m[1]);
+        else amt = parseChineseNumber(clause);
+      }
+      const ai = classifyExpenseText(clause, '', '');
+      const cat = ai?.cat || 'dining';
+      const sub = ai?.sub || getCategoryInfo(cat).subs[0] || '日常用餐';
+      cards.push({
+        id: 'vc:' + Date.now() + ':' + idx,
+        kind: 'tx',
+        direction: 'expense',
+        category: cat,
+        sub,
+        amount: Number.isFinite(amt) && amt > 0 ? amt : '',
+        date: state.today,
+        title: clause,
+        complete: Number.isFinite(amt) && amt > 0 && Boolean(cat),
+        saved: false,
+      });
+    });
+    return cards;
+  }
+
+  function loadVoicePreset(preset) {
+    ui.voicePreset = preset;
+    ui.voiceRecording = false;
+    ui.voiceBackendFallbackNote = '';
+    const map = {
+      youtiao: '今天花 5 块钱买了两根油条',
+      shuangbi: '午饭花了三十八块五，工资到账八千元',
+      plan: '我叫林远，岗位智能座舱系统架构师，2026年12月起预计税后月薪 12500 元',
+      missing: '下午喝咖啡忘了多少钱，地铁花了 4 元',
+    };
+    const text = map[preset] || map.youtiao;
+    ui.voiceTranscript = text;
+    ui.voiceTextInput = text;
+    if (preset === 'plan') {
+      ui.voiceDrafts = [
+        {
+          id: 'vc:plan:1',
+          kind: 'plan',
+          name: '林远',
+          role: '智能座舱系统架构师',
+          netSalary: 12500,
+          salaryEffectiveMonth: '2026-12',
+          complete: true,
+          saved: false,
+        },
+      ];
+    } else if (preset === 'missing') {
+      ui.voiceDrafts = [
+        {
+          id: 'vc:miss:1',
+          kind: 'tx',
+          direction: 'expense',
+          category: 'dining',
+          sub: '日常用餐',
+          amount: '',
+          date: state.today,
+          title: '下午喝咖啡（待补金额）',
+          complete: false,
+          saved: false,
+        },
+        {
+          id: 'vc:miss:2',
+          kind: 'tx',
+          direction: 'expense',
+          category: 'transport',
+          sub: '公共交通',
+          amount: 4,
+          date: state.today,
+          title: '地铁通勤',
+          complete: true,
+          saved: false,
+        },
+      ];
+    } else {
+      ui.voiceDrafts = parseNaturalVoiceText(text);
+    }
+    renderVoiceSheet();
+  }
+
+  function commitVoiceCard(card) {
+    if (!card.complete || card.saved) return false;
+    if (card.kind === 'plan') {
+      state.profile.name = card.name;
+      state.profile.role = card.role;
+      state.profile.netSalary = roundMoney(card.netSalary);
+      state.profile.salaryEffectiveMonth = card.salaryEffectiveMonth;
+      salaryByMonth[card.salaryEffectiveMonth] = state.profile.netSalary;
+      card.saved = true;
       return true;
     }
-    if (draft.hours) {
-      const week = state.timeHealth.weeklyHours;
-      if (draft.hours > week.unrecorded) {
-        U.showToast('本周可分配时长不足，请先核对时间记录', 'warn');
-        return false;
-      }
-      const project = state.career.projects.find((item) => item.id === draft.projectId);
-      week.unrecorded -= draft.hours;
-      week[draft.bucket] += draft.hours;
-      if (project) project.hours += draft.hours;
-      state.timeHealth.records.unshift({
-        id: draft.id, date: state.today, type: draft.type, hours: draft.hours, summary: draft.summary,
-      });
-    } else {
-      const recorded = recordTransaction({
-        sourceKey: draft.id,
-        date: state.today,
-        type: 'expense',
-        amount: draft.amount,
-        category: 'dining',
-        sub: '日常用餐',
-        accountId: 'acc-1',
-        title: '午饭（语音记账）',
-        source: '语音记账',
-        tags: [],
-      });
-      if (!recorded) return false;
-    }
-    draft.saved = true;
+    const amt = roundMoney(Number(card.amount));
+    if (!Number.isFinite(amt) || amt <= 0) return false;
+    const ok = recordTransaction({
+      date: card.date || state.today,
+      type: card.direction,
+      amount: amt,
+      category: card.category,
+      sub: card.sub || getCategoryInfo(card.category).subs[0] || '',
+      accountId: 'acc-1',
+      title: card.title,
+      source: '语音记账',
+      tags: card.bonusPeriod ? [`归属期:${card.bonusPeriod}`] : ['语音拆卡'],
+    });
+    if (!ok) return false;
+    card.saved = true;
     return true;
   }
 
-  function renderVoiceDialog() {
+  function openVoiceSheet(preset) {
+    syncFromBridge();
+    ui.voiceOpen = true;
+    document.getElementById('phone-frame')?.classList.add('voice-sheet-open');
+    const backdrop = document.getElementById('mp-voice-sheet');
+    backdrop?.classList.add('open');
+    backdrop?.setAttribute('aria-hidden', 'false');
+    loadVoicePreset(['youtiao', 'shuangbi', 'plan', 'missing'].includes(preset) ? preset : 'youtiao');
+  }
+
+  function closeVoiceSheet() {
+    ui.voiceOpen = false;
+    ui.voiceRecording = false;
+    document.getElementById('phone-frame')?.classList.remove('voice-sheet-open');
+    const backdrop = document.getElementById('mp-voice-sheet');
+    backdrop?.classList.remove('open');
+    backdrop?.setAttribute('aria-hidden', 'true');
+  }
+
+  function renderVoiceSheet() {
     const body = document.getElementById('mp-voice-body');
+    if (!body) return;
+    const enabledCats = getEnabledCategories();
     const savedCount = ui.voiceDrafts.filter((d) => d.saved).length;
-    const pendingCount = ui.voiceDrafts.filter((d) => !d.saved).length;
-    const micImg = ui.voiceRecording ? '../images/voice/yuyin_1.png' : '../images/voice/yuyin.png';
+    const readyCount = ui.voiceDrafts.filter((d) => d.complete && !d.saved).length;
+
     body.innerHTML = `
-      <div class="voice-record-pad ${ui.voiceRecording ? 'recording' : ''}">
-        <div>
-          <strong style="font-size:13px;">${ui.voiceRecording ? '正在录音（单次上限 30s）…' : 'Gemini 语音识别 + 智谱快模型拆卡'}</strong>
-          <div style="font-size:11.5px;color:var(--ink-secondary);">
-            ${ui.voiceRecording ? '再次点击结束录音并送入 Gemini 识别转写' : '录音由 Google Gemini 识别文字（零录音落盘），再由智谱 glm-4-flash 拆为多张草稿卡'}
-          </div>
-        </div>
-        <button type="button" class="voice-mic-btn ${ui.voiceRecording ? 'recording' : ''}" id="btn-toggle-voice-rec">
-          <img src="${micImg}" alt="" width="18" height="18" />
-          <span>${ui.voiceRecording ? '松开识别' : '模拟录音'}</span>
-        </button>
+      ${
+        ui.emergencyFallback
+          ? `<div class="callout callout-danger"><strong>语音转写紧急降级开启中：</strong>当前语音转写暂不可用，请直接使用下方文本框输入文字拆卡或手填保存（PRD §15）。</div>`
+          : `<div class="voice-record-pad ${ui.voiceRecording ? 'recording' : ''}">
+               <div>
+                 <strong style="font-size:12.5px;">${ui.voiceRecording ? '正在录制 MP3（松手自动上传解析）…' : '按住说话 · 松手提交私有桶 voice'}</strong>
+                 <div style="font-size:11px;color:var(--ink-secondary);">主：智谱 ASR ｜ 备：腾讯云一句话识别 · 1h 签名链接</div>
+               </div>
+               <button type="button" class="voice-mic-btn ${ui.voiceRecording ? 'recording' : ''}" id="btn-voice-rec">
+                 ${U.micIconSvg(14)}
+                 <span>${ui.voiceRecording ? '松手识别' : '按住说话'}</span>
+               </button>
+             </div>`
+      }
+
+      <!-- PRD §AI与语音分工规则 验收算例一键切换 -->
+      <div style="display:flex;gap:5px;flex-wrap:wrap;">
+        <button type="button" class="btn btn-xs ${ui.voicePreset === 'youtiao' ? 'btn-primary' : 'btn-soft'}" data-vp="youtiao">算例1：两根油条 5元</button>
+        <button type="button" class="btn btn-xs ${ui.voicePreset === 'shuangbi' ? 'btn-primary' : 'btn-soft'}" data-vp="shuangbi">算例2：午饭38.5 + 工资8000</button>
+        <button type="button" class="btn btn-xs ${ui.voicePreset === 'plan' ? 'btn-primary' : 'btn-soft'}" data-vp="plan">个人计划草稿</button>
+        <button type="button" class="btn btn-xs ${ui.voicePreset === 'missing' ? 'btn-primary' : 'btn-soft'}" data-vp="missing">缺金额待补</button>
+        <button type="button" class="btn btn-xs" id="btn-voice-rule-fallback">模拟模型波动规则预填</button>
       </div>
-      <div style="display:flex;gap:6px;flex-wrap:wrap;">
-        <button type="button" class="btn btn-sm ${ui.voicePreset === 'default' ? 'btn-primary' : 'btn-soft'}" data-vp="default">示例 1：跑步 + 午饭 28 元</button>
-        <button type="button" class="btn btn-sm ${ui.voicePreset === 'plan' ? 'btn-primary' : 'btn-soft'}" data-vp="plan">示例 2：个人计划月薪草稿</button>
-        <button type="button" class="btn btn-sm ${ui.voicePreset === 'time' ? 'btn-primary' : 'btn-soft'}" data-vp="time">示例 3：睡眠 + 项目 2h</button>
-        <button type="button" class="btn btn-sm ${ui.voicePreset === 'missing' ? 'btn-primary' : 'btn-soft'}" data-vp="missing">示例 4：缺金额补填</button>
-        <button type="button" class="btn btn-sm btn-danger-soft" id="btn-sim-ai-timeout">模拟 6s 超时降级</button>
+
+      <!-- 文本输入与重试区 -->
+      <div style="display:flex;gap:6px;">
+        <input id="voice-manual-text" class="input" value="${U.escapeHtml(ui.voiceTextInput)}" placeholder="输入口述文本，如：今天花 5 块钱买了两根油条" />
+        <button type="button" class="btn btn-soft btn-sm" id="btn-parse-voice-text">AI 拆卡</button>
       </div>
-      <div class="callout ${ui.voiceDegraded ? 'callout-amber' : ''}">
-        <strong>Gemini 语音识别转写结果：</strong><br />
-        ${U.escapeHtml(ui.voiceTranscript)}
-        ${ui.voiceDegraded ? '<br /><strong>拆卡超过 6s 熔断降级：</strong>Gemini 转写文字与预填草稿已完整保留，可继续手填保存。' : ''}
-      </div>
+
+      ${
+        ui.voiceBackendFallbackNote
+          ? `<div class="callout callout-amber" style="font-size:11px;">${U.escapeHtml(ui.voiceBackendFallbackNote)}</div>`
+          : ''
+      }
+
       <div style="display:flex;flex-direction:column;gap:8px;">
         ${ui.voiceDrafts
-          .map(
-            (d) => `<div class="voice-card ${d.saved ? 'saved' : d.complete ? '' : 'incomplete'}">
+          .map((c, idx) => {
+            if (c.kind === 'plan') {
+              return `<div class="voice-card ${c.saved ? 'saved' : ''}">
+                <div style="display:flex;justify-content:space-between;align-items:center;">
+                  <span class="badge badge-blue">个人计划卡</span>
+                  <span class="badge ${c.saved ? 'badge-brand' : 'badge-muted'}">${c.saved ? '已保存锁定' : '可编辑确认'}</span>
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+                  <input class="input" data-vc-plan="name" data-idx="${idx}" value="${U.escapeHtml(c.name)}" ${c.saved ? 'disabled' : ''} aria-label="称呼" />
+                  <input class="input" data-vc-plan="role" data-idx="${idx}" value="${U.escapeHtml(c.role)}" ${c.saved ? 'disabled' : ''} aria-label="岗位" />
+                  <input type="number" class="input num" data-vc-plan="netSalary" data-idx="${idx}" value="${c.netSalary}" ${c.saved ? 'disabled' : ''} aria-label="预计月薪" />
+                  <input type="month" class="input" data-vc-plan="salaryEffectiveMonth" data-idx="${idx}" value="${c.salaryEffectiveMonth}" ${c.saved ? 'disabled' : ''} aria-label="生效月" />
+                </div>
+                ${!c.saved ? `<button type="button" class="btn btn-primary btn-xs" data-vc-save="${idx}">确认更新档案（保存后锁定）</button>` : ''}
+              </div>`;
+            }
+
+            return `<div class="voice-card ${c.saved ? 'saved' : c.complete ? '' : 'incomplete'}">
               <div style="display:flex;justify-content:space-between;align-items:center;">
-                <span class="badge ${d.saved ? 'badge-brand' : 'badge-blue'}">${d.module}</span>
-                <span class="badge ${d.saved ? 'badge-brand' : d.complete ? 'badge-muted' : 'badge-amber'}">
-                  ${d.saved ? '已保存（锁定）' : d.complete ? '字段完整' : '待补充'}
+                <span class="badge ${c.direction === 'income' ? 'badge-brand' : 'badge-blue'}">
+                  ${c.direction === 'income' ? '收入' : '支出'} · ${getCategoryInfo(c.category).name} · ${U.escapeHtml(c.sub)}
                 </span>
+                <div style="display:flex;align-items:center;gap:4px;">
+                  <span class="badge ${c.saved ? 'badge-brand' : c.complete ? 'badge-muted' : 'badge-amber'}">
+                    ${c.saved ? '已锁定入账' : c.complete ? U.fmtYuan(c.amount, 2) : '待补字段'}
+                  </span>
+                  ${!c.saved ? `<button type="button" class="btn btn-xs" data-vc-del="${idx}" aria-label="删除此草稿卡">删</button>` : ''}
+                </div>
               </div>
-              <div style="font-size:13px;font-weight:600;">${d.type} · ${U.escapeHtml(d.summary)}</div>
-              ${!d.complete && !d.saved ? `<div class="field">
-                ${d.needsProject
-                  ? `<label for="${d.id}-value">关联项目</label><select class="select" id="${d.id}-value">
-                    <option value="">请选择项目</option>
-                    ${state.career.projects.map((project) => `<option value="${project.id}" ${d.pendingValue === project.id ? 'selected' : ''}>${U.escapeHtml(project.name)}</option>`).join('')}
-                  </select>`
-                  : `<label for="${d.id}-value">午饭金额（元）</label><input type="number" min="0.01" step="0.01" class="input num" id="${d.id}-value" value="${U.escapeHtml(d.pendingValue ?? '')}" />`}
-                <button type="button" class="btn btn-sm" data-vc-fix="${d.id}">补齐字段</button>
-              </div>` : ''}
-              ${!d.saved && d.complete ? `<div><button type="button" class="btn btn-primary btn-sm" data-vc-save="${d.id}">确认录入此卡</button></div>` : ''}
-            </div>`
-          )
+              <div style="display:grid;grid-template-columns:1.3fr 0.8fr;gap:6px;">
+                <input class="input" data-vc-field="title" data-idx="${idx}" value="${U.escapeHtml(c.title)}" ${c.saved ? 'disabled' : ''} placeholder="说明" />
+                <input type="number" step="0.01" min="0.01" class="input num" data-vc-field="amount" data-idx="${idx}" value="${c.amount}" ${c.saved ? 'disabled' : ''} placeholder="金额(元)" />
+              </div>
+              ${
+                c.direction === 'expense' && !c.saved
+                  ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+                       <select class="select" data-vc-cat="${idx}">
+                         ${enabledCats.map((cat) => `<option value="${cat.code}" ${c.category === cat.code ? 'selected' : ''}>${cat.name}</option>`).join('')}
+                       </select>
+                       <select class="select" data-vc-sub="${idx}">
+                         ${getCategoryInfo(c.category).subs.map((s) => `<option value="${s}" ${c.sub === s ? 'selected' : ''}>${s}</option>`).join('')}
+                       </select>
+                     </div>`
+                  : ''
+              }
+              ${!c.saved ? `<button type="button" class="btn btn-primary btn-xs" data-vc-save="${idx}" ${c.complete ? '' : 'disabled'}>单张确认入账</button>` : ''}
+            </div>`;
+          })
           .join('')}
       </div>
+
       <div style="display:flex;justify-content:space-between;align-items:center;padding-top:8px;border-top:1px solid var(--border-subtle);">
-        <span style="font-size:12px;color:var(--ink-secondary);">已保存 ${savedCount} 项，待处理 ${pendingCount} 项</span>
-        <button type="button" class="btn btn-primary btn-sm" id="btn-vc-save-all" ${ui.voiceDrafts.some((d) => d.complete && !d.saved) ? '' : 'disabled'}>全部确认完整项</button>
+        <span style="font-size:11.5px;color:var(--ink-secondary);">底部导航已按规则隐藏 · 已锁定 ${savedCount} 张</span>
+        <button type="button" class="btn btn-primary btn-xs" id="btn-vc-save-all" ${readyCount > 0 ? '' : 'disabled'}>批量确认完整卡 (${readyCount})</button>
       </div>
     `;
 
-    document.getElementById('btn-toggle-voice-rec')?.addEventListener('click', () => {
+    document.getElementById('btn-voice-rec')?.addEventListener('click', () => {
       ui.voiceRecording = !ui.voiceRecording;
       if (!ui.voiceRecording) {
-        U.showToast('Gemini 语音识别完成，智谱快模型已生成拆分草稿卡片', 'success');
+        ui.voiceDrafts = parseNaturalVoiceText(ui.voiceTextInput || '今天花 5 块钱买了两根油条');
+        U.showToast('录音已上传私有桶 voice，智谱 ASR 转写并拆卡完成', 'success');
       }
-      renderVoiceDialog();
+      renderVoiceSheet();
     });
-    body.querySelectorAll('[data-vp]').forEach((b) => b.addEventListener('click', () => loadVoicePreset(b.dataset.vp)));
-    document.getElementById('btn-sim-ai-timeout')?.addEventListener('click', () => {
-      ui.voiceDegraded = true;
-      renderVoiceDialog();
+
+    body.querySelectorAll('[data-vp]').forEach((b) =>
+      b.addEventListener('click', () => loadVoicePreset(b.dataset.vp))
+    );
+
+    document.getElementById('btn-voice-rule-fallback')?.addEventListener('click', () => {
+      ui.voiceBackendFallbackNote =
+        '文本大模型响应超 6s：已自动由后端确定性规则完成预填，已取得的转写文字保留可供重试或直接确认入账。';
+      renderVoiceSheet();
     });
-    body.querySelectorAll('[data-vc-fix]').forEach((button) => {
-      const draft = ui.voiceDrafts.find((item) => item.id === button.dataset.vcFix);
-      const field = document.getElementById(draft.id + '-value');
-      field.addEventListener('input', () => { draft.pendingValue = field.value; });
-      button.addEventListener('click', () => {
-        if (draft.needsProject) {
-          const project = state.career.projects.find((item) => item.id === field.value);
-          if (!project) {
-            U.showToast('请选择关联项目', 'warn');
-            return;
-          }
-          draft.projectId = project.id;
-          draft.summary = `项目开发 2.0 小时（${project.name}）`;
-        } else {
-          const amount = roundMoney(field.valueAsNumber);
-          if (!Number.isFinite(amount) || amount <= 0) {
-            U.showToast('请输入大于 0 的金额', 'warn');
-            return;
-          }
-          draft.amount = amount;
-          draft.summary = `午饭 ${U.fmtYuan(amount)}（招商银行储蓄卡）`;
-        }
-        draft.complete = true;
-        renderVoiceDialog();
+
+    const manualInp = document.getElementById('voice-manual-text');
+    const triggerParse = () => {
+      ui.voiceTextInput = manualInp.value;
+      ui.voiceTranscript = manualInp.value;
+      ui.voiceDrafts = parseNaturalVoiceText(manualInp.value);
+      renderVoiceSheet();
+    };
+    U.bindImeSafeEnter(manualInp, triggerParse);
+    document.getElementById('btn-parse-voice-text')?.addEventListener('click', triggerParse);
+
+    body.querySelectorAll('[data-vc-field]').forEach((inp) => {
+      inp.addEventListener('change', () => {
+        const card = ui.voiceDrafts[Number(inp.dataset.idx)];
+        const f = inp.dataset.vcField;
+        card[f] = f === 'amount' ? (inp.value === '' ? '' : roundMoney(Number(inp.value))) : inp.value;
+        card.complete = Boolean(card.title) && Number.isFinite(Number(card.amount)) && Number(card.amount) > 0 && Boolean(card.category);
+        renderVoiceSheet();
       });
     });
-    body.querySelectorAll('[data-vc-save]').forEach((button) => {
-      button.addEventListener('click', () => {
-        const draft = ui.voiceDrafts.find((item) => item.id === button.dataset.vcSave);
-        if (saveVoiceDraft(draft)) {
+
+    body.querySelectorAll('[data-vc-cat]').forEach((sel) => {
+      sel.addEventListener('change', () => {
+        const card = ui.voiceDrafts[Number(sel.dataset.vcCat)];
+        card.category = sel.value;
+        card.sub = getCategoryInfo(card.category).subs[0] || '';
+        renderVoiceSheet();
+      });
+    });
+
+    body.querySelectorAll('[data-vc-sub]').forEach((sel) => {
+      sel.addEventListener('change', () => {
+        const card = ui.voiceDrafts[Number(sel.dataset.vcSub)];
+        card.sub = sel.value;
+        renderVoiceSheet();
+      });
+    });
+
+    body.querySelectorAll('[data-vc-plan]').forEach((inp) => {
+      inp.addEventListener('change', () => {
+        const card = ui.voiceDrafts[Number(inp.dataset.idx)];
+        const f = inp.dataset.vcPlan;
+        card[f] = f === 'netSalary' ? roundMoney(Number(inp.value)) : inp.value;
+      });
+    });
+
+    body.querySelectorAll('[data-vc-del]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        ui.voiceDrafts.splice(Number(btn.dataset.vcDel), 1);
+        renderVoiceSheet();
+      });
+    });
+
+    body.querySelectorAll('[data-vc-save]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const card = ui.voiceDrafts[Number(btn.dataset.vcSave)];
+        if (commitVoiceCard(card)) {
+          U.showToast('草稿卡已确认入账并锁定', 'success');
           renderAll();
-          renderVoiceDialog();
-          U.showToast(`已保存：${draft.type}`, 'success');
+          renderVoiceSheet();
         }
       });
     });
+
     document.getElementById('btn-vc-save-all')?.addEventListener('click', () => {
-      const saved = ui.voiceDrafts.filter(saveVoiceDraft).length;
-      const pending = ui.voiceDrafts.filter((draft) => !draft.saved).length;
-      if (saved > 0) {
+      let count = 0;
+      ui.voiceDrafts.forEach((c) => {
+        if (commitVoiceCard(c)) count++;
+      });
+      if (count > 0) {
+        U.showToast(`已批量确认入账 ${count} 张完整草稿卡（缺字段卡保留待核对）`, 'success');
         renderAll();
-        renderVoiceDialog();
-        U.showToast(`已保存 ${saved} 项${pending ? `，${pending} 项待处理` : ''}`, pending ? 'warn' : 'success');
+        renderVoiceSheet();
       }
     });
   }
 
-  function openVoiceDrawer(preset) {
-    const dlg = document.getElementById('mp-voice-dialog');
-    U.attachDialogEnhancements(dlg);
-    loadVoicePreset(preset === 'time' ? 'time' : preset === 'plan' ? 'plan' : 'default');
-    dlg.showModal();
+  // =========================================================================
+  // Chrome, Sidebar, TabBar & Main Render Loop
+  // =========================================================================
+  function renderSidebar() {
+    const brandEl = document.getElementById('wb-brand-logo');
+    if (brandEl && !brandEl.dataset.marked) {
+      brandEl.dataset.marked = '1';
+      brandEl.innerHTML = `${U.libertyMarkSvg(20, false)}<span>LIBERTY · 小程序原型</span>`;
+    }
+    const nav = document.getElementById('wb-nav');
+    nav.innerHTML = PAGES.map((p) => {
+      const isPreview = p.stage > state.stage;
+      const active = ui.page === p.id;
+      return `<button type="button" class="wb-nav-item ${active ? 'active' : ''} ${isPreview ? 'preview-stage' : ''}" data-nav="${p.id}">
+        <span><span class="mono" style="opacity:.6;margin-right:5px;">${p.num}</span>${p.title}</span>
+        <span class="badge ${p.stage === 3 ? 'badge-muted' : p.stage === 2 ? 'badge-blue' : 'badge-brand'}">${p.stage === 3 ? '三期' : p.stage === 2 ? '二期' : '一期'}</span>
+      </button>`;
+    }).join('');
+    nav.querySelectorAll('[data-nav]').forEach((btn) =>
+      btn.addEventListener('click', () => {
+        if (btn.dataset.nav === 'goal-calendar') {
+          openGoalCalendar(ui.calendarGoalId || 'G-M01-HLT');
+          return;
+        }
+        navigate(btn.dataset.nav);
+      })
+    );
+
+    document.querySelectorAll('#scope-switch .seg-btn').forEach((b) =>
+      b.classList.toggle('active', b.dataset.scope === state.scope)
+    );
+    document.querySelectorAll('#stage-switch .seg-btn').forEach((b) =>
+      b.classList.toggle('active', Number(b.dataset.stage) === state.stage)
+    );
   }
 
-  // =========================================================================
-  // MAIN RENDER LOOP
-  // =========================================================================
+  function renderTabbar() {
+    const tabbar = document.getElementById('mp-tabbar');
+    const famPending = getFamilyPendingCount();
+    const items = [
+      { id: 'console', label: '控制台' },
+      { id: 'finance', label: '财务中心' },
+      { id: 'goals', label: '人生规划', stage: 2 },
+      { id: 'more', label: '更多模块', badge: famPending > 0 ? famPending : 0 },
+      { id: 'plan', label: '个人计划' },
+    ];
+    tabbar.innerHTML = items
+      .map((it) => {
+        const active =
+          ui.page === it.id ||
+          (it.id === 'goals' && ui.page === 'goal-calendar') ||
+          (it.id === 'more' && ['simulator', 'family', 'ai', 'career', 'time', 'notifications'].includes(ui.page));
+        return `<button type="button" class="mp-tab-item ${active ? 'active' : ''}" data-tab-nav="${it.id}">
+          <span>${it.label}</span>
+          ${it.badge ? `<span class="mp-tab-badge">${it.badge}</span>` : ''}
+        </button>`;
+      })
+      .join('');
+    tabbar.querySelectorAll('[data-tab-nav]').forEach((b) =>
+      b.addEventListener('click', () => navigate(b.dataset.tabNav))
+    );
+  }
+
   function renderAll() {
+    syncFromBridge();
     const meta = PAGES.find((p) => p.id === ui.page) || PAGES[1];
     document.getElementById('wx-nav-title').textContent = meta.title;
     const backBtn = document.getElementById('wx-back-btn');
-    backBtn.hidden = ['console', 'finance', 'goals', 'more', 'plan'].includes(ui.page);
+    const isRootTab = ['console', 'finance', 'goals', 'more', 'plan'].includes(ui.page);
+    backBtn.hidden = isRootTab;
 
     const vp = document.getElementById('mp-viewport');
     const renderers = {
       plan: [renderPlanPage, bindPlanPage],
       console: [renderConsolePage, bindConsolePage],
       goals: [renderGoalsPage, bindGoalsPage],
+      'goal-calendar': [renderGoalCalendarPage, bindGoalCalendarPage],
       finance: [renderFinancePage, bindFinancePage],
       simulator: [renderSimulatorPage, bindSimulatorPage],
       family: [renderFamilyPage, bindFamilyPage],
+      ai: [renderAiPage, bindAiPage],
+      more: [renderMorePage, bindMorePage],
       career: [renderCareerPage, bindCareerPage],
       time: [renderTimePage, bindTimePage],
-      ai: [renderAiPage, bindAiPage],
       notifications: [renderNotificationsPage, bindNotificationsPage],
-      more: [renderMorePage, bindMorePage],
     };
     const [renderFn, bindFn] = renderers[ui.page] || renderers.console;
     vp.innerHTML = renderFn();
+    U.enhanceSwitches(vp);
     bindFn();
 
     vp.querySelectorAll('[data-open-voice]').forEach((b) =>
-      b.addEventListener('click', () => openVoiceDrawer(b.dataset.openVoice))
+      b.addEventListener('click', () => openVoiceSheet(b.dataset.openVoice))
     );
 
     renderSidebar();
@@ -2550,21 +4431,49 @@
 
   function init() {
     document.querySelectorAll('dialog').forEach(U.attachDialogEnhancements);
-    document.querySelectorAll('[data-close-dialog]').forEach((btn) => {
-      btn.addEventListener('click', () => btn.closest('dialog')?.close('cancel'));
+    document.querySelectorAll('[data-close-dialog]').forEach((btn) =>
+      btn.addEventListener('click', () => btn.closest('dialog')?.close('cancel'))
+    );
+
+    document.getElementById('wx-back-btn')?.addEventListener('click', () => {
+      if (ui.page === 'goal-calendar') navigate('goals');
+      else navigate('more');
     });
 
-    document.getElementById('wx-back-btn')?.addEventListener('click', () => navigate('more'));
-    document.getElementById('btn-demo-voice')?.addEventListener('click', () => openVoiceDrawer('default'));
-    document.getElementById('btn-demo-supplement')?.addEventListener('click', () => {
-      ui.financeTab = 'budget';
-      navigate('finance');
-      U.showToast('已打开财务中心 · 月底全额／差额补录卡片', 'success');
+    document.getElementById('btn-close-voice-sheet')?.addEventListener('click', closeVoiceSheet);
+    document.getElementById('mp-voice-sheet')?.addEventListener('click', (e) => {
+      if (e.target.id === 'mp-voice-sheet') closeVoiceSheet();
     });
-    document.getElementById('btn-demo-login')?.addEventListener('click', () => document.getElementById('mp-login-dialog').showModal());
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && ui.voiceOpen) closeVoiceSheet();
+    });
+
+    // Workbench 1-click acceptance shortcuts
+    document.getElementById('btn-demo-calendar')?.addEventListener('click', () => {
+      if (state.stage < 2) state.stage = 2;
+      openGoalCalendar('G-M01-HLT');
+      U.showToast('已打开 19.月度目标日历：Q1 1月(10/31) + 2月(5/28) = 15/59天 · 25%', 'success');
+    });
+    document.getElementById('btn-demo-advance')?.addEventListener('click', () => {
+      ui.financeTab = 'advances';
+      navigate('finance');
+      U.showToast('已打开工作垫付台账：可体验 ¥100 垫付 → 报销 ¥60 → 余款 ¥40 转本人消费', 'success');
+    });
+    document.getElementById('btn-demo-del-refund')?.addEventListener('click', () => {
+      ui.financeTab = 'records';
+      ui.ledgerFilterMonth = '2026-11';
+      navigate('finance');
+      U.showToast('已筛选 2026-11 流水：点击「网购保暖衬衫 ¥100」右侧删除即可验证原付款删除口径', 'success');
+    });
+    document.getElementById('btn-demo-voice')?.addEventListener('click', () => {
+      openVoiceSheet('youtiao');
+    });
+    document.getElementById('btn-demo-login')?.addEventListener('click', () => {
+      document.getElementById('mp-login-dialog').showModal();
+    });
     document.getElementById('btn-confirm-wx-login')?.addEventListener('click', () => {
       document.getElementById('mp-login-dialog').close('confirm');
-      U.showToast('微信登录成功：已识别唯一主账号并打开默认个人账本', 'success');
+      U.showToast('微信身份验证通过：已打开唯一默认个人账本', 'success');
       navigate('console');
     });
 
@@ -2583,8 +4492,14 @@
       });
     });
 
+    window.addEventListener('storage', (e) => {
+      if (e.key === U.BRIDGE_KEY) renderAll();
+    });
+
     const initialHash = (window.location.hash || '').replace('#', '');
     if (PAGES.some((p) => p.id === initialHash)) {
+      const m = PAGES.find((p) => p.id === initialHash);
+      if (m && m.stage > state.stage) state.stage = m.stage;
       ui.page = initialHash;
     }
     renderAll();

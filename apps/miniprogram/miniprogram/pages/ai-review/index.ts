@@ -222,7 +222,7 @@ Page({
           title: draft.title,
         },
       });
-      wx.showToast({ title: '已采纳并加入行动清单', icon: 'success' });
+      wx.showToast({ title: '已采纳并保存在复盘记录中（日常达成请在月度目标日历标记）', icon: 'none' });
       await this.loadReviews();
     } catch (err) {
       wx.showToast({ title: err instanceof Error ? err.message : '采纳失败', icon: 'none' });

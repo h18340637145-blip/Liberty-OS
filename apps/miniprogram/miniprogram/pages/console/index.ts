@@ -28,7 +28,11 @@ interface ConsoleApiPayload {
   };
   goalSummary?: {
     activeGoalCount: number;
-    pendingActionCount: number;
+    monthlyGoalCount?: number;
+    monthlyAchievedDays?: number;
+    monthlyPlannedDays?: number;
+    monthlyProgressPercent?: number | null;
+    pendingActionCount?: number;
   };
 }
 
@@ -59,7 +63,8 @@ Page({
     familySurplusYuan: '--',
     familyRentPendingConfirm: false,
     activeGoalCount: 0,
-    pendingActionCount: 0,
+    monthlyGoalCount: 0,
+    monthlyCalendarSummaryText: '点击查看目标树',
 
     announcementTitle: '',
     totalSavingsYuan: '0.00',
@@ -99,6 +104,13 @@ Page({
       }
       const data = await requestApi<ConsoleApiPayload>({ path: '/console' });
       const hasFam = Boolean(data.familyContext?.hasActiveFamily);
+      const monthlyPlanned = data.goalSummary?.monthlyPlannedDays ?? 0;
+      const monthlyAchieved = data.goalSummary?.monthlyAchievedDays ?? 0;
+      const monthlyPct = data.goalSummary?.monthlyProgressPercent;
+      const monthlyCalendarSummaryText =
+        monthlyPlanned > 0 && monthlyPct !== null && monthlyPct !== undefined
+          ? `本月日历 ${monthlyAchieved}/${monthlyPlanned} 天 · ${monthlyPct}%`
+          : '待拆解本月目标日历';
       this.setData({
         currentMonth: data.currentMonth,
         hasActiveFamily: hasFam,
@@ -107,7 +119,8 @@ Page({
         familyPendingTransferCount: data.familyContext?.pendingIncomingTransferCount ?? 0,
         familyPendingChangeCount: data.familyContext?.pendingChangeApprovalCount ?? 0,
         activeGoalCount: data.goalSummary?.activeGoalCount ?? 0,
-        pendingActionCount: data.goalSummary?.pendingActionCount ?? 0,
+        monthlyGoalCount: data.goalSummary?.monthlyGoalCount ?? 0,
+        monthlyCalendarSummaryText,
         announcementTitle: data.announcement?.title ?? '',
         totalSavingsYuan: centsToYuanText(data.totalSavingsCents),
         pendingInitialCount: data.pendingInitialAccountCount,

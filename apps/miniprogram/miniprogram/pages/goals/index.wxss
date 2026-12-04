@@ -75,27 +75,65 @@
   flex: 1;
 }
 
+.switch-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16rpx;
+  padding: 18rpx 20rpx;
+  background: var(--bg-subtle);
+  border-radius: 14rpx;
+  margin-bottom: 20rpx;
+}
+
+.switch-title {
+  font-size: 26rpx;
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.switch-desc {
+  font-size: 21rpx;
+  color: var(--ink-muted);
+  margin-top: 4rpx;
+}
+
 .goal-item {
   padding: 20rpx 0;
   border-bottom: 1rpx solid #e2dfd5;
 }
 
+.goal-item:last-child {
+  border-bottom: none;
+}
+
 .goal-lv-annual {
-  padding-left: 16rpx;
+  padding-left: 14rpx;
 }
 
 .goal-lv-quarterly {
-  padding-left: 32rpx;
+  padding-left: 28rpx;
 }
 
 .goal-lv-monthly {
-  padding-left: 48rpx;
+  margin-left: 36rpx;
+  margin-top: 12rpx;
+  margin-bottom: 12rpx;
+  padding: 20rpx;
+  background: #f6f4ee;
+  border: 1rpx solid #dcd8cc;
+  border-radius: 18rpx;
 }
 
 .goal-head {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
+  gap: 12rpx;
+}
+
+.goal-head-left {
+  flex: 1;
 }
 
 .goal-name {
@@ -104,15 +142,20 @@
   margin-top: 8rpx;
 }
 
+.goal-pct-col {
+  text-align: right;
+  white-space: nowrap;
+}
+
 .goal-pct {
   font-size: 32rpx;
   font-weight: 700;
-  color: #1d6b52;
+  color: #175c45;
 }
 
 .prog-track {
   height: 12rpx;
-  background: #eeece4;
+  background: #e6e3d9;
   border-radius: 999rpx;
   overflow: hidden;
   margin: 12rpx 0 10rpx;
@@ -130,56 +173,81 @@
 .goal-meta {
   display: flex;
   justify-content: space-between;
+  align-items: center;
   font-size: 23rpx;
   color: #5a625c;
+  gap: 12rpx;
+}
+
+.muted-meta {
+  color: var(--ink-muted);
+}
+
+.goal-ops {
+  display: flex;
+  gap: 18rpx;
+  white-space: nowrap;
+}
+
+.goal-op-link {
+  color: #175c45;
+  font-weight: 600;
 }
 
 .goal-del {
-  color: #b85d3b;
+  color: #a84d2d;
+}
+
+.amount-box {
+  margin-top: 12rpx;
+  padding: 14rpx 16rpx;
+  background: #f2ece0;
+  border-radius: 12rpx;
+}
+
+.amount-box-top {
+  display: flex;
+  justify-content: space-between;
+  font-size: 22rpx;
+  font-weight: 600;
+  color: #5b4832;
+}
+
+.amount-pct {
+  color: #175c45;
+}
+
+.amount-nums {
+  font-size: 22rpx;
+  color: #515b54;
+  margin-top: 4rpx;
+}
+
+.amount-track {
+  height: 8rpx;
+  background: #e3dac8;
+  border-radius: 999rpx;
+  overflow: hidden;
+  margin-top: 8rpx;
+}
+
+.amount-fill {
+  width: 100%;
+  height: 100%;
+  background: #8c6239;
+  border-radius: 999rpx;
+  transform-origin: left center;
+  transition: transform 240ms var(--ease-out);
 }
 
 .goal-dates {
   font-size: 21rpx;
   color: #88908a;
-  margin-top: 4rpx;
+  margin-top: 6rpx;
 }
 
 .ml-8 {
   margin-left: 8rpx;
-}
-
-.action-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 14rpx;
-  padding: 18rpx 0;
-  border-bottom: 1rpx solid #e2dfd5;
-}
-
-.action-body {
-  flex: 1;
-}
-
-.action-title {
-  font-size: 28rpx;
-  font-weight: 600;
-}
-
-.action-done {
-  text-decoration: line-through;
-  color: #88908a;
-}
-
-.action-crumb {
-  font-size: 22rpx;
-  color: #1d6b52;
-  margin-top: 4rpx;
-}
-
-.action-date {
-  font-size: 22rpx;
-  color: #88908a;
-  margin-top: 2rpx;
 }
 
 .vision-line {
@@ -192,4 +260,27 @@
   color: #88908a;
   font-size: 25rpx;
   padding: 16rpx 0;
+}
+
+.modal-mask {
+  position: fixed;
+  inset: 0;
+  background: rgba(21, 28, 23, 0.45);
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 40rpx;
+}
+
+.modal-box {
+  width: 100%;
+  margin-bottom: 0;
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 16rpx;
+  margin-top: 16rpx;
 }

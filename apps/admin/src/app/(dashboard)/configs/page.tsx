@@ -1,6 +1,10 @@
 'use client';
 
-import type { BudgetBucketCode } from '@liberty/shared';
+import {
+  DEFAULT_EXPENSE_CATEGORY_CODE,
+  WORK_ADVANCE_CATEGORIES,
+  type BudgetBucketCode,
+} from '@liberty/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { HighRiskConfirmDialog } from '@/components/HighRiskConfirmDialog';
@@ -199,14 +203,30 @@ export default function ConfigsGovernancePage() {
         </div>
       </section>
 
+      {disabledCodes.includes(DEFAULT_EXPENSE_CATEGORY_CODE) ? (
+        <div
+          role="status"
+          className="rounded-xl border border-[#ebc9bc] bg-[#faeae3] px-4 py-3 text-xs font-medium text-[#a84d2d]"
+        >
+          提示：您当前勾选了停用普通支出默认分类「餐饮 (dining)」。发布后，小程序新建普通支出将不再自动选中餐饮，并提示用户手动选择其他可用支出分类。
+        </div>
+      ) : null}
+
       <ResponsiveDataTable
         caption="10 项标准支出细分类字典、二级子类与软启停表"
         rowKey={(r) => r.code}
         rowHeader={{
           header: '主分类名称 (代码)',
           render: (r) => (
-            <span className="text-xs font-semibold">
-              {r.name} <code className="font-mono text-[#5b645e]">({r.code})</code>
+            <span className="inline-flex flex-wrap items-center gap-1.5 text-xs font-semibold">
+              <span>
+                {r.name} <code className="font-mono text-[#5b645e]">({r.code})</code>
+              </span>
+              {r.code === DEFAULT_EXPENSE_CATEGORY_CODE ? (
+                <span className="rounded-full bg-[#e5f1ec] px-2 py-0.5 text-[11px] font-semibold text-[#1d6b52]">
+                  普通支出默认分类
+                </span>
+              ) : null}
             </span>
           ),
         }}
@@ -261,6 +281,27 @@ export default function ConfigsGovernancePage() {
         ]}
         rows={data?.categories ?? []}
       />
+
+      <section className="rounded-2xl border border-[#e1ded4] bg-[#fdfcf9] p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold text-[#18201b]">
+            工作垫付专用 4 分类（独立于个人支出 10 分类，待结额不计个人预算）
+          </h2>
+          <span className="rounded-full bg-[#f0ede5] px-2.5 py-0.5 text-xs text-[#5b645e]">
+            剩余转本人消费时须改选上方 10 项普通支出分类
+          </span>
+        </div>
+        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {WORK_ADVANCE_CATEGORIES.map((adv) => (
+            <div key={adv.code} className="rounded-xl border border-[#e1ded4] bg-[#f5f4ef] px-3.5 py-2.5">
+              <div className="text-xs font-semibold text-[#18201b]">
+                {adv.name} <code className="font-mono text-[#5b645e]">({adv.code})</code>
+              </div>
+              <div className="mt-1 text-[11px] text-[#5b645e]">{adv.examples}</div>
+            </div>
+          ))}
+        </div>
+      </section>
 
       <section className="rounded-2xl border border-[#e1ded4] bg-[#fdfcf9] p-6">
         <h2 className="text-base font-semibold">一至三期全局业务阈值参数（随配置版本统一快照）</h2>

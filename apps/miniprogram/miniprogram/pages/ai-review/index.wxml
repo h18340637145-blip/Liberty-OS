@@ -34,7 +34,7 @@
 
       <view class="scope-row" data-key="scopeCareer" bindtap="onToggleScope">
         <checkbox checked="{{scopeCareer}}" color="#1D6B52" />
-        <text class="scope-name">职业成长与目标行动</text>
+        <text class="scope-name">职业成长与月度目标日历</text>
         <text class="pill {{liveDays.career >= minRecordedDays ? 'pill-sage' : 'pill-warn'}} tabular-num">
           已记 {{liveDays.career}}/{{minRecordedDays}} 天
         </text>
