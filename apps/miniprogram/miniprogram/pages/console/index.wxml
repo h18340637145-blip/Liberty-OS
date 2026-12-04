@@ -1,7 +1,13 @@
 <view class="page-shell">
-  <view wx:if="{{announcementTitle}}" class="ann-bar">
+  <view wx:if="{{announcementTitle}}" class="ann-bar" bindtap="onGoNotifications">
     <text class="pill pill-sage">公告</text>
     <text class="ann-text">{{announcementTitle}}</text>
+    <text wx:if="{{unreadNotificationCount > 0}}" class="pill pill-warn tabular-num">{{unreadNotificationCount}} 未读</text>
+  </view>
+
+  <view wx:if="{{!announcementTitle && unreadNotificationCount > 0}}" class="lump-todo-bar" bindtap="onGoNotifications">
+    <text class="pill pill-warn tabular-num">{{unreadNotificationCount}} 条预警</text>
+    <text class="lump-todo-text">主动预警与通知中心有未读提醒，点击查看并直达处理 →</text>
   </view>
 
   <view

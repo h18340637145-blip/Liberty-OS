@@ -129,6 +129,13 @@
         </view>
       </view>
 
+      <view wx:if="{{txKind === 'regular' && (currentCategoryCode === 'startup' || currentCategoryCode === 'learning' || currentCategoryCode === 'side_income') && projectOptions.length > 1}}" class="field-row">
+        <view class="field-label">关联个人事业项目（自动计入项目成本或收入 ROI）</view>
+        <picker range="{{projectOptions}}" range-key="name" value="{{selectedProjectIdx}}" bindchange="onProjectChange">
+          <view class="field-input">{{projectOptions[selectedProjectIdx].name}}</view>
+        </picker>
+      </view>
+
       <view wx:if="{{direction === 'expense' && txKind === 'regular'}}" class="sub-toggle-row">
         <view class="sub-check" bindtap="onToggleSubscription">
           <checkbox checked="{{isSubscription}}" color="#1D6B52" />
@@ -378,9 +385,68 @@
 
       <view wx:if="{{importJobId}}" class="import-preview">
         <view class="preview-head tabular-num">
-          探测编码：{{importDetectedEncoding}} ｜ 可入账 {{importReadyCount}} 笔 · 重复跳过 {{importDupCount}} 笔
+          探测编码：{{importDetectedEncoding}} ｜ 可入账 {{importReadyCount}} 笔（已勾 {{importSelectedCount}} 笔）· 重复单号跳过 {{importDupCount}} 笔
         </view>
-        <view class="btn-primary mt-12" bindtap="onConfirmImport">确认导入 {{importReadyCount}} 笔有效记录</view>
+
+        <view wx:if="{{importPaymentMappings.length > 0}}" class="pm-map-box">
+          <view class="field-label">按账单支付方式映射入账账户</view>
+          <view wx:for="{{importPaymentMappings}}" wx:key="paymentMethod" class="pm-map-row">
+            <text class="pm-label">{{item.paymentMethod}}</text>
+            <picker range="{{accounts}}" range-key="name" value="{{item.accountIdx}}" data-index="{{index}}" bindchange="onImportPaymentAccountChange">
+              <view class="pill pill-sage">{{accounts[item.accountIdx].name || '默认账户'}} ▾</view>
+            </picker>
+          </view>
+        </view>
+
+        <view wx:if="{{hasActiveLumpSum}}" class="sub-check mt-12" bindtap="onToggleImportDeductLumpSum">
+          <checkbox checked="{{importDeductLumpSum}}" color="#1D6B52" />
+          <text class="tabular-num">同步冲减归属月月底补录余款（已含在补录内）</text>
+        </view>
+
+        <view class="imp-row-list">
+          <view
+            wx:for="{{importPreviewRows}}"
+            wx:key="id"
+            class="imp-row {{item.rowStatus !== 'ready' ? 'imp-row-muted' : ''}}"
+            data-index="{{index}}"
+            bindtap="onToggleImportRow"
+          >
+            <checkbox wx:if="{{item.rowStatus === 'ready'}}" checked="{{item.selected}}" color="#1D6B52" />
+            <view class="imp-row-main">
+              <view class="imp-row-top">
+                <text class="imp-row-title">{{item.titleText}}</text>
+                <text class="tabular-num {{item.direction === 'income' ? 'amt-inc' : ''}}">
+                  {{item.direction === 'income' ? '+' : '-'}}¥{{item.amountYuan}}
+                </text>
+              </view>
+              <view class="imp-row-meta tabular-num">
+                {{item.occurredOn}} · {{item.paymentMethod}} · {{item.rowStatus === 'ready' ? item.suggestedCategoryLabel : (item.rowStatus === 'duplicate' ? '同单号已导跳过' : '已忽略状态')}}
+              </view>
+              <view wx:if="{{item.candidateHint}}" class="pill pill-warn mt-8">{{item.candidateHint}}（默认取消防重）</view>
+            </view>
+          </view>
+        </view>
+
+        <view class="btn-primary mt-12" bindtap="onConfirmImport">确认导入已勾选的 {{importSelectedCount}} 笔记录</view>
+      </view>
+    </view>
+
+    <view wx:if="{{subscriptionsList.length > 0}}" class="card">
+      <view class="card-title">周期续费订阅管理（退订或改期立即撤销待发提醒）</view>
+      <view wx:for="{{subscriptionsList}}" wx:key="id" class="tx-row">
+        <view class="tx-left">
+          <view class="tx-title">
+            <text>{{item.name}}</text>
+            <text class="pill {{item.status === 'active' ? 'pill-sage' : ''}} ml-8">{{item.status === 'active' ? '订阅中' : '已退订'}}</text>
+          </view>
+          <view class="tx-meta tabular-num">¥{{item.amountYuan}} · {{item.cycle}} · 下次续费 {{item.nextRenewalDate || '待定'}}</view>
+        </view>
+        <view wx:if="{{item.status === 'active'}}" class="tx-right">
+          <picker mode="date" value="{{item.nextRenewalDate}}" data-id="{{item.id}}" bindchange="onSubscriptionDateChange">
+            <text class="cal-link mr-12">改期</text>
+          </picker>
+          <text class="tx-del" data-id="{{item.id}}" bindtap="onCancelSubscription">退订</text>
+        </view>
       </view>
     </view>
 

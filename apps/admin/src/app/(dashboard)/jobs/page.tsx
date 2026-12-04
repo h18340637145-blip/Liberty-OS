@@ -18,6 +18,19 @@ interface StorageObjectRow {
   created_at: string;
 }
 
+interface MessageDeliveryLogRow {
+  id: string;
+  notification_id: string | null;
+  user_id: string;
+  channel: 'in_app' | 'wechat_subscribe';
+  template_id: string | null;
+  status: 'pending' | 'sent' | 'failed' | 'cancelled';
+  retry_count: number;
+  error_message: string | null;
+  sent_at: string | null;
+  created_at: string;
+}
+
 interface JobsPayload {
   cronRuns: Array<{
     id: string;
@@ -38,6 +51,7 @@ interface JobsPayload {
     created_at: string;
   }>;
   storageObjects?: StorageObjectRow[];
+  messageDeliveryLogs?: MessageDeliveryLogRow[];
 }
 
 export default function JobsAndAnnouncementsPage() {
@@ -45,6 +59,8 @@ export default function JobsAndAnnouncementsPage() {
   const titleId = useId();
 
   const [showCleanupModal, setShowCleanupModal] = useState(false);
+  const [showRunAlertsModal, setShowRunAlertsModal] = useState(false);
+  const [showRetryDeliveriesModal, setShowRetryDeliveriesModal] = useState(false);
   const [annTitle, setAnnTitle] = useState('');
   const [annType, setAnnType] = useState<'notice' | 'feature' | 'import_tip' | 'maintenance'>('import_tip');
   const [annPos, setAnnPos] = useState<'top_bar' | 'modal'>('top_bar');
@@ -64,6 +80,26 @@ export default function JobsAndAnnouncementsPage() {
       void qc.invalidateQueries({ queryKey: ['admin-jobs'] });
       void qc.invalidateQueries({ queryKey: ['admin-imports'] });
       void qc.invalidateQueries({ queryKey: ['admin-overview'] });
+      void qc.invalidateQueries({ queryKey: ['admin-audit-logs'] });
+    },
+  });
+
+  const runAlertsMutation = useMutation({
+    mutationFn: (reason: string) =>
+      adminFetch('/jobs/run-alerts', { method: 'POST', jsonBody: { reason } }),
+    onSuccess: () => {
+      setShowRunAlertsModal(false);
+      void qc.invalidateQueries({ queryKey: ['admin-jobs'] });
+      void qc.invalidateQueries({ queryKey: ['admin-audit-logs'] });
+    },
+  });
+
+  const retryDeliveriesMutation = useMutation({
+    mutationFn: (reason: string) =>
+      adminFetch('/jobs/retry-deliveries', { method: 'POST', jsonBody: { reason } }),
+    onSuccess: () => {
+      setShowRetryDeliveriesModal(false);
+      void qc.invalidateQueries({ queryKey: ['admin-jobs'] });
       void qc.invalidateQueries({ queryKey: ['admin-audit-logs'] });
     },
   });
@@ -114,13 +150,22 @@ export default function JobsAndAnnouncementsPage() {
               支持手动补偿触发一键物理删除 <code>voice</code> 桶临时音频并标记未清理导入任务。
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => setShowCleanupModal(true)}
-            className="rounded-xl bg-[#1d6b52] px-4 py-2 text-sm font-semibold text-white"
-          >
-            手动执行物理清理巡检
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setShowRunAlertsModal(true)}
+              className="rounded-xl border border-[#1d6b52] bg-[#e5f1ec] px-4 py-2 text-sm font-semibold text-[#1d6b52]"
+            >
+              全量主动预警补偿扫描
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowCleanupModal(true)}
+              className="rounded-xl bg-[#1d6b52] px-4 py-2 text-sm font-semibold text-white"
+            >
+              手动执行物理清理巡检
+            </button>
+          </div>
         </div>
 
         <ResponsiveDataTable
@@ -210,6 +255,75 @@ export default function JobsAndAnnouncementsPage() {
             },
           ]}
           rows={data?.storageObjects ?? []}
+        />
+      </section>
+
+      <section className="space-y-4 rounded-2xl border border-[#e1ded4] bg-[#fdfcf9] p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold">主动预警与微信订阅消息投递日志 (message_delivery_logs)</h2>
+            <p className="text-xs text-[#5b645e]">
+              跟踪站内通知与微信订阅消息服务通知投递状态，支持对失败投递执行受审计补偿重试或降级确认。
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowRetryDeliveriesModal(true)}
+            className="rounded-xl bg-[#1d6b52] px-4 py-2 text-sm font-semibold text-white"
+          >
+            补偿重试失败消息投递
+          </button>
+        </div>
+
+        <ResponsiveDataTable
+          caption="主动预警与微信订阅消息投递日志表"
+          rowKey={(r) => r.id}
+          emptyText="当前暂无预警消息投递记录"
+          rowHeader={{
+            header: '投递流水 ID / 用户',
+            render: (r) => (
+              <span className="font-mono text-xs">
+                {r.id} · {r.user_id.slice(0, 10)}
+              </span>
+            ),
+          }}
+          columns={[
+            {
+              header: '投递通道',
+              render: (r) => (
+                <span className="text-xs font-medium">
+                  {r.channel === 'wechat_subscribe' ? '微信订阅消息' : '站内通知保底'}
+                </span>
+              ),
+            },
+            {
+              header: '状态 / 重试次数',
+              render: (r) => (
+                <span
+                  className={`tabular-nums text-xs font-semibold ${
+                    r.status === 'sent'
+                      ? 'text-[#1d6b52]'
+                      : r.status === 'failed'
+                        ? 'text-[#b85d3b]'
+                        : 'text-[#5b645e]'
+                  }`}
+                >
+                  {r.status} · 重试 {r.retry_count} 次
+                </span>
+              ),
+            },
+            {
+              header: '说明 / 降级或错误详情',
+              render: (r) => <span className="text-xs text-[#5b645e]">{r.error_message || '投递成功'}</span>,
+            },
+            {
+              header: '记录时间',
+              render: (r) => (
+                <span className="tabular-nums text-xs text-[#5b645e]">{formatAdminDateTime(r.created_at)}</span>
+              ),
+            },
+          ]}
+          rows={data?.messageDeliveryLogs ?? []}
         />
       </section>
 
@@ -314,6 +428,24 @@ export default function JobsAndAnnouncementsPage() {
         loading={cleanupMutation.isPending}
         onClose={() => setShowCleanupModal(false)}
         onConfirm={(reason) => cleanupMutation.mutate(reason)}
+      />
+
+      <HighRiskConfirmDialog
+        open={showRunAlertsModal}
+        title="执行全量主动预警与续费补偿扫描"
+        description="扫描全量活跃用户账本的续费临期、5 大桶超支（保障桶全年滚存）与安全周期阈值，幂等写入预警并留审计。"
+        loading={runAlertsMutation.isPending}
+        onClose={() => setShowRunAlertsModal(false)}
+        onConfirm={(reason) => runAlertsMutation.mutate(reason)}
+      />
+
+      <HighRiskConfirmDialog
+        open={showRetryDeliveriesModal}
+        title="补偿重试失败订阅消息投递"
+        description="对当前 status='failed' 的投递记录执行重试或站内保底确认，同事务写入不可篡改审计表。"
+        loading={retryDeliveriesMutation.isPending}
+        onClose={() => setShowRetryDeliveriesModal(false)}
+        onConfirm={(reason) => retryDeliveriesMutation.mutate(reason)}
       />
 
       <HighRiskConfirmDialog

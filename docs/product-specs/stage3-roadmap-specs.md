@@ -1,6 +1,6 @@
-# 三期规划模块目标规格（职业事业、168h 时间健康与主动预警）
+# 三期模块规格（职业事业、168h 时间健康与主动预警 · v1.4 已上线）
 
-> **阶段声明**：本文对应 [PRD §7](../LIBERTY产品需求文档.md#7-职业与个人事业中心小程序端)、[PRD §8](../LIBERTY产品需求文档.md#8-健康与时间管理小程序端)、[PRD §10](../LIBERTY产品需求文档.md#10-主动预警与通知中心小程序端)。目前 9 张数据库表已在 `cloudbase/migrations/20261202000100_portable_extensible_schema.sql` 中预置完成，**计算器、API 路由与双端 UI 均尚未开发**。立项开发前必须先在 `docs/exec-plans/active/` 细化实施任务。
+> **阶段声明**：本文对应 [PRD §7](../LIBERTY产品需求文档.md#7-职业与个人事业中心小程序端)、[PRD §8](../LIBERTY产品需求文档.md#8-健康与时间管理小程序端)、[PRD §10](../LIBERTY产品需求文档.md#10-主动预警与通知中心小程序端)。已在 `v1.4` 完整交付共享纯计算器（`career-projects.ts`、`time-health.ts`、`alerts.ts`）、后端路由（`/api/v1/career*`、`/api/v1/time-health*`、`/api/v1/notifications*`）与小程序/管理后台页面。
 
 ## 1. 职业与个人事业中心（PRD §7 · 预置表：`career_skills`、`learning_outputs`、`personal_projects`）
 

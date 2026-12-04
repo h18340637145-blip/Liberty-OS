@@ -142,13 +142,13 @@
         <view class="draft-reason">{{item.reason}}</view>
 
         <view
-          wx:if="{{hasActiveLumpSum && item.recordType === 'expense' && !item.locked}}"
+          wx:if="{{(hasActiveLumpSum || probedLumpSumActive) && item.recordType === 'expense' && !item.locked}}"
           class="lump-deduct-row"
           data-index="{{index}}"
           bindtap="onToggleCardLumpSum"
         >
           <checkbox checked="{{item.deductFromLumpSum}}" color="#1D6B52" />
-          <text class="lump-deduct-text">冲减当月补录余款（已含在月底补录中，不重复计入月报总额）</text>
+          <text class="lump-deduct-text tabular-num">冲减当月补录余款{{probedLumpSumActive ? '（可用 ¥' + probedLumpResidualYuan + '）' : ''}}，不重复计入月报总额</text>
         </view>
 
         <view wx:if="{{!item.locked}}" class="draft-actions">

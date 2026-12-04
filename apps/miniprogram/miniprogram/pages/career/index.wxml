@@ -1,0 +1,154 @@
+<view class="page-shell">
+  <view class="top-head">
+    <view>
+      <view class="page-title">职业与个人事业中心</view>
+      <view class="page-sub">当前岗位：{{currentRole}} · 在制 WIP {{activeWipCount}}/{{wipLimit}}</view>
+    </view>
+    <view class="voice-chip" bindtap="onOpenVoice">
+      <image class="voice-icon" src="/assets/voice/yuyin.png" mode="aspectFit" />
+      <text>语音录入</text>
+    </view>
+  </view>
+
+  <view wx:for="{{governanceAlerts}}" wx:key="message" class="gov-banner">
+    <text class="pill pill-warn">专注治理提醒</text>
+    <view class="gov-text">{{item.message}}</view>
+  </view>
+
+  <!-- 1. Career Route & Skill Matrix -->
+  <view class="card">
+    <view class="card-title">职业路线与技能树差距（1～5 级）</view>
+    <view class="row-2">
+      <view class="field-row half">
+        <view class="field-label">目标跃迁岗位</view>
+        <input class="field-input" value="{{targetRole}}" bindinput="onTargetRoleInput" placeholder="例如：AI 系统架构师" />
+      </view>
+      <view class="field-row half">
+        <view class="field-label">预计转型月数</view>
+        <input class="field-input tabular-num" type="number" value="{{transitionMonths}}" bindinput="onTransitionInput" placeholder="18" />
+      </view>
+    </view>
+
+    <view class="row-3">
+      <input class="field-input skill-name-in" value="{{skillNameInput}}" bindinput="onSkillNameInput" placeholder="新增/更新技能（如 C++ / Agent）" />
+      <picker range="{{levelLabels}}" value="{{currentLevelIdx}}" bindchange="onCurLevelChange">
+        <view class="pill">当前 {{currentLevelIdx + 1}} 级 ▾</view>
+      </picker>
+      <picker range="{{levelLabels}}" value="{{targetLevelIdx}}" bindchange="onTgtLevelChange">
+        <view class="pill pill-sage">目标 {{targetLevelIdx + 1}} 级 ▾</view>
+      </picker>
+    </view>
+    <view class="btn-outline mt-16" bindtap="onSaveSkill">保存职业路线与技能等级</view>
+
+    <view wx:if="{{skills.length > 0}}" class="skill-list">
+      <view wx:for="{{skills}}" wx:key="id" class="skill-item">
+        <view class="skill-head tabular-num">
+          <text class="skill-title">{{item.skillName}}</text>
+          <text class="skill-meta">Lv.{{item.currentLevel}} → Lv.{{item.targetLevel}}（差距 {{item.gap}} 级）</text>
+        </view>
+        <view class="bar-track">
+          <view class="bar-fill" style="width: {{item.progressPct}}%;"></view>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 2. Five-State Personal Project Kanban -->
+  <view class="card">
+    <view class="card-title">五状态个人项目看板（联动真实账本与确认工时）</view>
+    <view class="status-tabs">
+      <view
+        wx:for="{{statusTabs}}"
+        wx:key="code"
+        class="status-tab {{activeStatus === item.code ? 'status-tab-on' : ''}}"
+        data-code="{{item.code}}"
+        bindtap="onSwitchStatusTab"
+      >
+        {{item.label}}
+      </view>
+    </view>
+
+    <view wx:if="{{filteredProjects.length === 0}}" class="empty-hint">当前「{{statusTabs[0].code === activeStatus ? '构想中' : '所选状态'}}」下暂无项目，可在下方新建。</view>
+
+    <view wx:for="{{filteredProjects}}" wx:key="id" class="proj-card">
+      <view class="proj-top">
+        <text class="proj-name">{{item.name}}</text>
+        <picker range="{{statusTabs}}" range-key="label" data-id="{{item.id}}" bindchange="onMoveProjectStatus">
+          <text class="pill pill-sage">{{item.statusLabel}} · 切换 ▾</text>
+        </picker>
+      </view>
+      <view class="proj-hypo">验证假设：{{item.hypothesis}}</view>
+
+      <view class="metrics-grid tabular-num">
+        <view class="m-cell">
+          <text class="m-k">累计收入</text>
+          <text class="m-v amt-inc">¥{{item.incomeYuan}}</text>
+        </view>
+        <view class="m-cell">
+          <text class="m-k">累计成本</text>
+          <text class="m-v">¥{{item.costYuan}}</text>
+        </view>
+        <view class="m-cell">
+          <text class="m-k">确认工时</text>
+          <text class="m-v">{{item.hoursText}}</text>
+        </view>
+        <view class="m-cell">
+          <text class="m-k">净收益</text>
+          <text class="m-v">{{item.netProfitYuan}}</text>
+        </view>
+        <view class="m-cell">
+          <text class="m-k">项目 ROI</text>
+          <text class="m-v">{{item.roiText}}</text>
+        </view>
+        <view class="m-cell">
+          <text class="m-k">估算时薪</text>
+          <text class="m-v">{{item.hourlyRateText}}</text>
+        </view>
+      </view>
+    </view>
+
+    <view class="divider"></view>
+    <view class="field-label">新建个人验证/副业项目</view>
+    <view class="row-2">
+      <input class="field-input half" value="{{projNameInput}}" bindinput="onProjNameInput" placeholder="项目名称" />
+      <picker class="half" range="{{statusTabs}}" range-key="label" value="{{projNewStatusIdx}}" bindchange="onProjNewStatusChange">
+        <view class="field-input">初始状态：{{statusTabs[projNewStatusIdx].label}}</view>
+      </picker>
+    </view>
+    <input class="field-input mt-12" value="{{projHypothesisInput}}" bindinput="onProjHypothesisInput" placeholder="核心验证假设（例如：最小闭环能否获得 10 个真实付费用户）" />
+    <view class="btn-primary mt-16" bindtap="onCreateProject">新建个人事业项目</view>
+  </view>
+
+  <!-- 3. Learning Outputs -->
+  <view class="card">
+    <view class="card-title">学习计划与作品产出</view>
+    <view class="row-2">
+      <input class="field-input half" value="{{learnTitleInput}}" bindinput="onLearnTitleInput" placeholder="学习课题或产出名称" />
+      <input class="field-input half tabular-num" type="number" value="{{learnProgressInput}}" bindinput="onLearnProgressInput" placeholder="完成度 0-100%" />
+    </view>
+    <view class="btn-outline mt-12" bindtap="onAddLearningOutput">记录学习产出</view>
+
+    <view wx:for="{{learningOutputs}}" wx:key="id" class="learn-row tabular-num">
+      <text class="learn-title">{{item.title}}</text>
+      <text class="pill pill-sage">{{item.progressPercent}}% · {{item.lastStudiedOn}}</text>
+    </view>
+  </view>
+
+  <view wx:if="{{wipConfirmModal}}" class="modal-mask">
+    <view class="card modal-box">
+      <view class="card-title">并行在制项目（WIP）超限提醒</view>
+      <view class="modal-desc">{{wipPromptMessage}}</view>
+      <view class="modal-actions">
+        <view class="btn-outline" bindtap="onCancelWipModal">先暂停/延后</view>
+        <view class="btn-primary" bindtap="onConfirmExceedWip">确认继续并行推进</view>
+      </view>
+    </view>
+  </view>
+
+  <voice-drawer
+    visible="{{voiceVisible}}"
+    entryModule="career"
+    bind:close="onCloseVoice"
+    bind:draftconfirmed="onVoiceDraftConfirmed"
+  />
+</view>

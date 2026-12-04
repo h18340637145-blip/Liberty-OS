@@ -3,11 +3,14 @@ import { type AppVariables, requireMpAuth } from '../middleware/auth';
 import { mpAccountRoutes } from './mp/accounts.routes';
 import { mpAiReviewRoutes } from './mp/ai-reviews.routes';
 import { mpAuthBootstrapRoutes } from './mp/auth-bootstrap.routes';
+import { mpCareerRoutes } from './mp/career.routes';
 import { mpConsoleRoutes } from './mp/console.routes';
 import { mpFamilyRoutes } from './mp/family.routes';
 import { mpGoalRoutes } from './mp/goals.routes';
 import { mpImportRoutes } from './mp/imports.routes';
+import { mpNotificationRoutes } from './mp/notifications.routes';
 import { mpProfileBudgetRoutes } from './mp/profile-budget.routes';
+import { mpTimeHealthRoutes } from './mp/time-health.routes';
 import { mpTransactionRoutes } from './mp/transactions.routes';
 import { mpVoiceAiRoutes } from './mp/voice-ai.routes';
 
@@ -25,6 +28,7 @@ mpRoutes.use('/*', async (c, next) => {
     c.req.path.endsWith('/health') ||
     c.req.path.endsWith('/auth/wechat-login') ||
     c.req.path.endsWith('/config/bootstrap') ||
+    c.req.path.endsWith('/notifications/cron-scan') ||
     ((process.env.NODE_ENV !== 'production' || Boolean(process.env.ALLOW_IN_MEMORY_VOICE_STORAGE)) &&
       c.req.path.includes('/voice/local-object/'))
   ) {
@@ -43,3 +47,6 @@ mpRoutes.route('/', mpVoiceAiRoutes);
 mpRoutes.route('/', mpGoalRoutes);
 mpRoutes.route('/', mpFamilyRoutes);
 mpRoutes.route('/', mpAiReviewRoutes);
+mpRoutes.route('/', mpCareerRoutes);
+mpRoutes.route('/', mpTimeHealthRoutes);
+mpRoutes.route('/', mpNotificationRoutes);

@@ -116,7 +116,10 @@ interface UiVoiceCard {
     | 'goal_draft'
     | 'simulator_draft'
     | 'family_draft'
-    | 'ai_question';
+    | 'ai_question'
+    | 'career_draft'
+    | 'health_draft'
+    | 'reminder_draft';
   title: string;
   amountYuan: string;
   categoryCode: string;
@@ -143,7 +146,10 @@ interface ServerVoiceCard {
     | 'goal_draft'
     | 'simulator_draft'
     | 'family_draft'
-    | 'ai_question';
+    | 'ai_question'
+    | 'career_draft'
+    | 'health_draft'
+    | 'reminder_draft';
   title: string;
   amountCents: number | null;
   categoryCode: string;
@@ -184,7 +190,10 @@ function evaluateCardComplete(card: UiVoiceCard): boolean {
   if (
     card.recordType === 'goal_draft' ||
     card.recordType === 'simulator_draft' ||
-    card.recordType === 'ai_question'
+    card.recordType === 'ai_question' ||
+    card.recordType === 'career_draft' ||
+    card.recordType === 'health_draft' ||
+    card.recordType === 'reminder_draft'
   ) {
     return card.title.trim().length > 0;
   }
@@ -306,6 +315,8 @@ Component({
     categoryChoices: INITIAL_CHOICES,
     categoryNames: loadCategoryNames(),
     categoryPickerLabels: INITIAL_CHOICES.map((c) => c.label),
+    probedLumpSumActive: false,
+    probedLumpResidualYuan: '0.00',
     cards: [] as UiVoiceCard[],
   },
   observers: {
@@ -318,6 +329,7 @@ Component({
           categoryNames: loadCategoryNames(),
           categoryPickerLabels: choices.map((c) => c.label),
         });
+        void this.probeActiveMonthLumpSum();
         prepareRecordPermission(() => {
           this.setData({
             permissionDenied: true,
@@ -350,6 +362,18 @@ Component({
   methods: {
     noop() {
       // 阻止抽屉内的点击与滑动冒泡
+    },
+    async probeActiveMonthLumpSum() {
+      try {
+        const res = await requestApi<{ lumpSumResidualCents?: number }>({ path: '/console' });
+        const residual = Number(res.lumpSumResidualCents ?? 0);
+        this.setData({
+          probedLumpSumActive: residual > 0,
+          probedLumpResidualYuan: (Math.max(0, residual) / 100).toFixed(2),
+        });
+      } catch {
+        // ignore offline/guest state
+      }
     },
     cancelVoiceInput() {
       pendingRequests.delete(this);
@@ -658,7 +682,10 @@ Component({
         card.recordType === 'goal_draft' ||
         card.recordType === 'simulator_draft' ||
         card.recordType === 'family_draft' ||
-        card.recordType === 'ai_question'
+        card.recordType === 'ai_question' ||
+        card.recordType === 'career_draft' ||
+        card.recordType === 'health_draft' ||
+        card.recordType === 'reminder_draft'
       ) {
         if (!evaluateCardComplete(card)) {
           wx.showToast({ title: '请补齐草稿内容与金额', icon: 'none' });

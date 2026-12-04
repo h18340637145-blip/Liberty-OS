@@ -1,7 +1,20 @@
 <view class="page-shell m-stagger">
   <view class="hub-head">
     <view class="hub-title">更多人生模块</view>
-    <view class="hub-sub">第二阶段核心能力已全面就绪：沙盒推演 · 双人协作 · 月度复盘</view>
+    <view class="hub-sub">全阶段能力已开放：情景模拟 · 双人协作 · AI 复盘 · 个人事业 · 168h 时间 · 主动预警</view>
+  </view>
+
+  <view class="card module-card tap-card" bindtap="onGoNotifications">
+    <view class="module-top">
+      <text class="module-name">主动预警与通知中心 →</text>
+      <text wx:if="{{unreadNotificationCount > 0}}" class="pill pill-warn tabular-num">
+        {{unreadNotificationCount}} 条未读
+      </text>
+      <text wx:else class="pill pill-sage">实时守护</text>
+    </view>
+    <view class="module-desc">
+      续费临期提醒（退订即撤）、5 大桶按考核周期精准预警、安全周期阈值提醒与一键直达处理。
+    </view>
   </view>
 
   <view class="card module-card tap-card" bindtap="onGoSimulator">
@@ -37,21 +50,23 @@
     </view>
   </view>
 
-  <view class="section-divider">第三阶段规划预览（数据库表结构已前瞻就绪）</view>
-
-  <view class="card module-card module-muted" bindtap="onStage3Tip">
+  <view class="card module-card tap-card" bindtap="onGoCareer">
     <view class="module-top">
-      <text class="module-name">职业成长与个人项目工时</text>
-      <text class="pill">Stage 3 规划</text>
+      <text class="module-name">职业成长与个人项目看板 →</text>
+      <text class="pill pill-sage">ROI · 时薪核算</text>
     </view>
-    <view class="module-desc">技能矩阵差距追踪、WIP 在制上限控制与项目财务/时间投入自动聚合。</view>
+    <view class="module-desc">
+      岗位技能矩阵差距、学习产出、五状态项目看板（WIP 在制上限控制），自动汇总真实收支与确认工时。
+    </view>
   </view>
 
-  <view class="card module-card module-muted" bindtap="onStage3Tip">
+  <view class="card module-card tap-card" bindtap="onGoTimeHealth">
     <view class="module-top">
-      <text class="module-name">168h 时间分配与精力节律</text>
-      <text class="pill">Stage 3 规划</text>
+      <text class="module-name">168h 时间分配与健康节律 →</text>
+      <text class="pill pill-sage">作息模板 · 防重叠</text>
     </view>
-    <view class="module-desc">工作日/休息日作息模板一键确认与连续低睡眠温和预警。</view>
+    <view class="module-desc">
+      工作日/休息日默认作息一键确认，每周 168 小时全景分布追踪，连续两周睡眠不足与加班挤占客观核对。
+    </view>
   </view>
 </view>

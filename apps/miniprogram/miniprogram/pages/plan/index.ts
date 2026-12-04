@@ -54,6 +54,11 @@ Page({
     affectedMonthsText: '',
     showMonthlyEditor: false,
     monthlyTargetYm: new Date().toISOString().slice(0, 7),
+    monthlyHasCustom: false,
+    monthlyEffectiveSalaryYuan: '11000',
+    monthlyBuckets: [] as BucketViewItem[],
+    monthlyTotalPercentText: '100.00',
+    monthlyIsOverAllocated: false,
     gameSubBudgetYuan: '',
     voiceVisible: false,
   },
@@ -192,11 +197,93 @@ Page({
   },
 
   onToggleMonthlyEditor() {
-    this.setData({ showMonthlyEditor: !this.data.showMonthlyEditor });
+    const next = !this.data.showMonthlyEditor;
+    this.setData({ showMonthlyEditor: next });
+    if (next) {
+      void this.loadSingleMonthBudget(this.data.monthlyTargetYm);
+    }
   },
 
   onMonthlyTargetYmChange(e: WechatMiniprogram.PickerChange) {
-    this.setData({ monthlyTargetYm: String(e.detail.value) });
+    const ym = String(e.detail.value);
+    this.setData({ monthlyTargetYm: ym });
+    void this.loadSingleMonthBudget(ym);
+  },
+
+  recomputeMonthlyBucketsView(salaryCents: number, inputs: readonly BucketRatioInput[]) {
+    const alloc = computeBudgetAllocation(salaryCents, inputs);
+    const view: BucketViewItem[] = alloc.buckets.map((b) => ({
+      code: b.code,
+      name: b.name,
+      ratioBp: b.ratioBp,
+      percentInput: String(b.ratioPercent),
+      amountInput: (b.monthlyAmountCents / 100).toFixed(2),
+      annualRolloverYuan: (b.annualRolloverCents / 100).toFixed(2),
+    }));
+    this.setData({
+      monthlyBuckets: view,
+      monthlyTotalPercentText: bpToPercent(alloc.totalRatioBp).toFixed(2),
+      monthlyIsOverAllocated: alloc.isOverAllocated,
+    });
+  },
+
+  async loadSingleMonthBudget(yearMonth: string) {
+    try {
+      const res = await requestApi<{
+        yearMonth: string;
+        hasCustomMonthly: boolean;
+        effectiveSalaryCents: number;
+        gameSubBudgetCents: number | null;
+        buckets: Array<{ code: BudgetBucketCode; ratioBp: number }>;
+      }>({ path: `/profile/monthly-budget?month=${encodeURIComponent(yearMonth)}` });
+
+      const effSal =
+        res.effectiveSalaryCents > 0 ? res.effectiveSalaryCents : yuanInputToCents(this.data.netSalaryYuan);
+      this.setData({
+        monthlyHasCustom: res.hasCustomMonthly,
+        monthlyEffectiveSalaryYuan: (effSal / 100).toFixed(0),
+        gameSubBudgetYuan:
+          res.gameSubBudgetCents !== null && res.gameSubBudgetCents >= 0
+            ? (res.gameSubBudgetCents / 100).toFixed(2)
+            : '',
+      });
+      this.recomputeMonthlyBucketsView(
+        effSal,
+        res.buckets.map((b) => ({ code: b.code, ratioBp: b.ratioBp }))
+      );
+    } catch {
+      const fallbackSal = yuanInputToCents(this.data.netSalaryYuan);
+      this.recomputeMonthlyBucketsView(
+        fallbackSal,
+        this.data.buckets.map((b) => ({ code: b.code, ratioBp: b.ratioBp }))
+      );
+    }
+  },
+
+  onMonthlyBucketPercentInput(e: WechatMiniprogram.Input) {
+    const code = (e.currentTarget.dataset as { code: BudgetBucketCode }).code;
+    const pct = Number(e.detail.value);
+    const bp = Number.isFinite(pct) && pct >= 0 ? percentToBp(pct) : 0;
+    const salaryCents = yuanInputToCents(this.data.monthlyEffectiveSalaryYuan);
+    const inputs = this.data.monthlyBuckets.map((b) =>
+      b.code === code ? { code: b.code, ratioBp: bp } : { code: b.code, ratioBp: b.ratioBp }
+    );
+    this.recomputeMonthlyBucketsView(salaryCents, inputs);
+  },
+
+  onMonthlyBucketAmountInput(e: WechatMiniprogram.Input) {
+    const code = (e.currentTarget.dataset as { code: BudgetBucketCode }).code;
+    const salaryCents = yuanInputToCents(this.data.monthlyEffectiveSalaryYuan);
+    if (salaryCents <= 0) {
+      wx.showToast({ title: '请先保存有效月薪再反算单月比例', icon: 'none' });
+      return;
+    }
+    const targetCents = yuanInputToCents(e.detail.value);
+    const bp = reverseCalculateRatioBpFromAmount(salaryCents, targetCents);
+    const inputs = this.data.monthlyBuckets.map((b) =>
+      b.code === code ? { code: b.code, ratioBp: bp } : { code: b.code, ratioBp: b.ratioBp }
+    );
+    this.recomputeMonthlyBucketsView(salaryCents, inputs);
   },
 
   onGameSubBudgetInput(e: WechatMiniprogram.Input) {
@@ -204,22 +291,25 @@ Page({
   },
 
   async onSaveSingleMonthBudget() {
-    if (this.data.isOverAllocated) {
-      wx.showToast({ title: '比例合计不能超过 100%', icon: 'none' });
+    if (this.data.monthlyIsOverAllocated) {
+      wx.showToast({ title: '单月比例合计不能超过 100%', icon: 'none' });
       return;
     }
     const rawGame = this.data.gameSubBudgetYuan.trim();
     const gameCents = rawGame.length > 0 ? yuanInputToCents(rawGame) : null;
+    const sourceBuckets =
+      this.data.monthlyBuckets.length === 5 ? this.data.monthlyBuckets : this.data.buckets;
     try {
       await requestApi({
         path: '/profile/monthly-budget',
         method: 'PUT',
         data: {
           yearMonth: this.data.monthlyTargetYm,
-          buckets: this.data.buckets.map((b) => ({ code: b.code, ratioBp: b.ratioBp })),
+          buckets: sourceBuckets.map((b) => ({ code: b.code, ratioBp: b.ratioBp })),
           gameSubBudgetCents: gameCents,
         },
       });
+      this.setData({ monthlyHasCustom: true });
       wx.showToast({ title: `${this.data.monthlyTargetYm} 单月预算已更新`, icon: 'success' });
     } catch (err) {
       wx.showToast({ title: err instanceof Error ? err.message : '保存失败', icon: 'none' });

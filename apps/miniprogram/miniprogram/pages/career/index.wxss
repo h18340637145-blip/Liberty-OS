@@ -1,0 +1,285 @@
+.top-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 24rpx;
+}
+
+.page-title {
+  font-size: 36rpx;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.page-sub {
+  font-size: 24rpx;
+  color: var(--ink-secondary);
+  margin-top: 4rpx;
+}
+
+.voice-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8rpx;
+  padding: 12rpx 22rpx;
+  border-radius: 999rpx;
+  background-color: var(--brand-sage-soft);
+  color: var(--brand-sage);
+  font-size: 24rpx;
+  font-weight: 600;
+}
+
+.voice-icon {
+  width: 28rpx;
+  height: 28rpx;
+}
+
+.gov-banner {
+  background-color: var(--accent-amber-soft);
+  border: 1rpx solid var(--accent-amber);
+  border-radius: 20rpx;
+  padding: 20rpx 24rpx;
+  margin-bottom: 20rpx;
+}
+
+.gov-text {
+  font-size: 24rpx;
+  color: var(--ink-primary);
+  margin-top: 8rpx;
+}
+
+.row-2 {
+  display: flex;
+  gap: 16rpx;
+}
+
+.half {
+  flex: 1;
+}
+
+.row-3 {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  margin-top: 12rpx;
+}
+
+.skill-name-in {
+  flex: 1;
+}
+
+.field-row {
+  margin-bottom: 16rpx;
+}
+
+.field-label {
+  font-size: 23rpx;
+  color: var(--ink-secondary);
+  margin-bottom: 8rpx;
+}
+
+.field-input {
+  background-color: var(--bg-canvas);
+  border: 1rpx solid var(--border-hairline);
+  border-radius: 14rpx;
+  padding: 16rpx 20rpx;
+  font-size: 26rpx;
+}
+
+.btn-primary,
+.btn-outline {
+  text-align: center;
+  padding: 20rpx 24rpx;
+  border-radius: 16rpx;
+  font-size: 26rpx;
+  font-weight: 600;
+}
+
+.btn-primary {
+  background-color: var(--brand-sage);
+  color: #ffffff;
+}
+
+.btn-outline {
+  border: 1rpx solid var(--border-hairline);
+  color: var(--ink-primary);
+  background-color: var(--bg-card);
+}
+
+.skill-list {
+  margin-top: 20rpx;
+}
+
+.skill-item {
+  margin-bottom: 16rpx;
+}
+
+.skill-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 25rpx;
+  margin-bottom: 6rpx;
+}
+
+.skill-title {
+  font-weight: 600;
+}
+
+.skill-meta {
+  color: var(--ink-secondary);
+  font-size: 23rpx;
+}
+
+.bar-track {
+  height: 12rpx;
+  border-radius: 999rpx;
+  background-color: var(--bg-subtle);
+  overflow: hidden;
+}
+
+.bar-fill {
+  height: 100%;
+  background-color: var(--brand-sage);
+  border-radius: 999rpx;
+}
+
+.status-tabs {
+  display: flex;
+  background-color: var(--bg-subtle);
+  border-radius: 16rpx;
+  padding: 6rpx;
+  margin-bottom: 20rpx;
+}
+
+.status-tab {
+  flex: 1;
+  text-align: center;
+  padding: 12rpx 0;
+  font-size: 23rpx;
+  color: var(--ink-secondary);
+  border-radius: 12rpx;
+}
+
+.status-tab-on {
+  background-color: var(--bg-card);
+  color: var(--brand-sage);
+  font-weight: 600;
+}
+
+.proj-card {
+  border: 1rpx solid var(--border-hairline);
+  background-color: var(--bg-canvas);
+  border-radius: 18rpx;
+  padding: 22rpx;
+  margin-bottom: 18rpx;
+}
+
+.proj-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.proj-name {
+  font-size: 29rpx;
+  font-weight: 700;
+}
+
+.proj-hypo {
+  font-size: 24rpx;
+  color: var(--ink-secondary);
+  margin: 10rpx 0 16rpx;
+}
+
+.metrics-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+}
+
+.m-cell {
+  width: 31%;
+  background-color: var(--bg-card);
+  border-radius: 12rpx;
+  padding: 12rpx 14rpx;
+}
+
+.m-k {
+  display: block;
+  font-size: 21rpx;
+  color: var(--ink-muted);
+}
+
+.m-v {
+  display: block;
+  font-size: 25rpx;
+  font-weight: 700;
+  margin-top: 4rpx;
+}
+
+.amt-inc {
+  color: var(--brand-sage);
+}
+
+.divider {
+  height: 1rpx;
+  background-color: var(--border-hairline);
+  margin: 24rpx 0;
+}
+
+.learn-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 16rpx 0;
+  border-bottom: 1rpx solid var(--border-hairline);
+}
+
+.learn-title {
+  font-size: 26rpx;
+  font-weight: 500;
+}
+
+.empty-hint {
+  font-size: 24rpx;
+  color: var(--ink-muted);
+  padding: 16rpx 0;
+}
+
+.mt-12 {
+  margin-top: 12rpx;
+}
+
+.mt-16 {
+  margin-top: 16rpx;
+}
+
+.modal-mask {
+  position: fixed;
+  inset: 0;
+  background: rgba(21, 28, 23, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 40rpx;
+  z-index: 90;
+}
+
+.modal-box {
+  width: 100%;
+}
+
+.modal-desc {
+  font-size: 26rpx;
+  color: var(--ink-secondary);
+  margin-bottom: 24rpx;
+}
+
+.modal-actions {
+  display: flex;
+  gap: 16rpx;
+}
+
+.modal-actions > view {
+  flex: 1;
+}

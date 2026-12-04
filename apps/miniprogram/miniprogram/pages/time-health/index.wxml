@@ -1,0 +1,135 @@
+<view class="page-shell">
+  <view class="top-head">
+    <view>
+      <view class="page-title">每周 168 小时与健康管理</view>
+      <view class="page-sub">未确认模板草稿归为待记录，不混入工时与 AI 7天门控</view>
+    </view>
+    <view class="voice-chip" bindtap="onOpenVoice">
+      <image class="voice-icon" src="/assets/voice/yuyin.png" mode="aspectFit" />
+      <text>健康快记</text>
+    </view>
+  </view>
+
+  <!-- 1. Weekly 168h Panorama Card -->
+  <view class="card hero-168 tabular-num">
+    <view class="hero-top">
+      <view>
+        <text class="hero-k">本周已确认自主支配时间</text>
+        <view class="hero-num">{{weeklyAutonomousHours}} 小时（占 168h 的 {{weeklyAutonomousPct}}%）</view>
+      </view>
+      <text class="pill pill-sage">待记录 {{weeklyUnrecordedHours}}h</text>
+    </view>
+
+    <view class="stack-bar">
+      <view class="seg seg-sleep" style="width: {{sleepPct}}%;"></view>
+      <view class="seg seg-work" style="width: {{workPct}}%;"></view>
+      <view class="seg seg-other" style="width: {{otherPct}}%;"></view>
+      <view class="seg seg-auto" style="width: {{autoPct}}%;"></view>
+    </view>
+    <view class="legend-row">
+      <text>睡眠 {{sleepPct}}%</text>
+      <text>工作通勤 {{workPct}}%</text>
+      <text>家庭杂务 {{otherPct}}%</text>
+      <text class="legend-auto">自主 {{autoPct}}%</text>
+    </view>
+  </view>
+
+  <view wx:for="{{twoWeekEvidence}}" wx:key="*this" class="warn-card">
+    <text class="pill pill-warn">连续两周节律核对</text>
+    <view class="warn-txt">{{item}}</view>
+  </view>
+
+  <!-- 2. Daily Template Confirmation & Deviation Editor -->
+  <view class="card">
+    <view class="row-between">
+      <picker mode="date" value="{{targetDate}}" bindchange="onDateChange">
+        <view class="card-title mb-0 tabular-num">{{targetDate}} · {{dayTypeLabel}} ▾</view>
+      </picker>
+      <text class="pill {{dayIsConfirmed ? 'pill-sage' : 'pill-warn'}}">
+        {{dayIsConfirmed ? '本人已确认' : '模板预填 · 待确认'}}
+      </text>
+    </view>
+
+    <view wx:for="{{dayBlocks}}" wx:key="id" class="block-row tabular-num">
+      <view>
+        <text class="block-cat">{{item.categoryLabel}}</text>
+        <text wx:if="{{item.subType}}" class="pill ml-8">{{item.subType}}</text>
+        <text wx:if="{{item.isOvertime}}" class="pill pill-warn ml-8">加班</text>
+      </view>
+      <view class="hours-edit">
+        <input
+          class="hours-in tabular-num"
+          type="digit"
+          value="{{item.hoursText}}"
+          data-index="{{index}}"
+          bindinput="onBlockHoursInput"
+        />
+        <text class="unit-txt">小时</text>
+      </view>
+    </view>
+
+    <view class="divider"></view>
+    <view class="field-label">追加偏差或项目投入时段（单日累计 ≤ 24h）</view>
+    <view class="row-2">
+      <picker class="half" range="{{catOptions}}" range-key="label" value="{{newCatIdx}}" bindchange="onNewCatChange">
+        <view class="field-input">{{catOptions[newCatIdx].label}}</view>
+      </picker>
+      <input class="field-input half tabular-num" type="digit" value="{{newHoursInput}}" bindinput="onNewHoursInput" placeholder="时长(小时)" />
+    </view>
+
+    <view wx:if="{{catOptions[newCatIdx].code === 'autonomous'}}" class="row-2 mt-12">
+      <picker class="half" range="{{subOptions}}" range-key="label" value="{{newSubIdx}}" bindchange="onNewSubChange">
+        <view class="field-input">用途：{{subOptions[newSubIdx].label}}</view>
+      </picker>
+      <picker wx:if="{{subOptions[newSubIdx].code === 'project'}}" class="half" range="{{projects}}" range-key="name" value="{{selectedProjIdx}}" bindchange="onProjPickChange">
+        <view class="field-input">{{projects[selectedProjIdx].name}}</view>
+      </picker>
+    </view>
+
+    <view wx:if="{{catOptions[newCatIdx].code === 'work_commute'}}" class="ot-row" bindtap="onToggleOvertime">
+      <checkbox checked="{{newIsOvertime}}" color="#1D6B52" />
+      <text>标记为加班挤占原定自主时段</text>
+    </view>
+
+    <view class="row-2 mt-16">
+      <view class="btn-outline half" bindtap="onAppendBlockToDraft">+ 追加时段</view>
+      <view class="btn-primary half" bindtap="onConfirmDayBlocks">一键确认当日作息</view>
+    </view>
+  </view>
+
+  <!-- 3. Daily Health Status Log -->
+  <view class="card">
+    <view class="card-title">每日健康状态日志（{{targetDate}}）</view>
+    <view class="row-2">
+      <view class="half">
+        <view class="field-label">实际睡眠时长（小时）</view>
+        <input class="field-input tabular-num" type="digit" value="{{sleepHoursInput}}" bindinput="onSleepInput" />
+      </view>
+      <view class="half">
+        <view class="field-label">当日精力状态</view>
+        <picker range="{{energyLabels}}" value="{{energyIdx}}" bindchange="onEnergyChange">
+          <view class="field-input">{{energyLabels[energyIdx]}}</view>
+        </picker>
+      </view>
+    </view>
+    <view class="row-2 mt-12">
+      <view class="half">
+        <view class="field-label">运动项目</view>
+        <input class="field-input" value="{{exerciseSummaryInput}}" bindinput="onExSummaryInput" placeholder="跑步 / 力量 / 拉伸" />
+      </view>
+      <view class="half">
+        <view class="field-label">运动分钟数</view>
+        <input class="field-input tabular-num" type="number" value="{{exerciseMinutesInput}}" bindinput="onExMinInput" />
+      </view>
+    </view>
+    <input class="field-input mt-12" value="{{medicalMemoInput}}" bindinput="onMedicalInput" placeholder="体检或就医备忘（选填）" />
+    <view class="btn-primary mt-16" bindtap="onSaveHealthLog">保存并确认当日健康日志</view>
+  </view>
+
+  <voice-drawer
+    visible="{{voiceVisible}}"
+    entryModule="health"
+    bind:close="onCloseVoice"
+    bind:draftconfirmed="onVoiceDraftConfirmed"
+  />
+</view>

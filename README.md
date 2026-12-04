@@ -16,10 +16,10 @@ liberty/
 │   └── shared/              # 5大预算桶、安全周期、垫付/原付款删除、目标日历、家庭分摊、7天门控纯函数与 Zod 契约
 ├── apps/
 │   ├── api/                 # Hono 统一后端服务（PG 连接池 / CloudBase 网关批量事务 RPC / 本地 PGlite 三模）
-│   ├── miniprogram/         # 原生微信小程序端（AppID: wxadb53ec0d8e81759，5 底栏 + 5 二级页 + 共享语音抽屉）
+│   ├── miniprogram/         # 原生微信小程序端（AppID: wxadb53ec0d8e81759，5 底栏 + 8 二级页 + 共享语音抽屉）
 │   └── admin/               # Next.js 15 Web 治理后台（静态导出 out/，7 大治理模块）
 ├── cloudbase/
-│   └── migrations/          # 7 份版本化 PostgreSQL 迁移脚本（49 张 RLS 保护表 + 网关事务 RPC + 防篡改审计触发器）
+│   └── migrations/          # 8 份版本化 PostgreSQL 迁移脚本（49 张 RLS 保护表 + 网关事务 RPC + 防篡改审计触发器）
 ├── scripts/                 # Schema 自动生成器与 Harness 机械门禁脚本
 ├── docs/                    # 结构化 Harness 知识库（design-docs / product-specs / exec-plans / generated / references）
 └── prototype/               # 早期双端视觉参考原型（只读归档）
@@ -30,7 +30,7 @@ liberty/
 ## 二、CloudBase 生产环境资源与可移植架构
 
 - **CloudBase 环境 ID**：`liberty-d7gdoydpg92d5d766`（国内站 · 上海地域 `ap-shanghai`）
-- **PostgreSQL 数据库实例**：`postgres-5g70a5j8`（`SHARED` 模式，已应用 7 份迁移、共 **49 张 RLS 保护表**，仅开放 `service_role` 调用 `liberty_backend_exec` 与 `liberty_backend_batch_exec`）
+- **PostgreSQL 数据库实例**：`postgres-5g70a5j8`（`SHARED` 模式，已应用 8 份迁移、共 **49 张 RLS 保护表**，仅开放 `service_role` 调用 `liberty_backend_exec` 与 `liberty_backend_batch_exec`）
 - **后端云托管服务（CloudRun `liberty-api`）**：
   - 基础地址：`https://liberty-api-356629-10-1317601323.sh.run.tcloudbase.com`
   - 小程序健康检查：`/api/v1/health` ｜ 字典引导：`/api/v1/config/bootstrap`
@@ -66,7 +66,7 @@ pnpm docs:gen-schema
 # 运行 Harness 机械门禁（目录结构、AGENTS.md 行数、死链、Schema 零漂移、分层依赖边界）
 pnpm harness:check
 
-# 运行共享纯函数单测 + API 全链路 PGlite 集成测试（一期 + 二期全部核心算例）
+# 运行共享纯函数单测 + API 全链路 PGlite 集成测试（一期至三期全部核心算例）
 pnpm test
 
 # 全仓严格 TypeScript 类型检查与生产构建

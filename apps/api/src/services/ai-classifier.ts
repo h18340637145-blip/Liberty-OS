@@ -29,11 +29,15 @@ export interface Stage2VoiceDraftPayload {
   simulatorUnemployedMonths?: number;
   familyEntryKind?: 'joint_bill' | 'internal_transfer' | 'wish';
   aiQuestion?: string;
+  durationMinutes?: number;
+  sleepHours?: number | null;
+  exerciseMinutes?: number;
+  triggerDate?: string;
 }
 
 export interface VoiceDraftCard {
   cardId: string;
-  targetModule: 'finance' | 'plan' | 'goals' | 'simulator' | 'family' | 'ai';
+  targetModule: 'finance' | 'plan' | 'goals' | 'simulator' | 'family' | 'ai' | 'career' | 'health' | 'notifications';
   recordType:
     | 'expense'
     | 'income'
@@ -41,7 +45,10 @@ export interface VoiceDraftCard {
     | 'goal_draft'
     | 'simulator_draft'
     | 'family_draft'
-    | 'ai_question';
+    | 'ai_question'
+    | 'career_draft'
+    | 'health_draft'
+    | 'reminder_draft';
   title: string;
   amountCents: number | null;
   categoryCode: string;
@@ -635,6 +642,76 @@ function buildHeuristicCards(params: {
     ];
   }
 
+  if (params.entryModule === 'career') {
+    const hourMatch = text.match(/(\d+(?:\.\d+)?)\s*(?:个?小时|h|hr)/i);
+    const minMatch = text.match(/(\d+)\s*分钟/);
+    const mins = hourMatch?.[1]
+      ? Math.round(Number(hourMatch[1]) * 60)
+      : minMatch?.[1]
+        ? Number(minMatch[1])
+        : 60;
+    return [
+      {
+        cardId: `vc_${randomUUID().slice(0, 8)}`,
+        targetModule: 'career',
+        recordType: 'career_draft',
+        title: text.slice(0, 100),
+        amountCents: null,
+        categoryCode: 'career',
+        subCategory: '项目与学习工时',
+        occurredOn: params.today,
+        stage2Draft: { durationMinutes: Math.min(1440, Math.max(15, mins)) },
+        isComplete: text.trim().length > 0,
+        missingFields: [],
+        reason: `识别为职业学习或项目投入草稿（约 ${Math.round((mins / 60) * 10) / 10} 小时），确认后填入表单`,
+      },
+    ];
+  }
+
+  if (params.entryModule === 'health') {
+    const sleepMatch = text.match(/(?:睡了?|睡眠)\s*(\d+(?:\.\d+)?)\s*(?:个?小时|h)?/i);
+    const exMinMatch = text.match(/(?:运动|跑步|健身|游泳|骑行)[^\d]{0,6}(\d+)\s*分钟/);
+    const sleepHours = sleepMatch?.[1] ? Math.min(24, Number(sleepMatch[1])) : null;
+    const exerciseMinutes = exMinMatch?.[1] ? Math.min(600, Number(exMinMatch[1])) : 0;
+    return [
+      {
+        cardId: `vc_${randomUUID().slice(0, 8)}`,
+        targetModule: 'health',
+        recordType: 'health_draft',
+        title: text.slice(0, 100),
+        amountCents: null,
+        categoryCode: 'health',
+        subCategory: '睡眠与运动快记',
+        occurredOn: params.today,
+        stage2Draft: { sleepHours, exerciseMinutes },
+        isComplete: text.trim().length > 0,
+        missingFields: [],
+        reason: '识别为每日健康与作息草稿，确认后填入当日健康日志',
+      },
+    ];
+  }
+
+  if (params.entryModule === 'notifications') {
+    const dateMatch = text.match(/(\d{4}-\d{2}-\d{2})/);
+    const triggerDate = dateMatch?.[1] ?? params.today;
+    return [
+      {
+        cardId: `vc_${randomUUID().slice(0, 8)}`,
+        targetModule: 'notifications',
+        recordType: 'reminder_draft',
+        title: text.slice(0, 100),
+        amountCents: null,
+        categoryCode: 'reminder',
+        subCategory: '自定义备忘提醒',
+        occurredOn: triggerDate,
+        stage2Draft: { triggerDate },
+        isComplete: text.trim().length > 0,
+        missingFields: [],
+        reason: `自定义备忘提醒草稿（触发日 ${triggerDate}），确认后填入提醒表单`,
+      },
+    ];
+  }
+
   // Check if entire utterance or plan-module input is a personal plan / salary profile draft
   if (
     /(?:月薪|每月到手工资|预计工资|岗位|职业|担任|我叫|姓名|昵称)/.test(text) ||
@@ -841,7 +918,17 @@ export async function parseVoiceTranscriptToCards(
     userId: string;
     transcript: string;
     today: string;
-    entryModule?: 'console' | 'plan' | 'finance' | 'goals' | 'simulator' | 'family' | 'ai';
+    entryModule?:
+      | 'console'
+      | 'plan'
+      | 'finance'
+      | 'goals'
+      | 'simulator'
+      | 'family'
+      | 'ai'
+      | 'career'
+      | 'health'
+      | 'notifications';
     clientCategories?: readonly ClientCategoryItem[];
     simulateTimeout?: boolean;
   }

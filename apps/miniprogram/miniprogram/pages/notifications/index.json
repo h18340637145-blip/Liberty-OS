@@ -1,0 +1,6 @@
+{
+  "navigationBarTitleText": "主动预警与通知中心",
+  "usingComponents": {
+    "voice-drawer": "/components/voice-drawer/index"
+  }
+}

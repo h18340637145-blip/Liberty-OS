@@ -104,6 +104,7 @@ const EXPENSE_FALLBACK_CATEGORIES: CategoryOption[] = [
 const INCOME_CATEGORIES: CategoryOption[] = [
   { code: 'salary', name: '工资薪金', direction: 'income', subCategories: ['工资收入'] },
   { code: 'bonus', name: '奖金补贴', direction: 'income', subCategories: ['季度奖', '年终奖'] },
+  { code: 'side_income', name: '副业与项目', direction: 'income', subCategories: ['副业收入', '项目验证收入'] },
 ];
 
 const ADVANCE_STATUS_LABELS: Record<string, string> = {
@@ -253,8 +254,37 @@ Page({
     importJobId: '',
     importDetectedEncoding: '',
     importReadyCount: 0,
+    importSelectedCount: 0,
     importDupCount: 0,
     importReadyRowIds: [] as string[],
+    importPreviewRows: [] as Array<{
+      id: string;
+      occurredOn: string;
+      direction: string;
+      amountYuan: string;
+      titleText: string;
+      paymentMethod: string;
+      rowStatus: string;
+      selected: boolean;
+      candidateHint: string;
+      suggestedCategoryLabel: string;
+    }>,
+    importPaymentMappings: [] as Array<{
+      paymentMethod: string;
+      accountIdx: number;
+    }>,
+    importDeductLumpSum: false,
+
+    projectOptions: [{ id: '', name: '不关联个人项目' }] as Array<{ id: string; name: string }>,
+    selectedProjectIdx: 0,
+    subscriptionsList: [] as Array<{
+      id: string;
+      name: string;
+      amountYuan: string;
+      cycle: string;
+      nextRenewalDate: string;
+      status: string;
+    }>,
 
     showResetModal: false,
     resetPrivCount: 0,
@@ -331,7 +361,47 @@ Page({
       }
     }
 
-    await Promise.all([this.loadAccounts(), this.loadTransactions(), this.loadFinanceSummary()]);
+    await Promise.all([
+      this.loadAccounts(),
+      this.loadTransactions(),
+      this.loadFinanceSummary(),
+      this.loadProjectsAndSubscriptions(),
+    ]);
+  },
+
+  async loadProjectsAndSubscriptions() {
+    try {
+      const [subRes, projRes] = await Promise.all([
+        requestApi<{
+          subscriptions: Array<{
+            id: string;
+            name: string;
+            amount_cents: number;
+            cycle: string;
+            next_renewal_date: string | null;
+            status: string;
+          }>;
+        }>({ path: '/subscriptions' }),
+        requestApi<{
+          projects?: Array<{ id: string; name: string; status: string }>;
+        }>({ path: '/career/overview' }).catch(() => ({ projects: [] })),
+      ]);
+
+      const activeProjs = (projRes.projects ?? []).filter((p) => p.status !== 'archived');
+      this.setData({
+        projectOptions: [{ id: '', name: '不关联个人项目' }, ...activeProjs.map((p) => ({ id: p.id, name: p.name }))],
+        subscriptionsList: (subRes.subscriptions ?? []).map((s) => ({
+          id: s.id,
+          name: s.name,
+          amountYuan: centsToYuanText(Number(s.amount_cents)),
+          cycle: s.cycle === 'yearly' ? '按年' : s.cycle === 'quarterly' ? '按季' : '按月',
+          nextRenewalDate: s.next_renewal_date ? String(s.next_renewal_date).slice(0, 10) : '',
+          status: s.status,
+        })),
+      });
+    } catch {
+      // ignore if career route not yet mounted or offline
+    }
   },
 
   async loadAccounts() {
@@ -688,6 +758,38 @@ Page({
   onCycleChange(e: WechatMiniprogram.PickerChange) {
     this.setData({ selectedCycleIdx: Number(e.detail.value) });
   },
+  onProjectChange(e: WechatMiniprogram.PickerChange) {
+    this.setData({ selectedProjectIdx: Number(e.detail.value) });
+  },
+  async onCancelSubscription(e: WechatMiniprogram.BaseEvent) {
+    const id = (e.currentTarget.dataset as { id: string }).id;
+    try {
+      await requestApi({
+        path: `/subscriptions/${id}`,
+        method: 'PUT',
+        data: { status: 'cancelled' },
+      });
+      wx.showToast({ title: '已退订并撤销续费提醒', icon: 'success' });
+      await this.loadProjectsAndSubscriptions();
+    } catch (err) {
+      wx.showToast({ title: err instanceof Error ? err.message : '操作失败', icon: 'none' });
+    }
+  },
+  async onSubscriptionDateChange(e: WechatMiniprogram.PickerChange) {
+    const id = (e.currentTarget.dataset as { id: string }).id;
+    const nextRenewalDate = String(e.detail.value);
+    try {
+      await requestApi({
+        path: `/subscriptions/${id}`,
+        method: 'PUT',
+        data: { nextRenewalDate },
+      });
+      wx.showToast({ title: '已更新续费日并重排提醒', icon: 'success' });
+      await this.loadProjectsAndSubscriptions();
+    } catch (err) {
+      wx.showToast({ title: err instanceof Error ? err.message : '更新失败', icon: 'none' });
+    }
+  },
 
   onPreSubmitTransaction() {
     const cents = yuanInputToCents(this.data.amountYuan);
@@ -765,6 +867,10 @@ Page({
           title: this.data.titleInput.trim(),
           source: 'manual',
           deductFromLumpSum,
+          projectId:
+            !isAdvance && !isSelfTransfer && this.data.projectOptions[this.data.selectedProjectIdx]?.id
+              ? this.data.projectOptions[this.data.selectedProjectIdx]!.id
+              : null,
           subscription:
             this.data.direction === 'expense' && !isAdvance && this.data.isSubscription
               ? { cycle: this.data.cycleCodes[this.data.selectedCycleIdx] ?? 'yearly' }
@@ -1196,8 +1302,21 @@ Page({
       const res = await requestApi<{
         jobId: string;
         detectedEncoding: string;
+        paymentMethods?: string[];
         summary: { ready: number; duplicate: number };
-        rows: Array<{ id: string; rowStatus: string }>;
+        rows: Array<{
+          id: string;
+          occurredOn: string;
+          direction: string;
+          amountCents: number;
+          counterparty: string;
+          goodsDesc: string;
+          paymentMethod?: string;
+          rowStatus: string;
+          candidateSummary?: { title: string; amountCents: number; occurredOn: string } | null;
+          suggestedCategoryCode?: string;
+          suggestedSubCategory?: string;
+        }>;
       }>({
         path: '/imports/preview',
         method: 'POST',
@@ -1209,30 +1328,95 @@ Page({
           forceEncoding,
         },
       });
+      const previewRows = res.rows.map((r) => ({
+        id: r.id,
+        occurredOn: r.occurredOn,
+        direction: r.direction,
+        amountYuan: centsToYuanText(Number(r.amountCents)),
+        titleText: `${r.counterparty || ''} ${r.goodsDesc || ''}`.trim() || '导入明细',
+        paymentMethod: r.paymentMethod || '默认支付方式',
+        rowStatus: r.rowStatus,
+        selected: r.rowStatus === 'ready' && !r.candidateSummary,
+        candidateHint: r.candidateSummary
+          ? `疑似已手记：${r.candidateSummary.title} ¥${centsToYuanText(r.candidateSummary.amountCents)}`
+          : '',
+        suggestedCategoryLabel: r.suggestedSubCategory || '待归类',
+      }));
+      const selectedIds = previewRows.filter((r) => r.selected).map((r) => r.id);
+      const pmList = Array.isArray(res.paymentMethods) ? res.paymentMethods : [];
       this.setData({
         importJobId: res.jobId,
         importDetectedEncoding: res.detectedEncoding,
         importReadyCount: res.summary.ready,
+        importSelectedCount: selectedIds.length,
         importDupCount: res.summary.duplicate,
-        importReadyRowIds: res.rows.filter((r) => r.rowStatus === 'ready').map((r) => r.id),
+        importReadyRowIds: selectedIds,
+        importPreviewRows: previewRows,
+        importPaymentMappings: pmList.map((pm) => ({ paymentMethod: pm, accountIdx: 0 })),
+        importDeductLumpSum: false,
       });
     } catch (err) {
       wx.showToast({ title: err instanceof Error ? err.message : '账单解析失败', icon: 'none' });
     }
   },
 
+  onToggleImportRow(e: WechatMiniprogram.BaseEvent) {
+    const idx = Number((e.currentTarget.dataset as { index: number }).index);
+    const rows = [...this.data.importPreviewRows];
+    const row = rows[idx];
+    if (!row || row.rowStatus !== 'ready') return;
+    rows[idx] = { ...row, selected: !row.selected };
+    const selectedIds = rows.filter((r) => r.selected).map((r) => r.id);
+    this.setData({
+      importPreviewRows: rows,
+      importReadyRowIds: selectedIds,
+      importSelectedCount: selectedIds.length,
+    });
+  },
+
+  onImportPaymentAccountChange(e: WechatMiniprogram.PickerChange) {
+    const idx = Number((e.currentTarget.dataset as { index: number }).index);
+    const accIdx = Number(e.detail.value);
+    const mappings = [...this.data.importPaymentMappings];
+    const cur = mappings[idx];
+    if (!cur) return;
+    mappings[idx] = { ...cur, accountIdx: accIdx };
+    this.setData({ importPaymentMappings: mappings });
+  },
+
+  onToggleImportDeductLumpSum() {
+    this.setData({ importDeductLumpSum: !this.data.importDeductLumpSum });
+  },
+
   async onConfirmImport() {
     if (!this.data.importJobId || this.data.importReadyRowIds.length === 0) {
-      wx.showToast({ title: '没有可导入的新记录', icon: 'none' });
+      wx.showToast({ title: '请至少勾选 1 笔可入账记录', icon: 'none' });
       return;
+    }
+    const paymentMethodAccountMap: Record<string, string> = {};
+    for (const m of this.data.importPaymentMappings) {
+      const acc = this.data.accounts[m.accountIdx];
+      if (acc) {
+        paymentMethodAccountMap[m.paymentMethod] = acc.id;
+      }
     }
     try {
       const res = await requestApi<{ importedCount: number }>({
         path: `/imports/${this.data.importJobId}/confirm`,
         method: 'POST',
-        data: { selectedRowIds: this.data.importReadyRowIds },
+        data: {
+          selectedRowIds: this.data.importReadyRowIds,
+          paymentMethodAccountMap,
+          deductFromLumpSum: this.data.importDeductLumpSum,
+        },
       });
-      this.setData({ importJobId: '', importReadyRowIds: [] });
+      this.setData({
+        importJobId: '',
+        importReadyRowIds: [],
+        importPreviewRows: [],
+        importPaymentMappings: [],
+        importSelectedCount: 0,
+      });
       wx.showToast({ title: `已导入 ${res.importedCount} 笔`, icon: 'success' });
       await this.onReloadAll();
     } catch (err) {

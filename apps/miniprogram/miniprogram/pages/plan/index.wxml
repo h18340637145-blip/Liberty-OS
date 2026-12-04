@@ -121,7 +121,7 @@
     </view>
     <view wx:if="{{showMonthlyEditor}}" class="monthly-override-body">
       <view class="plan-auto-note">
-        支持仅修改指定单月的 5 大桶配比（沿用上方计算器当前比例）并设置「生活与娱乐 → 游戏」独立子预算，不影响其他月份与已生成的历史复盘快照。
+        支持独立读取并微调指定单月的 5 大桶比例与「生活与娱乐 → 游戏」独立子预算（{{monthlyHasCustom ? '当前月已有独立配置' : '当前沿用年度默认比例'}} · 有效月薪 ¥{{monthlyEffectiveSalaryYuan}}），不影响上方年度计算器与历史复盘快照。
       </view>
       <view class="row-2">
         <view class="field-row half">
@@ -141,6 +141,40 @@
           />
         </view>
       </view>
+
+      <view wx:for="{{monthlyBuckets}}" wx:key="code" class="bucket-item">
+        <view class="bucket-title-row">
+          <text class="bucket-name">{{item.name}}</text>
+          <text class="bucket-rollover tabular-num">¥{{item.amountInput}} / 月</text>
+        </view>
+        <view class="row-2">
+          <view class="half">
+            <view class="field-label">单月比例 (%)</view>
+            <input
+              class="field-input tabular-num"
+              type="digit"
+              value="{{item.percentInput}}"
+              data-code="{{item.code}}"
+              bindinput="onMonthlyBucketPercentInput"
+            />
+          </view>
+          <view class="half">
+            <view class="field-label">单月金额 (元)</view>
+            <input
+              class="field-input tabular-num"
+              type="digit"
+              value="{{item.amountInput}}"
+              data-code="{{item.code}}"
+              bindinput="onMonthlyBucketAmountInput"
+            />
+          </view>
+        </view>
+      </view>
+
+      <view wx:if="{{monthlyIsOverAllocated}}" class="over-alert">
+        单月 5 大桶比例合计（{{monthlyTotalPercentText}}%）超过 100%，请下调后再保存。
+      </view>
+
       <view class="btn-outline" bindtap="onSaveSingleMonthBudget">
         仅保存 {{monthlyTargetYm}} 单月预算与游戏子额度
       </view>

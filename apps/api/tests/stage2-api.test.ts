@@ -767,7 +767,7 @@ describe('LIBERTY OS Stage 2 API Integration Suite (S2-01 ~ S2-08)', () => {
       hasDiff: boolean;
       items: Array<{ code: string; passed: boolean }>;
     };
-    expect(recJson.items).toHaveLength(6);
+    expect(recJson.items).toHaveLength(7);
     expect(recJson.hasDiff).toBe(false);
     expect(recJson.items.every((i) => i.passed)).toBe(true);
   });

@@ -194,6 +194,69 @@ mpProfileBudgetRoutes.post('/profile/annual-budget/apply', zValidator('json', Ap
   return c.json({ ok: true, appliedMonths: targetMonths });
 });
 
+mpProfileBudgetRoutes.get('/profile/monthly-budget', async (c) => {
+  const db = c.get('db');
+  const mp = c.get('mpUser')!;
+  const yearMonth = c.req.query('month') ?? new Date().toISOString().slice(0, 7);
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(yearMonth)) {
+    return c.json({ error: 'INVALID_MONTH', message: '月份格式须为 YYYY-MM' }, 400);
+  }
+  const year = Number(yearMonth.slice(0, 4));
+
+  const [monthRows, annualRows, salaries] = await Promise.all([
+    db.query<{
+      bucket_code: BudgetBucketCode;
+      ratio_bp: number;
+      game_sub_budget_cents: number | null;
+    }>(
+      'SELECT bucket_code, ratio_bp, game_sub_budget_cents FROM public.monthly_budgets WHERE ledger_id = $1 AND year_month = $2',
+      [mp.ledgerId, yearMonth]
+    ),
+    db.query<{ bucket_code: BudgetBucketCode; ratio_bp: number }>(
+      'SELECT bucket_code, ratio_bp FROM public.annual_budget_ratios WHERE ledger_id = $1 AND year = $2',
+      [mp.ledgerId, year]
+    ),
+    db.query<{ effective_month: string; net_salary_cents: number }>(
+      'SELECT effective_month, net_salary_cents FROM public.salary_histories WHERE user_id = $1',
+      [mp.userId]
+    ),
+  ]);
+
+  const effectiveSalaryCents =
+    resolveEffectiveSalaryCents(
+      yearMonth,
+      salaries.map((s) => ({
+        effectiveMonth: s.effective_month.trim(),
+        netSalaryCents: Number(s.net_salary_cents),
+      }))
+    ) ?? 0;
+
+  const hasCustomMonthly = monthRows.length === 5;
+  const buckets = DEFAULT_BUDGET_BUCKETS.map((def) => {
+    const mHit = monthRows.find((r) => r.bucket_code === def.code);
+    const aHit = annualRows.find((r) => r.bucket_code === def.code);
+    return {
+      code: def.code,
+      name: def.name,
+      ratioBp: mHit ? Number(mHit.ratio_bp) : aHit ? Number(aHit.ratio_bp) : def.defaultRatioBp,
+    };
+  });
+
+  const flexRow = monthRows.find((r) => r.bucket_code === 'flexible');
+  const gameSubBudgetCents =
+    flexRow && flexRow.game_sub_budget_cents !== null && flexRow.game_sub_budget_cents !== undefined
+      ? Number(flexRow.game_sub_budget_cents)
+      : null;
+
+  return c.json({
+    yearMonth,
+    hasCustomMonthly,
+    effectiveSalaryCents,
+    gameSubBudgetCents,
+    buckets,
+  });
+});
+
 mpProfileBudgetRoutes.put('/profile/monthly-budget', zValidator('json', SaveMonthlyBudgetSchema), async (c) => {
   const db = c.get('db');
   const mp = c.get('mpUser')!;

@@ -6,6 +6,7 @@ import {
   LedgerResetRequestSchema,
   ReimburseAdvanceSchema,
   SaveMonthlyLumpSumSchema,
+  UpdateSubscriptionSchema,
   computeAdvanceSettlementUpdate,
   computeBucketNetExpenseCents,
   computeBudgetAllocation,
@@ -212,6 +213,18 @@ mpTransactionRoutes.post(
       }
     }
 
+    let resolvedProjectId: string | null = null;
+    if (body.projectId) {
+      const projRows = await db.query<{ id: string }>(
+        'SELECT id FROM public.personal_projects WHERE id = $1 AND user_id = $2',
+        [body.projectId, mp.userId]
+      );
+      if (!projRows[0]) {
+        return c.json({ error: 'PROJECT_NOT_FOUND', message: '未找到关联的个人项目' }, 404);
+      }
+      resolvedProjectId = projRows[0].id;
+    }
+
     const txId = `tx_${randomUUID().slice(0, 12)}`;
     const occurredAtIso = `${body.occurredOn}T12:00:00.000Z`;
     const reimbursementStatus = txKind === 'advance_out' ? 'pending' : 'none';
@@ -228,8 +241,8 @@ mpTransactionRoutes.post(
         `INSERT INTO public.transactions
           (id, ledger_id, user_id, direction, tx_kind, linked_tx_id, reimbursement_status, amount_cents,
            category_code, sub_category_name, advance_category_code, bucket_code, occurred_on, occurred_at, budget_month, bonus_period,
-           account_id, counterparty_account_id, title, note, source, scope, beneficiary, tags, deducted_lump_sum_cents, idempotency_key)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, 'personal', $22, $23, $24, $25)`,
+           account_id, counterparty_account_id, title, note, source, scope, project_id, beneficiary, tags, deducted_lump_sum_cents, idempotency_key)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, 'personal', $22, $23, $24, $25, $26)`,
         [
           txId,
           mp.ledgerId,
@@ -252,6 +265,7 @@ mpTransactionRoutes.post(
           body.title,
           body.note ?? null,
           body.source,
+          resolvedProjectId,
           body.beneficiary ?? null,
           body.tags,
           deductedLumpCents,
@@ -1100,4 +1114,75 @@ mpTransactionRoutes.post('/ledger/reset', zValidator('json', LedgerResetRequestS
   });
 
   return c.json({ ok: true, clearBudgets: body.clearBudgets });
+});
+
+mpTransactionRoutes.get('/subscriptions', async (c) => {
+  const db = c.get('db');
+  const mp = c.get('mpUser')!;
+  const rows = await db.query<Record<string, unknown>>(
+    'SELECT * FROM public.subscriptions WHERE ledger_id = $1 ORDER BY status ASC, next_renewal_date ASC NULLS LAST, created_at DESC',
+    [mp.ledgerId]
+  );
+  return c.json({ subscriptions: rows });
+});
+
+mpTransactionRoutes.put('/subscriptions/:id', zValidator('json', UpdateSubscriptionSchema), async (c) => {
+  const db = c.get('db');
+  const mp = c.get('mpUser')!;
+  const subId = c.req.param('id');
+  const body = c.req.valid('json');
+
+  const existingRows = await db.query<{
+    id: string;
+    status: string;
+    next_renewal_date: string | null;
+    amount_cents: number;
+  }>('SELECT id, status, next_renewal_date, amount_cents FROM public.subscriptions WHERE id = $1 AND ledger_id = $2', [
+    subId,
+    mp.ledgerId,
+  ]);
+  const cur = existingRows[0];
+  if (!cur) {
+    return c.json({ error: 'SUBSCRIPTION_NOT_FOUND', message: '未找到对应周期订阅项' }, 404);
+  }
+
+  const nextStatus = body.status ?? cur.status;
+  const nextRenewalDate =
+    body.nextRenewalDate !== undefined
+      ? body.nextRenewalDate
+      : cur.next_renewal_date
+        ? toIsoDate(cur.next_renewal_date)
+        : null;
+  const nextAmountCents = body.amountCents ?? Number(cur.amount_cents);
+
+  const shouldRevokePending =
+    nextStatus === 'cancelled' ||
+    nextRenewalDate === null ||
+    (cur.next_renewal_date !== null && nextRenewalDate !== toIsoDate(cur.next_renewal_date));
+
+  await db.transaction(async (tx) => {
+    await tx.exec(
+      'UPDATE public.subscriptions SET status = $2, next_renewal_date = $3, amount_cents = $4, updated_at = now() WHERE id = $1',
+      [subId, nextStatus, nextRenewalDate, nextAmountCents]
+    );
+
+    if (shouldRevokePending) {
+      await tx.exec(
+        "UPDATE public.message_delivery_logs SET status = 'cancelled' WHERE user_id = $1 AND status = 'pending' AND notification_id IN (SELECT id FROM public.user_notifications WHERE user_id = $1 AND source_ref_id = $2 AND status = 'active')",
+        [mp.userId, subId]
+      );
+      await tx.exec(
+        "UPDATE public.user_notifications SET status = 'cancelled' WHERE user_id = $1 AND source_ref_id = $2 AND status = 'active'",
+        [mp.userId, subId]
+      );
+    }
+  });
+
+  return c.json({
+    ok: true,
+    id: subId,
+    status: nextStatus,
+    nextRenewalDate,
+    revokedPendingAlerts: shouldRevokePending,
+  });
 });

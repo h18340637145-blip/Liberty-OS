@@ -29,6 +29,7 @@ mpConsoleRoutes.get('/console', async (c) => {
     activeFamRows,
     activeGoalRows,
     monthMarkRows,
+    unreadNotifRows,
   ] = await Promise.all([
     loadAccountsWithBalance(db, mp.ledgerId),
     db.query<{ confirmed_necessary_cost_cents: number | null; display_name: string }>(
@@ -75,6 +76,10 @@ mpConsoleRoutes.get('/console', async (c) => {
     db.query<{ goal_id: string; mark_date: string; status: string }>(
       "SELECT goal_id, mark_date, status FROM public.goal_daily_marks WHERE user_id = $1 AND to_char(mark_date, 'YYYY-MM') = $2",
       [mp.userId, currentMonth]
+    ),
+    db.query<{ cnt: number | string }>(
+      "SELECT count(*)::int AS cnt FROM public.user_notifications WHERE user_id = $1 AND status = 'active' AND is_read = FALSE",
+      [mp.userId]
     ),
   ]);
 
@@ -135,6 +140,7 @@ mpConsoleRoutes.get('/console', async (c) => {
   const fam = activeFamRows[0];
   return c.json({
     currentMonth,
+    unreadNotificationCount: Number(unreadNotifRows[0]?.cnt ?? 0),
     totalSavingsCents: savings.totalSavingsCents,
     pendingInitialAccountCount: savings.pendingInitialCount,
     lumpSumCalibrationPending: lumpState.lumpSumCalibrationPending,

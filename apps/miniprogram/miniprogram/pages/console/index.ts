@@ -2,6 +2,7 @@ import { centsToYuanText, getMpToken, loginWithWeChat, requestApi } from '../../
 
 interface ConsoleApiPayload {
   currentMonth: string;
+  unreadNotificationCount?: number;
   totalSavingsCents: number;
   pendingInitialAccountCount: number;
   lumpSumCalibrationPending?: boolean;
@@ -52,6 +53,7 @@ interface FamilyOverviewPayload {
 Page({
   data: {
     currentMonth: new Date().toISOString().slice(0, 7),
+    unreadNotificationCount: 0,
     viewScope: 'personal' as 'personal' | 'family',
     hasActiveFamily: false,
     familyName: '',
@@ -113,6 +115,7 @@ Page({
           : '待拆解本月目标日历';
       this.setData({
         currentMonth: data.currentMonth,
+        unreadNotificationCount: Number(data.unreadNotificationCount ?? 0),
         hasActiveFamily: hasFam,
         viewScope: hasFam ? this.data.viewScope : 'personal',
         familyName: data.familyContext?.familyName ?? '双人家庭空间',
@@ -197,6 +200,10 @@ Page({
 
   onGoAiReview() {
     wx.navigateTo({ url: '/pages/ai-review/index' });
+  },
+
+  onGoNotifications() {
+    wx.navigateTo({ url: '/pages/notifications/index' });
   },
 
   onGoFinanceAccounts() {

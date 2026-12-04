@@ -171,7 +171,7 @@ adminReconcileImportsRoutes.post(
     const db = c.get('db');
     const { ledgerId } = c.req.valid('json');
 
-    const [accInvalid, lumpNeg, budgetDrift, refundOverflow, advanceViolation] = await Promise.all([
+    const [accInvalid, lumpNeg, budgetDrift, refundOverflow, advanceViolation, orphanProjectRefs] = await Promise.all([
       db.query<{ cnt: number | string }>(
         'SELECT count(*)::int AS cnt FROM public.accounts WHERE ledger_id = $1 AND pending_initial = FALSE AND baseline_at IS NULL',
         [ledgerId]
@@ -243,6 +243,23 @@ adminReconcileImportsRoutes.post(
            )`,
         [ledgerId]
       ),
+      db.query<{ cnt: number | string }>(
+        `SELECT (
+           SELECT count(*)::int
+           FROM public.transactions t
+           WHERE t.ledger_id = $1
+             AND t.project_id IS NOT NULL
+             AND NOT EXISTS (
+               SELECT 1 FROM public.personal_projects p
+               WHERE p.id = t.project_id AND p.ledger_id = $1
+             )
+         ) + (
+           SELECT count(*)::int
+           FROM public.time_blocks tb
+           WHERE tb.source = 'template_draft' AND tb.is_confirmed = TRUE
+         ) AS cnt`,
+        [ledgerId]
+      ),
     ]);
 
     const driftedBuckets = budgetDrift.filter(
@@ -297,6 +314,15 @@ adminReconcileImportsRoutes.post(
           Number(advanceViolation[0]?.cnt ?? 0) === 0
             ? '全部垫付流水分类合法且满足「已报销 + 转消费 ≤ 垫付本金」与回款流水一一对应'
             : `发现 ${advanceViolation[0]?.cnt} 笔垫付分类或报销守恒异常`,
+      },
+      {
+        code: 'PROJECT_COST_HOURS_CONSISTENCY',
+        name: '三期个人项目成本关联与确认工时隔离校验',
+        passed: Number(orphanProjectRefs[0]?.cnt ?? 0) === 0,
+        summary:
+          Number(orphanProjectRefs[0]?.cnt ?? 0) === 0
+            ? '项目关联流水引用完整，且未确认作息模板草稿零混入已确认工时'
+            : `发现 ${orphanProjectRefs[0]?.cnt} 条孤立项目引用或模板草稿状态异常`,
       },
     ];
 

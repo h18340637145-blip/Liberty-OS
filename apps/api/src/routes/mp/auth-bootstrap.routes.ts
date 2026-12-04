@@ -11,8 +11,8 @@ mpAuthBootstrapRoutes.get('/health', (c) =>
   c.json({
     ok: true,
     service: 'liberty-api',
-    version: '1.2.0',
-    stage: 'stage-2',
+    version: '1.4.0',
+    stage: 'stage-3',
     surface: 'miniprogram',
     dbDriver: c.get('db').driver,
   })

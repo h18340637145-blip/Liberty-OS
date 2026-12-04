@@ -5,6 +5,7 @@ Page({
     hasActiveFamily: false,
     familyName: '双人家庭空间',
     pendingFamilyActions: 0,
+    unreadNotificationCount: 0,
   },
 
   onShow() {
@@ -18,6 +19,7 @@ Page({
   async loadBadges() {
     try {
       const res = await requestApi<{
+        unreadNotificationCount?: number;
         familyContext?: {
           hasActiveFamily: boolean;
           familyName: string | null;
@@ -27,6 +29,7 @@ Page({
       }>({ path: '/console' });
       const fc = res.familyContext;
       this.setData({
+        unreadNotificationCount: Number(res.unreadNotificationCount ?? 0),
         hasActiveFamily: Boolean(fc?.hasActiveFamily),
         familyName: fc?.familyName || '双人家庭空间',
         pendingFamilyActions:
@@ -35,6 +38,10 @@ Page({
     } catch {
       // handled globally
     }
+  },
+
+  onGoNotifications() {
+    wx.navigateTo({ url: '/pages/notifications/index' });
   },
 
   onGoSimulator() {
@@ -49,7 +56,11 @@ Page({
     wx.navigateTo({ url: '/pages/ai-review/index' });
   },
 
-  onStage3Tip() {
-    wx.showToast({ title: '第三阶段模块，敬请期待', icon: 'none' });
+  onGoCareer() {
+    wx.navigateTo({ url: '/pages/career/index' });
+  },
+
+  onGoTimeHealth() {
+    wx.navigateTo({ url: '/pages/time-health/index' });
   },
 });

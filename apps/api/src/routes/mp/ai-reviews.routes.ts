@@ -17,6 +17,7 @@ import type { AppVariables } from '../../middleware/auth';
 import { logAiUsage } from '../../services/ai-classifier';
 import { loadAccountsWithBalance, toIsoDate } from '../../services/ledger-helpers';
 import { sanitizeTextForAi } from '../../utils/sanitize';
+import { loadUserTwoWeekSleepAndOvertime } from './time-health.routes';
 
 export const mpAiReviewRoutes = new Hono<{ Variables: AppVariables }>();
 
@@ -91,7 +92,10 @@ async function collectRecordedDatesByScope(params: {
     ),
     db.query<{ record_date: string }>(
       `SELECT DISTINCT record_date FROM public.daily_health_logs
-       WHERE user_id = $1 AND to_char(record_date, 'YYYY-MM') = $2`,
+       WHERE user_id = $1 AND is_confirmed = TRUE AND to_char(record_date, 'YYYY-MM') = $2
+       UNION
+       SELECT DISTINCT record_date FROM public.time_blocks
+       WHERE user_id = $1 AND is_confirmed = TRUE AND to_char(record_date, 'YYYY-MM') = $2`,
       [userId, reviewMonth]
     ),
   ]);
@@ -465,6 +469,28 @@ mpAiReviewRoutes.post(
               : '当前未激活双人家庭空间',
             `隐私隔离校验：${partnerBoundaryNote}`,
           ],
+        });
+      } else if (scope === 'health') {
+        const twoWeek = await loadUserTwoWeekSleepAndOvertime(
+          db,
+          mp.userId,
+          `${reviewMonth}-25`
+        );
+        const evidenceLines = [
+          `本月已确认健康与作息实记自然日：${gate.recordedDaysByScope.health} 天（满足 ≥ ${minRecordedDays} 天门控，未确认模板草稿已严格剔除）`,
+          ...twoWeek.aiEvidenceLines,
+        ];
+        scopeAnalyses.push({
+          scope: 'health',
+          scopeLabel: scopeLabels.health,
+          gateBlocked: false,
+          recordedDays: gate.recordedDaysByScope.health,
+          requiredDays: minRecordedDays,
+          conclusion:
+            twoWeek.aiEvidenceLines.length > 0
+              ? `本月健康时间已实记 ${gate.recordedDaysByScope.health} 天；系统核对到连续两周恢复节律偏紧（${twoWeek.aiEvidenceLines[0]}）`
+              : `本月「${scopeLabels.health}」已累计 ${gate.recordedDaysByScope.health} 个自然日有效确认记录，作息与恢复节奏平稳。`,
+          evidence: evidenceLines,
         });
       } else {
         scopeAnalyses.push({

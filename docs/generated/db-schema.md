@@ -1,9 +1,9 @@
 # 数据库 Schema 参考手册（自动生成）
 
 > **DO NOT EDIT MANUALLY.** 本文件由 `scripts/generate-db-schema.mjs` 从 `cloudbase/migrations/*.sql` 自动解析生成，并由 `pnpm harness:check` 强制校验零漂移。
-> - **迁移脚本总数**：7 份
+> - **迁移脚本总数**：8 份
 > - **数据表总数**：49 张（100% 开启 PostgreSQL Row-Level Security，撤销 `PUBLIC`/`anon`/`authenticated` 直连权限，仅授权 `service_role`）
-> - **迁移源摘要（SHA-256 前 16 位）**：`1922b0ad332d9860`
+> - **迁移源摘要（SHA-256 前 16 位）**：`645fe1af18843f38`
 > - **更新命令**：修改或新增 `cloudbase/migrations/*.sql` 后，必须运行 `pnpm docs:gen-schema`。
 
 ## 1. 迁移演进台账
@@ -17,6 +17,7 @@
 | 5 | `cloudbase/migrations/20261202000100_portable_extensible_schema.sql` |
 | 6 | `cloudbase/migrations/20261203000100_stage_two_workflows.sql` |
 | 7 | `cloudbase/migrations/20261204000100_goal_calendar_and_finance_refactor.sql` |
+| 8 | `cloudbase/migrations/20261205000100_stage_three_enhancements.sql` |
 
 ## 2. 数据库存储过程与触发器
 
@@ -77,15 +78,15 @@
 | [`family_change_requests`](#publicfamily_change_requests) | C5 · 双人家庭共同空间 | 二期已上线 | 12 | `20261202000100_portable_extensible_schema.sql` |
 | [`family_wishes_notes`](#publicfamily_wishes_notes) | C5 · 双人家庭共同空间 | 二期已上线 | 10 | `20261202000100_portable_extensible_schema.sql` |
 | [`ai_monthly_reviews`](#publicai_monthly_reviews) | C6 · AI 语音、分类与月度复盘 | 二期已上线 | 13 | `20261202000100_portable_extensible_schema.sql` |
-| [`career_skills`](#publiccareer_skills) | C7 · 职业项目、168h 时间与主动预警 | 三期预置表（待开发路由/UI） | 9 | `20261202000100_portable_extensible_schema.sql` |
-| [`learning_outputs`](#publiclearning_outputs) | C7 · 职业项目、168h 时间与主动预警 | 三期预置表（待开发路由/UI） | 9 | `20261202000100_portable_extensible_schema.sql` |
-| [`personal_projects`](#publicpersonal_projects) | C7 · 职业项目、168h 时间与主动预警 | 三期预置表（待开发路由/UI） | 10 | `20261202000100_portable_extensible_schema.sql` |
-| [`schedule_templates`](#publicschedule_templates) | C7 · 职业项目、168h 时间与主动预警 | 三期预置表（待开发路由/UI） | 5 | `20261202000100_portable_extensible_schema.sql` |
-| [`time_blocks`](#publictime_blocks) | C7 · 职业项目、168h 时间与主动预警 | 三期预置表（待开发路由/UI） | 14 | `20261202000100_portable_extensible_schema.sql` |
-| [`daily_health_logs`](#publicdaily_health_logs) | C7 · 职业项目、168h 时间与主动预警 | 三期预置表（待开发路由/UI） | 11 | `20261202000100_portable_extensible_schema.sql` |
-| [`user_alert_settings`](#publicuser_alert_settings) | C7 · 职业项目、168h 时间与主动预警 | 三期预置表（待开发路由/UI） | 5 | `20261202000100_portable_extensible_schema.sql` |
-| [`user_notifications`](#publicuser_notifications) | C7 · 职业项目、168h 时间与主动预警 | 三期预置表（待开发路由/UI） | 11 | `20261202000100_portable_extensible_schema.sql` |
-| [`message_delivery_logs`](#publicmessage_delivery_logs) | C7 · 职业项目、168h 时间与主动预警 | 三期预置表（待开发路由/UI） | 10 | `20261202000100_portable_extensible_schema.sql` |
+| [`career_skills`](#publiccareer_skills) | C7 · 职业项目、168h 时间与主动预警 | 三期已上线（v1.4） | 9 | `20261202000100_portable_extensible_schema.sql` |
+| [`learning_outputs`](#publiclearning_outputs) | C7 · 职业项目、168h 时间与主动预警 | 三期已上线（v1.4） | 9 | `20261202000100_portable_extensible_schema.sql` |
+| [`personal_projects`](#publicpersonal_projects) | C7 · 职业项目、168h 时间与主动预警 | 三期已上线（v1.4） | 10 | `20261202000100_portable_extensible_schema.sql` |
+| [`schedule_templates`](#publicschedule_templates) | C7 · 职业项目、168h 时间与主动预警 | 三期已上线（v1.4） | 5 | `20261202000100_portable_extensible_schema.sql` |
+| [`time_blocks`](#publictime_blocks) | C7 · 职业项目、168h 时间与主动预警 | 三期已上线（v1.4） | 15 | `20261202000100_portable_extensible_schema.sql` |
+| [`daily_health_logs`](#publicdaily_health_logs) | C7 · 职业项目、168h 时间与主动预警 | 三期已上线（v1.4） | 11 | `20261202000100_portable_extensible_schema.sql` |
+| [`user_alert_settings`](#publicuser_alert_settings) | C7 · 职业项目、168h 时间与主动预警 | 三期已上线（v1.4） | 5 | `20261202000100_portable_extensible_schema.sql` |
+| [`user_notifications`](#publicuser_notifications) | C7 · 职业项目、168h 时间与主动预警 | 三期已上线（v1.4） | 14 | `20261202000100_portable_extensible_schema.sql` |
+| [`message_delivery_logs`](#publicmessage_delivery_logs) | C7 · 职业项目、168h 时间与主动预警 | 三期已上线（v1.4） | 10 | `20261202000100_portable_extensible_schema.sql` |
 | [`goal_daily_marks`](#publicgoal_daily_marks) | C4 · 愿景与目标日历 | 二期已上线（2026-12-04） | 7 | `20261204000100_goal_calendar_and_finance_refactor.sql` |
 
 ## 4. 逐表字段与约束明细
@@ -813,7 +814,7 @@
 
 ### `public.career_skills`
 
-- **领域**：C7 · 职业项目、168h 时间与主动预警 ｜ **状态**：三期预置表（待开发路由/UI） ｜ **RLS**：已启用（仅 `service_role`）
+- **领域**：C7 · 职业项目、168h 时间与主动预警 ｜ **状态**：三期已上线（v1.4） ｜ **RLS**：已启用（仅 `service_role`）
 
 | 字段 | 类型 | 可空 | 默认值 | 约束与外键 |
 | --- | --- | --- | --- | --- |
@@ -832,7 +833,7 @@
 
 ### `public.learning_outputs`
 
-- **领域**：C7 · 职业项目、168h 时间与主动预警 ｜ **状态**：三期预置表（待开发路由/UI） ｜ **RLS**：已启用（仅 `service_role`）
+- **领域**：C7 · 职业项目、168h 时间与主动预警 ｜ **状态**：三期已上线（v1.4） ｜ **RLS**：已启用（仅 `service_role`）
 
 | 字段 | 类型 | 可空 | 默认值 | 约束与外键 |
 | --- | --- | --- | --- | --- |
@@ -848,7 +849,7 @@
 
 ### `public.personal_projects`
 
-- **领域**：C7 · 职业项目、168h 时间与主动预警 ｜ **状态**：三期预置表（待开发路由/UI） ｜ **RLS**：已启用（仅 `service_role`）
+- **领域**：C7 · 职业项目、168h 时间与主动预警 ｜ **状态**：三期已上线（v1.4） ｜ **RLS**：已启用（仅 `service_role`）
 
 | 字段 | 类型 | 可空 | 默认值 | 约束与外键 |
 | --- | --- | --- | --- | --- |
@@ -867,7 +868,7 @@
 
 ### `public.schedule_templates`
 
-- **领域**：C7 · 职业项目、168h 时间与主动预警 ｜ **状态**：三期预置表（待开发路由/UI） ｜ **RLS**：已启用（仅 `service_role`）
+- **领域**：C7 · 职业项目、168h 时间与主动预警 ｜ **状态**：三期已上线（v1.4） ｜ **RLS**：已启用（仅 `service_role`）
 
 | 字段 | 类型 | 可空 | 默认值 | 约束与外键 |
 | --- | --- | --- | --- | --- |
@@ -882,7 +883,7 @@
 
 ### `public.time_blocks`
 
-- **领域**：C7 · 职业项目、168h 时间与主动预警 ｜ **状态**：三期预置表（待开发路由/UI） ｜ **RLS**：已启用（仅 `service_role`）
+- **领域**：C7 · 职业项目、168h 时间与主动预警 ｜ **状态**：三期已上线（v1.4） ｜ **RLS**：已启用（仅 `service_role`）
 
 | 字段 | 类型 | 可空 | 默认值 | 约束与外键 |
 | --- | --- | --- | --- | --- |
@@ -900,13 +901,14 @@
 | `note` | `varchar(200)` | YES | `—` | — |
 | `created_at` | `timestamptz` | NO | `now()` | — |
 | `updated_at` | `timestamptz` | NO | `now()` | — |
+| `is_overtime` | `boolean` | NO | `false` | — |
 - **索引**：
   - `idx_time_blocks_user_date` (`(user_id, record_date)`)
   - `idx_time_blocks_project_confirmed` (`(project_id) WHERE project_id IS NOT NULL AND is_confirmed = TRUE`)
 
 ### `public.daily_health_logs`
 
-- **领域**：C7 · 职业项目、168h 时间与主动预警 ｜ **状态**：三期预置表（待开发路由/UI） ｜ **RLS**：已启用（仅 `service_role`）
+- **领域**：C7 · 职业项目、168h 时间与主动预警 ｜ **状态**：三期已上线（v1.4） ｜ **RLS**：已启用（仅 `service_role`）
 
 | 字段 | 类型 | 可空 | 默认值 | 约束与外键 |
 | --- | --- | --- | --- | --- |
@@ -927,7 +929,7 @@
 
 ### `public.user_alert_settings`
 
-- **领域**：C7 · 职业项目、168h 时间与主动预警 ｜ **状态**：三期预置表（待开发路由/UI） ｜ **RLS**：已启用（仅 `service_role`）
+- **领域**：C7 · 职业项目、168h 时间与主动预警 ｜ **状态**：三期已上线（v1.4） ｜ **RLS**：已启用（仅 `service_role`）
 
 | 字段 | 类型 | 可空 | 默认值 | 约束与外键 |
 | --- | --- | --- | --- | --- |
@@ -939,7 +941,7 @@
 
 ### `public.user_notifications`
 
-- **领域**：C7 · 职业项目、168h 时间与主动预警 ｜ **状态**：三期预置表（待开发路由/UI） ｜ **RLS**：已启用（仅 `service_role`）
+- **领域**：C7 · 职业项目、168h 时间与主动预警 ｜ **状态**：三期已上线（v1.4） ｜ **RLS**：已启用（仅 `service_role`）
 
 | 字段 | 类型 | 可空 | 默认值 | 约束与外键 |
 | --- | --- | --- | --- | --- |
@@ -954,12 +956,16 @@
 | `trigger_at` | `timestamptz` | NO | `now()` | — |
 | `read_at` | `timestamptz` | YES | `—` | — |
 | `created_at` | `timestamptz` | NO | `now()` | — |
+| `status` | `varchar(20)` | NO | `'active'` | CHECK (status IN ('active', 'cancelled')) |
+| `source_ref_id` | `varchar(64)` | YES | `—` | — |
+| `metric_label` | `varchar(64)` | YES | `—` | — |
 - **索引**：
   - `idx_user_notifications_user_unread` (`(user_id, is_read, trigger_at DESC)`)
+  - `idx_user_notifications_source_ref` (`(user_id, source_ref_id, status) WHERE source_ref_id IS NOT NULL`)
 
 ### `public.message_delivery_logs`
 
-- **领域**：C7 · 职业项目、168h 时间与主动预警 ｜ **状态**：三期预置表（待开发路由/UI） ｜ **RLS**：已启用（仅 `service_role`）
+- **领域**：C7 · 职业项目、168h 时间与主动预警 ｜ **状态**：三期已上线（v1.4） ｜ **RLS**：已启用（仅 `service_role`）
 
 | 字段 | 类型 | 可空 | 默认值 | 约束与外键 |
 | --- | --- | --- | --- | --- |

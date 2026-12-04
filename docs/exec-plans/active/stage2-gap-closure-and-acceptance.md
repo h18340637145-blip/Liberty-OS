@@ -1,34 +1,21 @@
-# 活跃执行计划：二期云端发布验收与细粒度交互补齐
+# 活跃执行计划：云端生产迁移与微信真机全阶段发布验收
 
-- **状态**：Active（进行中）
-- **优先级**：P1（先于三期新功能开发）
-- **关联规格**：[finance-ledger-and-advances.md](../../product-specs/finance-ledger-and-advances.md)、[new-user-onboarding.md](../../product-specs/new-user-onboarding.md)、[PRD §现有功能验收边界](../../LIBERTY产品需求文档.md#现有功能验收边界)
+- **状态**：Active（一至三期全部代码与 45 项本地自动化测试已闭环，进入现网发布与真机复测阶段）
+- **优先级**：P1
+- **关联规格**：[PRD §现有功能验收边界](../../LIBERTY产品需求文档.md#现有功能验收边界)、[stage3-roadmap-specs.md](../../product-specs/stage3-roadmap-specs.md)
 
 ## 1. 目标与非目标
 
-- **目标**：完成 `2026-12-04` 重构版本在远端 CloudBase PostgreSQL 与微信真机上的端到端闭环验收，并按优先级补齐一/二期遗留的 4 项客户端细粒度体验缺口。
-- **非目标**：不在本计划内引入三期职业、168h 时间或微信订阅消息能力。
+- **目标**：在腾讯云 CloudBase 生产环境执行最新 SQL 迁移（至第 8 号迁移 `20261205000100`），部署 `v1.4` `liberty-api` 与 `liberty-web` 静态管理后台，并在 iOS / Android 微信真机完成语音、导入、日历、双人家庭与三期新模块的线上验收留档。
+- **非目标**：不新增未在 PRD 定义的第四阶段需求。
 
-## 2. 涉及架构层与文件
+## 2. 已收口项与待执行线上清单
 
-- 数据库远端迁移：`cloudbase/migrations/20261203000100_*.sql`、`20261204000100_*.sql`
-- 后端路由：`apps/api/src/routes/mp/voice-ai.routes.ts`、`apps/api/src/routes/mp/imports.routes.ts`
-- 小程序页面：`apps/miniprogram/miniprogram/pages/plan/`、`pages/finance/`、`components/voice-drawer/`
-
-## 3. 分步任务清单
-
-- [ ] **Task 1：远端迁移与二期重构真机验收**
-  - [ ] 在生产/预发环境执行 `pnpm db:migrate` 确认第 6、7 号迁移落库并复核 RLS 权限。
-  - [ ] 在微信真机逐条执行 PRD「本次变更验收」7 大场景（默认餐饮、4 类工作垫付结算、跨月原付款删除、Q1 15/59 天日历汇总、未来日期禁用与失败回滚、同日去重与待拆解空态、金额量化开关）。
-- [ ] **Task 2：补齐语音与批量导入的月底补录余款冲减（对应 `TD-01`）**
-  - [ ] 当目标月份存在 `monthly_lump_sums.residual_cents > 0` 时，支持在语音草稿确认入账与离线账单导入确认时选择冲减补录余款，并写入 `transactions.deducted_lump_sum_cents`。
-  - [ ] 在 `apps/api/tests/` 补充语音/导入冲减余款与删除回补集成测试。
-- [ ] **Task 3：补齐小程序独立单月预算与游戏子预算编辑 UI（对应 `TD-02`）**
-  - [ ] 在 `pages/plan` 或 `pages/finance` 接入已有 `PUT /api/v1/profile/monthly-budget` 接口，支持单月微调比例及设置 `game_sub_budget_cents`。
-- [ ] **Task 4：完善离线账单导入逐行核对与账户映射（对应 `TD-03`）**
-  - [ ] 在预览态支持逐行勾选入账/跳过、按支付方式字符串映射不同资金账户，并高亮展示同日期+同金额+同方向的疑似手工已记候选。
-
-## 4. 验收判据
-
-1. 全部新增代码通过 `pnpm harness:check && pnpm test && pnpm typecheck && pnpm build`。
-2. 留存云托管版本号、小程序体验版构建号、真机机型与逐项实测结果后，将本计划移入 `completed/` 并关闭 `tech-debt-tracker.md` 对应条目。
+- [x] 补齐语音与批量导入的月底补录余款冲减、逐行勾选与支付方式映射多账户（已在 `v1.4` M1 完成）。
+- [x] 补齐小程序独立单月预算与游戏子预算回显编辑界面（已在 `v1.4` M1 完成）。
+- [x] 交付三期职业项目看板、168h 作息时间健康、主动预警通知中心及后台补偿治理（已在 `v1.4` M2～M4 完成）。
+- [ ] **Task 1：CloudBase 生产数据库与容器发布**
+  - [ ] 执行 `pnpm db:migrate` 应用 `20261203000100`～`20261205000100` 迁移并核验 49 张表 RLS 状态。
+  - [ ] 配置可选 `WECHAT_SUB_TEMPLATE_FINANCE` / `WECHAT_SUB_TEMPLATE_REMINDER` 与 `CRON_TRIGGER_SECRET` 环境变量并更新 `liberty-api`、`liberty-web`。
+- [ ] **Task 2：多机型微信真机回归验收**
+  - [ ] 真机验证长按 MP3 录音、弱网重试、离线 CSV/XLSX 选择与导出分享、双人家庭邀请确认、以及订阅消息服务通知触达。

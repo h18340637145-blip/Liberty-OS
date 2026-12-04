@@ -94,6 +94,7 @@ export const CreateTransactionSchema = z
     source: z.enum(['manual', 'voice', 'import']).default('manual'),
     deductFromLumpSum: z.boolean().default(false),
     tags: z.array(z.string().max(32)).max(10).default([]),
+    projectId: z.string().trim().max(64).nullable().optional(),
     beneficiary: z.string().trim().max(32).nullable().optional(),
     subscription: z
       .object({
@@ -207,6 +208,9 @@ export const VoiceEntryModuleSchema = z.enum([
   'simulator',
   'family',
   'ai',
+  'career',
+  'health',
+  'notifications',
 ]);
 
 export const VoiceUrlParseRequestSchema = z.object({
@@ -453,4 +457,144 @@ export const AdminCreateAnnouncementSchema = AdminHighRiskReasonSchema.extend({
   title: z.string().trim().min(2).max(160),
   announcementType: z.enum(['notice', 'feature', 'import_tip', 'maintenance']),
   position: z.enum(['top_bar', 'modal']).default('top_bar'),
+});
+
+// v1.4 M1: Offline Import Row Mapping, Selection & Lump-Sum Supplement Deduction
+export const ConfirmImportJobSchema = z.object({
+  selectedRowIds: z.array(z.string().trim().min(1)).min(1),
+  paymentMethodAccountMap: z.record(z.string(), z.string().trim().min(1)).optional(),
+  rowOverrides: z
+    .record(
+      z.string(),
+      z.object({
+        accountId: z.string().trim().min(1).optional(),
+        categoryCode: z.string().trim().min(1).max(40).optional(),
+        subCategoryName: z.string().trim().min(1).max(40).optional(),
+      })
+    )
+    .optional(),
+  deductFromLumpSum: z.boolean().default(false),
+});
+
+export const UpdateSubscriptionSchema = z.object({
+  status: z.enum(['active', 'cancelled']).optional(),
+  nextRenewalDate: IsoDateSchema.nullable().optional(),
+  amountCents: z.number().int().positive().optional(),
+});
+
+// Stage 3: Career Skills, Learning Outputs & 5-State Personal Projects (PRD §7)
+export const UpsertCareerSkillSchema = z.object({
+  targetRole: z.string().trim().max(80).default(''),
+  transitionMonths: z.number().int().min(1).max(120).nullable().optional(),
+  skillName: z.string().trim().min(1).max(64),
+  currentLevel: z.number().int().min(1).max(5).default(1),
+  targetLevel: z.number().int().min(1).max(5).default(3),
+  sortOrder: z.number().int().min(0).max(100).default(0),
+});
+
+export const CreateLearningOutputSchema = z.object({
+  skillId: z.string().trim().max(64).nullable().optional(),
+  title: z.string().trim().min(1).max(160),
+  progressPercent: z.number().int().min(0).max(100).default(0),
+  artifactUrl: z.string().trim().max(512).nullable().optional(),
+  lastStudiedOn: IsoDateSchema.nullable().optional(),
+});
+
+export const UpdateLearningOutputSchema = CreateLearningOutputSchema.partial();
+
+export const PersonalProjectStatusSchema = z.enum([
+  'ideation',
+  'validating',
+  'running',
+  'paused',
+  'archived',
+]);
+
+export const CreatePersonalProjectSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  status: PersonalProjectStatusSchema.default('ideation'),
+  hypothesis: z.string().trim().max(500).default(''),
+  stageFeedback: z.string().trim().max(500).default(''),
+  confirmExceedWip: z.boolean().default(false),
+});
+
+export const UpdatePersonalProjectSchema = z.object({
+  name: z.string().trim().min(1).max(120).optional(),
+  status: PersonalProjectStatusSchema.optional(),
+  hypothesis: z.string().trim().max(500).optional(),
+  stageFeedback: z.string().trim().max(500).optional(),
+  confirmExceedWip: z.boolean().default(false),
+});
+
+// Stage 3: 168h Schedule Templates, Time Blocks & Daily Health Logs (PRD §8)
+export const TimeBlockCategorySchema = z.enum([
+  'sleep',
+  'work_commute',
+  'family_social',
+  'chores',
+  'autonomous',
+]);
+
+export const AutonomousSubTypeSchema = z.enum(['study', 'project', 'exercise', 'rest']);
+
+export const ScheduleTemplateItemSchema = z.object({
+  category: TimeBlockCategorySchema,
+  subType: AutonomousSubTypeSchema.nullable().optional(),
+  startMinute: z.number().int().min(0).max(1439).nullable().optional(),
+  endMinute: z.number().int().min(1).max(1440).nullable().optional(),
+  durationMinutes: z.number().int().min(1).max(1440),
+  label: z.string().trim().max(80).default(''),
+});
+
+export const UpsertScheduleTemplateSchema = z.object({
+  dayType: z.enum(['workday', 'restday']),
+  blocks: z.array(ScheduleTemplateItemSchema).min(1).max(24),
+});
+
+export const SaveDailyTimeBlocksSchema = z.object({
+  recordDate: IsoDateSchema,
+  blocks: z
+    .array(
+      z.object({
+        category: TimeBlockCategorySchema,
+        subType: AutonomousSubTypeSchema.nullable().optional(),
+        projectId: z.string().trim().max(64).nullable().optional(),
+        startMinute: z.number().int().min(0).max(1439).nullable().optional(),
+        endMinute: z.number().int().min(1).max(1440).nullable().optional(),
+        durationMinutes: z.number().int().min(1).max(1440),
+        isOvertime: z.boolean().default(false),
+        source: z.enum(['manual', 'voice']).default('manual'),
+        note: z.string().trim().max(200).optional(),
+      })
+    )
+    .min(1)
+    .max(30),
+});
+
+export const UpsertDailyHealthLogSchema = z.object({
+  recordDate: IsoDateSchema,
+  sleepHours: z.number().min(0).max(24).nullable().optional(),
+  exerciseSummary: z.string().trim().max(160).default(''),
+  exerciseMinutes: z.number().int().min(0).max(1440).default(0),
+  energyState: z.enum(['energetic', 'tired', 'sick']).default('energetic'),
+  medicalMemo: z.string().trim().max(400).nullable().optional(),
+});
+
+// Stage 3: Proactive Notifications & WeChat Subscribe Settings (PRD §10)
+export const UpdateAlertSettingsSchema = z.object({
+  renewalAdvanceDays: z.number().int().min(1).max(30).optional(),
+  runwayWarnMonths: z.number().min(0).max(60).optional(),
+  wechatSubEnabled: z.boolean().optional(),
+});
+
+export const CreateCustomReminderSchema = z.object({
+  title: z.string().trim().min(1).max(160),
+  summary: z.string().trim().max(300).default(''),
+  triggerDate: IsoDateSchema,
+  targetRoute: z.string().trim().max(200).optional(),
+});
+
+export const MarkNotificationsReadSchema = z.object({
+  notificationIds: z.array(z.string().trim().min(1)).optional(),
+  markAll: z.boolean().default(false),
 });

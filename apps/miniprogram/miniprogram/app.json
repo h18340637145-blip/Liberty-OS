@@ -9,6 +9,9 @@
     "pages/simulator/index",
     "pages/family/index",
     "pages/ai-review/index",
+    "pages/career/index",
+    "pages/time-health/index",
+    "pages/notifications/index",
     "pages/login/index"
   ],
   "window": {

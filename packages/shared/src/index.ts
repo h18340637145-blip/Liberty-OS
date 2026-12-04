@@ -5,4 +5,7 @@ export * from './calculators/goals';
 export * from './calculators/simulator';
 export * from './calculators/family';
 export * from './calculators/ai-gate';
+export * from './calculators/career-projects';
+export * from './calculators/time-health';
+export * from './calculators/alerts';
 export * from './schemas/index';

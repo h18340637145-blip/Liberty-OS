@@ -1,0 +1,100 @@
+<view class="page-shell">
+  <view class="top-head">
+    <view>
+      <view class="page-title">主动预警与通知中心</view>
+      <view class="page-sub tabular-num">当前未读 {{unreadCount}} 条 · 保障桶按全年滚存精准考核</view>
+    </view>
+    <view class="voice-chip" bindtap="onOpenVoice">
+      <image class="voice-icon" src="/assets/voice/yuyin.png" mode="aspectFit" />
+      <text>语音备忘</text>
+    </view>
+  </view>
+
+  <!-- 1. Custom Reminder Quick Input -->
+  <view class="card">
+    <view class="card-title">新增自定义备忘提醒</view>
+    <view class="row-2">
+      <input class="field-input flex-2" value="{{remTitleInput}}" bindinput="onRemTitleInput" placeholder="例如：续缴年度商业医保 / 复盘季度目标" />
+      <picker class="flex-1" mode="date" value="{{remTriggerDate}}" bindchange="onRemDateChange">
+        <view class="field-input tabular-num">{{remTriggerDate}}</view>
+      </picker>
+    </view>
+    <view class="btn-outline mt-12" bindtap="onCreateReminder">添加备忘提醒</view>
+  </view>
+
+  <!-- 2. Multi-Category Notification List -->
+  <view class="card">
+    <view class="row-between">
+      <view class="card-title mb-0">通知与预警列表</view>
+      <text wx:if="{{unreadCount > 0}}" class="link-btn" bindtap="onMarkAllRead">一键全部已读</text>
+    </view>
+
+    <view class="filter-tabs">
+      <view
+        wx:for="{{filterTabs}}"
+        wx:key="code"
+        class="f-tab {{activeFilter === item.code ? 'f-tab-on' : ''}}"
+        data-code="{{item.code}}"
+        bindtap="onSwitchFilter"
+      >
+        {{item.label}}
+      </view>
+    </view>
+
+    <view wx:if="{{notifications.length === 0}}" class="empty-hint">当前筛选分类下暂无预警或通知记录。</view>
+
+    <view
+      wx:for="{{notifications}}"
+      wx:key="id"
+      class="ntf-card tap-card"
+      data-id="{{item.id}}"
+      data-route="{{item.targetRoute}}"
+      data-read="{{item.isRead}}"
+      bindtap="onTapNotificationCard"
+    >
+      <view class="ntf-top">
+        <view class="ntf-title-wrap">
+          <view wx:if="{{!item.isRead}}" class="unread-dot"></view>
+          <text class="ntf-title">{{item.title}}</text>
+        </view>
+        <text wx:if="{{item.metricLabel}}" class="pill {{item.category === 'finance_alert' ? 'pill-warn' : 'pill-sage'}} tabular-num">
+          {{item.metricLabel}}
+        </text>
+      </view>
+      <view class="ntf-desc">{{item.summary}}</view>
+      <view class="ntf-foot tabular-num">
+        <text>{{item.categoryBadge}} · {{item.triggerDateText}}</text>
+        <text class="link-btn">直达处理 →</text>
+      </view>
+    </view>
+  </view>
+
+  <!-- 3. Alert Thresholds & WeChat Subscribe Settings -->
+  <view class="card">
+    <view class="card-title">个人预警阈值与微信订阅消息设置</view>
+    <view class="row-2">
+      <view class="half">
+        <view class="field-label">订阅续费提前提醒（天）</view>
+        <input class="field-input tabular-num" type="number" value="{{renewalAdvanceDaysInput}}" bindinput="onAdvDaysInput" />
+      </view>
+      <view class="half">
+        <view class="field-label">安全周期预警线（月）</view>
+        <input class="field-input tabular-num" type="digit" value="{{runwayWarnMonthsInput}}" bindinput="onRunwayWarnInput" />
+      </view>
+    </view>
+
+    <view class="sub-auth-row" bindtap="onToggleWechatSub">
+      <checkbox checked="{{wechatSubEnabled}}" color="#1D6B52" />
+      <text>开启微信订阅消息服务通知触达（未配置模板时自动保底站内通知）</text>
+    </view>
+
+    <view class="btn-primary mt-16" bindtap="onSaveSettings">保存预警与通知偏好</view>
+  </view>
+
+  <voice-drawer
+    visible="{{voiceVisible}}"
+    entryModule="notifications"
+    bind:close="onCloseVoice"
+    bind:draftconfirmed="onVoiceDraftConfirmed"
+  />
+</view>

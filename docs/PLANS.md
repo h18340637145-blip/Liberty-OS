@@ -34,7 +34,7 @@ docs/exec-plans/
 | --- | --- | --- | --- |
 | **一期 · 个人记账与基础运维** | 微信登录、档案月薪、5 大桶年度预算、手记/校准/双模补录、离线账单导入导出、语音快记、Web 后台 7 大治理模块 | **核心主链路已上线**（早期参考见 [plan1.md](./plan1.md)），剩余真机与细粒度体验项纳入二期收口计划 | [completed/stage1-core-ledger-and-voice.md](./exec-plans/completed/stage1-core-ledger-and-voice.md) |
 | **二期 · 人生与家庭规划 + 2026-12-04 重构** | 四维愿景与目标树、月度目标日历三态打勾及并集汇总、可选金额量化开关、4 类工作垫付报销、删除原付款替代独立退款、双人家庭空间、资产模拟器、7 天门控 AI 月度复盘 | **已完成代码重构与单测/集成回归**；正处于云端发布与微信真机闭环验收及遗留体验补齐阶段 | 已完成：[completed/stage2-goals-family-and-refactor.md](./exec-plans/completed/stage2-goals-family-and-refactor.md)<br/>进行中：[active/stage2-gap-closure-and-acceptance.md](./exec-plans/active/stage2-gap-closure-and-acceptance.md) |
-| **三期 · 事业、168h 时间健康与主动预警** | 岗位技能树、五状态个人项目 ROI/时薪看板、作息模板与每周 168 小时分布、连续两周睡眠/加班核对、多维预警中心与微信订阅消息投递 | **数据库 9 张扩展表已在迁移 5 预置（RLS 已锁）**；计算器、API 子路由与双端页面处于待开发规划态 | [active/stage3-career-time-and-alerts.md](./exec-plans/active/stage3-career-time-and-alerts.md) |
+| **三期 · 事业、168h 时间健康与主动预警** | 岗位技能树、五状态个人项目 ROI/时薪看板、作息模板与每周 168 小时分布、连续两周睡眠/加班核对、多维预警中心与微信订阅消息投递 | **已在 v1.4 完整交付并通过单测与集成测试闭环**（待线上真机与模板 ID 复验） | 已完成：[completed/stage3-career-time-and-alerts.md](./exec-plans/completed/stage3-career-time-and-alerts.md) |
 
 ## 3. 历史计划文档关系说明
 

@@ -16,7 +16,7 @@ flowchart LR
     end
 
     subgraph Backend["统一服务层 apps/api (Node 22 + Hono)"]
-        MP_API["C 端路由组 /api/v1<br/>10 个领域路由模块"]
+        MP_API["C 端路由组 /api/v1<br/>13 个领域路由模块"]
         ADM_API["B 端路由组 /api/admin/v1<br/>7 个治理路由模块"]
         SVC["领域服务层<br/>ledger / bill-parser / voice / ai / audit"]
         DBA["三模可移植 DbAdapter<br/>db.transaction 原子事务"]
@@ -68,7 +68,7 @@ flowchart LR
 | **C5 · 未来资产情景模拟器** | 二期已上线 | `simulator.ts` | 纯前端/沙盒计算（零写库接口） | `pages/simulator` | 无写库（只读引用已确认储备与计划基线） |
 | **C6 · 双人家庭共同规划** | 二期已上线 | `family.ts` (`computeFamilyMonthlyOverview`, `buildPairFingerprint`) | `family.routes.ts` | `pages/family`、`pages/more` | `family_spaces`、`family_members`、`family_internal_transfers`、`family_change_requests`、`family_wishes_notes` |
 | **C7 · 语音快记与 AI 月度复盘** | 一/二期已上线 | `ai-gate.ts` (`evaluateAiReviewGate`) | `voice-ai.routes.ts`、`ai-reviews.routes.ts` | `components/voice-drawer`、`pages/ai-review` | `storage_objects`、`ai_usage_logs`、`ai_monthly_reviews` |
-| **C8 · 职业项目、168h 时间与主动预警** | **三期规划中**（仅表结构预置） | 待建（规划阶段） | 预留零侵入挂载槽位 | `pages/more` 展示阶段预览提示 | `career_skills`、`learning_outputs`、`personal_projects`、`schedule_templates`、`time_blocks`、`daily_health_logs`、`user_alert_settings`、`user_notifications`、`message_delivery_logs` |
+| **C8 · 职业项目、168h 时间与主动预警** | **三期已上线（v1.4）** | `career-projects.ts`、`time-health.ts`、`alerts.ts` | `career.routes.ts`、`time-health.routes.ts`、`notifications.routes.ts` | `pages/career`、`pages/time-health`、`pages/notifications` | `career_skills`、`learning_outputs`、`personal_projects`、`schedule_templates`、`time_blocks`、`daily_health_logs`、`user_alert_settings`、`user_notifications`、`message_delivery_logs` |
 
 ### 3.2 Web 管理后台 B 端领域（`/api/admin/v1`）
 
