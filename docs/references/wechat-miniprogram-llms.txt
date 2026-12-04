@@ -1,0 +1,36 @@
+# WeChat Miniprogram Architecture Reference (LLM Compact Context)
+
+## 1. Product & Compliance Redlines
+- AppID: `wxadb53ec0d8e81759`
+- Pure WeChat Login ONLY: Authenticate exclusively via `wx.login()` -> `/api/v1/auth/wechat-login` -> `OpenID`. NEVER add phone-number binding (`getPhoneNumber`), SMS OTP, or cross-platform account merge flows.
+- Zero Payment / Zero Real Money Movement: NEVER import `wx.requestPayment` or any payment/recharge/tipping SDK. Every account, calibration, transfer, advance, and lump-sum supplement in LIBERTY is strictly a bookkeeping ledger record.
+
+## 2. Portable Gateway Transport (`apps/miniprogram/miniprogram/config/env.ts`)
+All API calls go through `miniprogram/services/api.ts` governed by `MP_ENV_CONFIG.transportMode`:
+- `'auto'` (default): Tries `wx.cloud.callContainer` (`service: 'liberty-api'`) first; falls back to `httpsApiBaseUrl` / `localDevApiBase` if container call is unavailable.
+- `'cloudrun'`: Forces `wx.cloud.callContainer`.
+- `'https'`: Standard HTTPS `wx.request` for cloud-agnostic self-hosted deployments.
+- `'local'`: Points to `http://localhost:3001` during local development.
+
+## 3. Navigation & Shared Voice Drawer
+- 5 Custom Bottom Tabs (`custom-tab-bar/index.ts`):
+  1. `pages/console/index` (控制台)
+  2. `pages/finance/index` (财务中心)
+  3. `pages/goals/index` (人生规划)
+  4. `pages/more/index` (更多模块)
+  5. `pages/plan/index` (个人计划)
+- Secondary Pages:
+  - `pages/goal-calendar/index` (月度目标日历: tri-state `achieved` ✓ / `missed` × / `unmarked`, blocks future dates & out-of-range dates, rolls back UI on save failure)
+  - `pages/simulator/index` (未来资产情景模拟器: pure read-only sandbox, never mutates ledger/budget)
+  - `pages/family/index` (家庭共同规划: 2-person invite, rent replacement, dual-confirm internal transfer, dual-approve bill edits)
+  - `pages/ai-review/index` (Liberty AI 月度复盘: scope checkboxes, 7-day gate feedback, frozen budget snapshot)
+  - `pages/login/index` (微信登录引导)
+- Shared `components/voice-drawer`:
+  - Press-and-hold `RecorderManager` (`format: 'mp3'`, `sampleRate: 16000`, `numberOfChannels: 1`, `duration: 30000`).
+  - Rejects empty recordings or clips `< 350ms`; enforces `<= 3 MB` file cap.
+  - Hides `custom-tab-bar` while open and restores it cleanly on close/unmount.
+
+## 4. Offline Bill Import & Export
+- Uses `wx.chooseMessageFile` from WeChat chat (e.g. File Transfer Assistant) for extracted `.csv` or `.xlsx` files from WeChat Pay / Alipay.
+- Reads file as Base64 -> `POST /api/v1/imports/preview` (server auto-detects UTF-8 / GBK via `iconv-lite` or parses `.xlsx` via `ExcelJS`, deduplicates by `(ledger_id, import_source, external_tx_id)`).
+- Full CSV ledger export (`GET /api/v1/transactions/export-csv`) writes to `wx.env.USER_DATA_PATH` and invokes `wx.shareFileMessage`.

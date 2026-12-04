@@ -1,0 +1,43 @@
+# LIBERTY OS Design System Reference (LLM Compact Context)
+
+## 1. Visual Identity & Anti-Slop Philosophy
+- Aesthetic: Warm Neutral Paper & Pine-Sage Ink ("Editorial Financial Calm").
+- Hard Prohibitions:
+  - ZERO violet/indigo/purple AI-gradient cliches (`#6366f1`, `#8b5cf6`, neon glassmorphism).
+  - ZERO `transition: all` on any Web or Miniprogram element.
+  - ZERO `ease-in` curves on interactive UI entrances or press states.
+  - ZERO non-tabular numbers on financial figures, percentages, dates, or runway metrics (always apply `.tabular-nums` on Web and `.tabular-num` on Miniprogram).
+
+## 2. Canonical Color Tokens
+### Web Admin (`apps/admin/src/app/globals.css`)
+- `--surface-canvas`: `#f4f2ec` (94% warm neutral background)
+- `--surface-card`: `#fcfbf8` (elevated paper surface)
+- `--surface-subtle`: `#ebe8df` (muted badge/table header fill)
+- `--surface-ink-band`: `#133629` (deep forest header/hero band)
+- `--ink-strong`: `#151c17` (primary copy, >= 7:1 AAA contrast on canvas/card)
+- `--ink-muted`: `#515b54` (secondary copy)
+- `--border-subtle`: `#dfdcd2` (upgraded via `color-mix(in oklab, var(--ink-strong) 12%, transparent)`)
+- `--border-strong`: `#cbc6b8`
+- `--brand-color`: `#175c45` | `--brand-hover`: `#124836` | `--brand-soft`: `#e2efe9`
+- `--danger-terra`: `#a84d2d` | `--danger-hover`: `#8f3f23` | `--danger-soft`: `#f9e8e1`
+
+### WeChat Miniprogram (`apps/miniprogram/miniprogram/app.wxss`)
+- `--bg-canvas`: `#f4f2ec` | `--bg-card`: `#fcfbf8` | `--bg-subtle`: `#ebe8df`
+- `--bg-ink-hero`: `#133629` | `--bg-ink-deficit`: `#6e2f1a`
+- `--ink-primary`: `#151c17` | `--ink-secondary`: `#515b54` | `--ink-muted`: `#78827b`
+- `--brand-sage`: `#175c45` | `--brand-sage-soft`: `#e2efe9`
+- `--accent-amber`: `#a84d2d` | `--accent-amber-soft`: `#f9e8e1`
+- `--border-hairline`: `#dfdcd2`
+- Navigation window (`app.json`): `#F5F4EF` background, `black` text, custom tab bar `#FDFCF9` with `#1D6B52` active tint.
+
+## 3. Motion & Easing Curves
+- `--ease-out`: `cubic-bezier(0.23, 1, 0.32, 1)` (150ms button press/hover, 140ms input focus ring)
+- `--ease-enter`: `cubic-bezier(0.22, 1, 0.36, 1)` (panel/card entrance)
+- `--ease-in-out`: `cubic-bezier(0.77, 0, 0.175, 1)` (state swap)
+- `--ease-drawer`: `cubic-bezier(0.32, 0.72, 0, 1)` (iOS-grade bottom sheet / `voice-drawer`)
+- Focus rings (`:focus-visible`): `outline: 2px solid var(--brand-color); outline-offset: 2px; transition: none;` (instant crisp visibility, never animated).
+
+## 4. Layout & Component Primitives
+- Miniprogram `.page-shell`: symmetric horizontal edges `28rpx 32rpx calc(176rpx + env(safe-area-inset-bottom))` so content never collides with `custom-tab-bar`.
+- Miniprogram `voice-drawer`: when open, MUST hide `custom-tab-bar` (`getTabBar()?.setData({ hidden: true })`) and restore on close across all host pages (`console`, `finance`, `goals`, `plan`).
+- Web Admin Shell (`apps/admin/src/app/(dashboard)/layout.tsx`): fixed left 7-module governance rail + skip-link (`.skip-link`) + semantic `ResponsiveDataTable` + native accessible `HighRiskConfirmDialog` requiring mandatory non-empty `reason` input for privileged mutations.

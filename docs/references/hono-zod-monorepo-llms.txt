@@ -1,0 +1,25 @@
+# Hono, Zod & Monorepo Engineering Reference (LLM Compact Context)
+
+## 1. Workspace & Build Pipeline (`pnpm@10.33.0` + Turborepo)
+- `packages/shared` (`@liberty/shared`): Pure TypeScript domain calculators, constants, and Zod schemas. Zero Node-only, DOM-only, or `wx.*` APIs allowed.
+  - `pnpm --filter @liberty/shared build` runs `tsup` (emitting ESM `dist/index.js`, CJS `dist/index.cjs`, types `dist/index.d.ts`) AND `scripts/sync-miniprogram.mjs` which copies `index.cjs -> apps/miniprogram/miniprogram/shared/index.js` and `index.d.ts`.
+  - NEVER edit `apps/miniprogram/miniprogram/shared/*` by hand; edit `packages/shared/src/*` and rebuild `@liberty/shared`.
+- `apps/api` (`@liberty/api`): Hono v4 server (`src/app.ts` factory `createApp(db)` for clean testability without opening sockets; `src/server.ts` HTTP entrypoint).
+- `apps/admin` (`@liberty/admin`): Next.js 15 App Router with `output: 'export'` (`apps/admin/out`). No Next.js Server Actions, Route Handlers, or SSR runtime APIs allowed!
+- `apps/miniprogram` (`@liberty/miniprogram`): Native WeChat Miniprogram TypeScript (`tsc --noEmit` verification).
+
+## 2. Numeric & Temporal Precision Rules
+- Money: ALWAYS stored, transmitted, and computed as integer cents (`*_cents`, `number` in JS safe integer range, `bigint` in PostgreSQL). NEVER store floating-point yuan in DB or intermediate math.
+- Ratios: ALWAYS integer basis points (`*_bp`, `0..10000`, where `100 bp = 1.00%`). Total across 5 buckets must be `<= 10000` on user annual budgets and `=== 10000` when publishing admin global defaults.
+- Dates & Periods:
+  - Calendar date: `'YYYY-MM-DD'` (`enumerateIsoDates` uses strict UTC stepping to avoid DST/timezone off-by-one bugs).
+  - Business/Budget month: `'YYYY-MM'` (`char(7)`).
+  - Bonus attribution period: `'YYYY-Q1'..'YYYY-Q4'` or `'YYYY'` (cashflow hits account on `occurred_on`, income target attributes by `bonus_period`).
+
+## 3. Hono API Route Conventions (`apps/api/src/routes/`)
+- Surface isolation:
+  - `/api/v1/*` -> `mpRoutes` (`requireMpAuth` sets `c.get('mpUser')` with `{ userId, ledgerId, openid }`, verifying `aud='miniprogram'`, `status='active'`, and `token_version`).
+  - `/api/admin/v1/*` -> `adminRoutes` (`requireAdminAuth` sets `c.get('adminActor')`, verifying `aud='admin'` with isolated `ADMIN_JWT_SECRET`).
+- Request validation: Use `@hono/zod-validator` (`zValidator('json', schema)`) importing shared schemas from `@liberty/shared` wherever contracts cross boundaries.
+- Atomic mutations: Any handler performing >= 2 writes (e.g., inserting a transaction + updating `monthly_budgets.cached_spent_cents` + deducting `monthly_lump_sums.residual_cents`, or any admin write + `admin_audit_logs`) MUST execute inside `await db.transaction(async (tx) => { ... })`.
+- Error hygiene: Never echo `process.env`, `x-cloudbase-context`, raw stack traces, or unmasked OpenIDs in HTTP error payloads.

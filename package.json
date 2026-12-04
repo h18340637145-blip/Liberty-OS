@@ -11,7 +11,9 @@
     "dev": "turbo run dev --parallel",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
-    "lint": "turbo run typecheck",
+    "lint": "pnpm harness:check && turbo run typecheck",
+    "docs:gen-schema": "node scripts/generate-db-schema.mjs",
+    "harness:check": "node scripts/harness-check.mjs",
     "db:migrate": "pnpm --filter @liberty/api db:migrate"
   },
   "devDependencies": {

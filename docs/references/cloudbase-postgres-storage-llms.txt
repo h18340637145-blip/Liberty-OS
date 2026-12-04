@@ -1,0 +1,27 @@
+# CloudBase, PostgreSQL & Portable Storage Reference (LLM Compact Context)
+
+## 1. Production Topology (Tencent CloudBase `ap-shanghai`)
+- Environment ID: `liberty-d7gdoydpg92d5d766`
+- CloudRun API Service: `liberty-api` (`https://liberty-api-356629-10-1317601323.sh.run.tcloudbase.com`, runtime container includes Node.js 22 + `ffmpeg`)
+- Web Admin Static Hosting: `liberty-web` (`https://liberty-web-liberty-d7gdoydpg92d5d766.webapps.tcloudbase.com/`)
+- PostgreSQL Instance: `postgres-5g70a5j8` (`SHARED` mode)
+- Private Object Bucket: `voice` (1-hour signed read/upload URLs; 24-hour physical cleanup tracked in `public.storage_objects`)
+
+## 2. Three-Mode Portable `DbAdapter` (`apps/api/src/db/client.ts`)
+LIBERTY avoids cloud vendor lock-in via `DbAdapter` (`query`, `exec`, `transaction`, `close`):
+1. `postgres_tcp`: Used when `DATABASE_URL` is configured (Docker Compose, self-hosted PG 15+, RDS, Supabase). Uses `pg.Pool` + native `BEGIN / COMMIT / ROLLBACK`.
+2. `cloudbase_gateway`: Used when `CLOUDBASE_ENV_ID` + `CLOUDBASE_API_KEY` are set without `DATABASE_URL` (and `LIBERTY_FORCE_PGLITE !== '1'`). Calls PostgREST RPC endpoints:
+   - Single query: `public.liberty_backend_exec(statement text, return_rows boolean)`
+   - Atomic transaction: `public.liberty_backend_batch_exec(statements jsonb)` — executes queued DML/queries inside a single PL/pgSQL transaction so multi-table writes + `admin_audit_logs` commit or roll back atomically.
+3. `pglite`: Embedded WASM Postgres (`@electric-sql/pglite`) for local zero-config dev and deterministic Vitest integration suites (`apps/api/tests/*.test.ts`). Automatically applies `cloudbase/migrations/*.sql` on boot.
+
+## 3. SQL Migration & RLS Hard Rules (`cloudbase/migrations/*.sql`)
+- Every SQL migration MUST execute cleanly on **all three engines**: PostgreSQL 15+, CloudBase PostgreSQL, and PGlite.
+  - Always guard role grants with `IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '...')` because PGlite / vanilla Postgres may not define `anon`, `authenticated`, or `service_role`.
+- Every new table in `public` MUST:
+  1. `ALTER TABLE public.<tbl> ENABLE ROW LEVEL SECURITY;`
+  2. `REVOKE ALL ON TABLE public.<tbl> FROM PUBLIC;` (and `anon`, `authenticated` if present)
+  3. `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.<tbl> TO service_role;`
+- `public.admin_audit_logs` additionally revokes `UPDATE, DELETE, TRUNCATE` even from `service_role` AND attaches `trg_prevent_admin_audit_mutation` raising `ADMIN_AUDIT_LOGS_IMMUTABLE`.
+- Because `liberty_backend_exec` / `liberty_backend_batch_exec` only permit `SELECT | INSERT | UPDATE | DELETE | WITH` at runtime, DDL is strictly restricted to migration scripts (`pnpm db:migrate`).
+- After editing or adding any migration file, ALWAYS run `pnpm docs:gen-schema` to regenerate `docs/generated/db-schema.md`.
