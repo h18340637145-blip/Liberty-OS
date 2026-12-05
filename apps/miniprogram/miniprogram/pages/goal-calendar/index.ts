@@ -297,6 +297,7 @@ Page({
       isFuture: boolean;
       status: CellStatus;
     };
+    if (this.data.saving) return;
     if (!ds.date) return;
     if (!ds.inRange) {
       wx.showToast({ title: '该日期不在月度目标起止范围内', icon: 'none' });
@@ -324,6 +325,11 @@ Page({
       marks: nextMarks,
     });
     const diff = this.computeDirtyMarks(this.data.savedMarks, nextMarks);
+    if (diff.length > 0 && this.data.dirtyCount === 0) {
+      wx.enableAlertBeforeUnload?.({ message: '还有未保存的打卡变更，确定离开吗？' });
+    } else if (diff.length === 0 && this.data.dirtyCount > 0) {
+      wx.disableAlertBeforeUnload?.({});
+    }
 
     this.setData({
       draftMarks: nextMarks,
@@ -338,6 +344,8 @@ Page({
   },
 
   onRevertDraft() {
+    if (this.data.saving) return;
+    wx.disableAlertBeforeUnload?.({});
     const restored: Record<string, DailyMarkStatus> = { ...this.data.savedMarks };
     const grid = buildCalendarGrid({
       yearMonth: this.data.yearMonth,
@@ -376,7 +384,8 @@ Page({
         data: { marks: diff },
       });
     } catch (err) {
-      // PRD §19: Save failure rolls back grid to last persisted snapshot and prompts retry
+      wx.disableAlertBeforeUnload?.({});
+      // 保存失败时恢复上次已保存的快照。
       const rollback: Record<string, DailyMarkStatus> = { ...this.data.savedMarks };
       const grid = buildCalendarGrid({
         yearMonth: this.data.yearMonth,
@@ -404,6 +413,7 @@ Page({
       return;
     }
 
+    wx.disableAlertBeforeUnload?.({});
     // 服务端已成功保存：渲染异常时不再误判为保存失败，而是重新拉取最新快照
     try {
       this.applyServerSnapshot(res);

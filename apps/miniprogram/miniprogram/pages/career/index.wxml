@@ -47,7 +47,7 @@
           <text class="skill-meta">Lv.{{item.currentLevel}} → Lv.{{item.targetLevel}}（差距 {{item.gap}} 级）</text>
         </view>
         <view class="bar-track">
-          <view class="bar-fill" style="width: {{item.progressPct}}%;"></view>
+          <view class="bar-fill" style="transform: scaleX({{item.progressScale}});"></view>
         </view>
       </view>
     </view>
@@ -68,7 +68,7 @@
       </view>
     </view>
 
-    <view wx:if="{{filteredProjects.length === 0}}" class="empty-hint">当前「{{statusTabs[0].code === activeStatus ? '构想中' : '所选状态'}}」下暂无项目，可在下方新建。</view>
+    <view wx:if="{{filteredProjects.length === 0}}" class="empty-hint">当前「{{activeStatusLabel}}」下暂无项目，可在下方新建。</view>
 
     <view wx:for="{{filteredProjects}}" wx:key="id" class="proj-card">
       <view class="proj-top">
@@ -130,7 +130,9 @@
 
     <view wx:for="{{learningOutputs}}" wx:key="id" class="learn-row tabular-num">
       <text class="learn-title">{{item.title}}</text>
-      <text class="pill pill-sage">{{item.progressPercent}}% · {{item.lastStudiedOn}}</text>
+      <picker range="{{learningProgressOptions}}" data-id="{{item.id}}" bindchange="onLearningProgressChange" disabled="{{!!updatingLearningId}}">
+        <text class="pill pill-sage">{{updatingLearningId === item.id ? '更新中…' : item.progressPercent + '% · ' + item.lastStudiedOn + ' ▾'}}</text>
+      </picker>
     </view>
   </view>
 
@@ -152,3 +154,4 @@
     bind:draftconfirmed="onVoiceDraftConfirmed"
   />
 </view>
+<privacy-dialog />

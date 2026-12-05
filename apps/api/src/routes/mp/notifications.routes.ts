@@ -9,6 +9,7 @@ import { Hono } from 'hono';
 import type { AppVariables } from '../../middleware/auth';
 import {
   dispatchWeChatOrInAppDelivery,
+  getWeChatSubscriptionTemplates,
   runGlobalAlertScan,
   syncUserProactiveAlerts,
 } from '../../services/wechat-subscribe';
@@ -72,17 +73,18 @@ mpNotificationRoutes.get('/notifications', async (c) => {
   const filtered = rows.filter((r) => {
     if (filter === 'all') return true;
     if (filter === 'unread') return !r.is_read;
-    if (filter === 'finance_alert') return r.category === 'finance_alert' || r.category === 'custom_reminder';
     return r.category === filter;
   });
 
   const setRow = settingsRows[0];
+  const subscriptionTemplateIds = [...new Set(Object.values(getWeChatSubscriptionTemplates()).filter(Boolean))];
   return c.json({
     unreadCount,
     settings: {
       renewalAdvanceDays: Number(setRow?.renewal_advance_days ?? sysRows[0]?.renewal_advance_days ?? 3),
       runwayWarnMonths: Number(setRow?.runway_warn_months ?? 3.0),
-      wechatSubEnabled: Boolean(setRow?.wechat_sub_enabled),
+      wechatSubEnabled: subscriptionTemplateIds.length > 0 && Boolean(setRow?.wechat_sub_enabled),
+      subscriptionTemplateIds,
     },
     notifications: filtered.map((r) => ({
       id: r.id,

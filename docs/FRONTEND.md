@@ -16,19 +16,25 @@
   - `pages/console/index`（人生控制台）
   - `pages/finance/index`（财务中心）
   - `pages/goals/index`（人生规划目标树）
-  - `pages/more/index`（更多模块与三期阶段预告）
+  - `pages/more/index`（更多模块与通知入口）
   - `pages/plan/index`（个人档案与年度预算）
-- **5 个二级功能页**：
+- **主包登录页**：`pages/login/index`（微信身份登录与家庭邀请回跳）。
+- **7 个二级功能分包**（保留原页面路径）：
   - `pages/goal-calendar/index`（月度目标日历）
   - `pages/simulator/index`（未来资产情景模拟器）
   - `pages/family/index`（双人家庭共同规划）
-  - `pages/ai-review/index`（Liberty AI 月度复盘）
-  - `pages/login/index`（纯微信身份登录页）
+  - `pages/ai-review/index`（AI 月度复盘）
+  - `pages/career/index`（职业项目与学习产出）
+  - `pages/time-health/index`（作息记录与每周 168 小时）
+  - `pages/notifications/index`（预警与自定义备忘）
+- 在 Wi-Fi 下，控制台预加载家庭、模拟器、复盘、目标日历和通知分包，更多模块页预加载职业、作息和通知分包。
+- 控制台、财务中心、目标树、双人家庭和通知中心支持原生下拉刷新，请求结束后关闭刷新动画。
 
 ### 2.2 网络通信与会话层（`miniprogram/services/api.ts` & `config/env.ts`）
 - 所有请求统一经由 `services/api.ts` 发出，由 `MP_ENV_CONFIG.transportMode`（`auto` / `cloudrun` / `https` / `local`）路由，页面层严禁裸调 `wx.request` 或写死云托管环境 ID。
-- 超时配置基线：录音上传 `25s`、合并语音转写拆卡 `45s`、纯文本解析 `25s`、常规业务请求 `15s`。
-- 收到 `401`（含 `ACCOUNT_FROZEN_OR_REVOKED`）时清理本地缓存令牌并引导重新登录。
+- 超时配置基线：录音上传 `25s`、合并语音转写拆卡 `45s`、纯文本解析 `25s`、常规业务请求 `15s`、月度复盘生成 `35s`。
+- 收到 `401`（含 `ACCOUNT_FROZEN_OR_REVOKED`）时仅处理当前会话并合并重复登录跳转。自动模式下，已发出的写请求遇到传输错误时不重放。
+- 录音和选择账单文件按用户操作触发隐私授权。仅在用户按住录音键后申请麦克风权限。
 
 ### 2.3 页面级关键交互不变量
 1. **财务中心表单重置与默认分类（`pages/finance`）**：

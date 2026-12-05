@@ -46,14 +46,15 @@
         <view class="card-title mb-0 tabular-num">{{targetDate}} · {{dayTypeLabel}} ▾</view>
       </picker>
       <text class="pill {{dayIsConfirmed ? 'pill-sage' : 'pill-warn'}}">
-        {{dayIsConfirmed ? '本人已确认' : '模板预填 · 待确认'}}
+        {{dayBlocksEdited ? '待保存' : dayWasCleared ? '已清空' : dayIsConfirmed ? '本人已确认' : '模板预填 · 待确认'}}
       </text>
     </view>
 
+    <view class="field-label tabular-num">当日合计 {{dayTotalHours}} / 24.0 小时</view>
     <view wx:for="{{dayBlocks}}" wx:key="id" class="block-row tabular-num">
       <view>
         <text class="block-cat">{{item.categoryLabel}}</text>
-        <text wx:if="{{item.subType}}" class="pill ml-8">{{item.subType}}</text>
+        <text wx:if="{{item.subTypeLabel}}" class="pill ml-8">{{item.subTypeLabel}}</text>
         <text wx:if="{{item.isOvertime}}" class="pill pill-warn ml-8">加班</text>
       </view>
       <view class="hours-edit">
@@ -62,9 +63,11 @@
           type="digit"
           value="{{item.hoursText}}"
           data-index="{{index}}"
+          disabled="{{savingDayBlocks}}"
           bindinput="onBlockHoursInput"
         />
         <text class="unit-txt">小时</text>
+        <text class="block-remove" data-id="{{item.id}}" bindtap="onRemoveBlock">移除</text>
       </view>
     </view>
 
@@ -133,3 +136,4 @@
     bind:draftconfirmed="onVoiceDraftConfirmed"
   />
 </view>
+<privacy-dialog />

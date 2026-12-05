@@ -146,6 +146,12 @@
           </view>
         </view>
         <view class="field-row">
+          <view class="field-label">细分类</view>
+          <picker range="{{billCategories[billCatIdx].subs}}" value="{{billSubIdx}}" bindchange="onBillSubChange">
+            <view class="field-input">{{billCategories[billCatIdx].subs[billSubIdx]}}</view>
+          </picker>
+        </view>
+        <view class="field-row">
           <view class="field-label">共同账单说明</view>
           <input class="field-input" value="{{billTitle}}" bindinput="onBillTitleInput" placeholder="例如：合租房租 / 周末超市采购" />
         </view>
@@ -198,6 +204,7 @@
             <view class="tx-title tabular-num">{{item.fromDisplayName}} → {{item.toDisplayName}} · ¥{{item.amountYuan}}</view>
             <view class="tx-meta">{{item.occurredOn}} · {{item.status === 'confirmed' ? '已确认调平' : (item.status === 'pending_confirm' ? '待收款确认' : '已取消/作废')}}</view>
           </view>
+          <text wx:if="{{item.canCancel}}" class="req-link" data-id="{{item.id}}" bindtap="onCancelTransfer">{{cancellingTransferId === item.id ? '处理中…' : '撤回'}}</text>
         </view>
       </view>
     </view>
@@ -206,6 +213,12 @@
     <view wx:if="{{activeSubTab === 'wishes'}}">
       <view class="card">
         <view class="card-title">心愿单与月度共识便签（默认仅自己可见）</view>
+        <view class="field-row">
+          <view class="field-label">条目类型</view>
+          <picker range="{{wishKindLabels}}" value="{{wishEntryKind === 'monthly_consensus' ? 1 : 0}}" bindchange="onWishKindChange">
+            <view class="field-input">{{wishEntryKind === 'monthly_consensus' ? '月度共识' : '心愿'}}</view>
+          </picker>
+        </view>
         <view class="field-row">
           <view class="field-label">标题</view>
           <input class="field-input" value="{{wishTitle}}" bindinput="onWishTitleInput" placeholder="例如：秋季北海道旅行基金" />
@@ -218,7 +231,7 @@
           <checkbox checked="{{wishIsShared}}" color="#1D6B52" />
           <text>主动分享给伴侣可见（不勾选则伴侣与 AI 均不可见）</text>
         </view>
-        <view class="btn-primary" bindtap="onCreateWish">保存心愿</view>
+        <view class="btn-primary" bindtap="onCreateWish">{{wishEntryKind === 'monthly_consensus' ? '保存月度共识' : '保存心愿'}}</view>
       </view>
 
       <view class="card">
@@ -226,7 +239,7 @@
         <view wx:for="{{wishesAndNotes}}" wx:key="id" class="tx-row">
           <view>
             <view class="tx-title">{{item.title}}</view>
-            <view class="tx-meta">{{item.content || '无备注'}} · {{item.isShared ? '双方可见' : '仅自己私密可见'}}</view>
+            <view class="tx-meta">{{item.entryKind === 'monthly_consensus' ? '月度共识' : '心愿'}} · {{item.content || '无备注'}} · {{item.isShared ? '双方可见' : '仅自己私密可见'}}</view>
           </view>
           <text wx:if="{{item.isOwn}}" class="req-link" data-id="{{item.id}}" data-shared="{{item.isShared}}" bindtap="onToggleExistingWishShare">
             {{item.isShared ? '设为私密' : '分享伴侣'}}
@@ -264,3 +277,4 @@
     bind:draftconfirmed="onVoiceDraftConfirmed"
   />
 </view>
+<privacy-dialog />

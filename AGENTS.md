@@ -23,7 +23,7 @@
 | 产品直觉、用户心智与阶段边界（一/二期 vs 三期） | [docs/PRODUCT_SENSE.md](./docs/PRODUCT_SENSE.md)、[PRD 主文档](./docs/LIBERTY产品需求文档.md) |
 | 模块化产品验收规格与算例（C-01~C-10 及二期变更） | [docs/product-specs/index.md](./docs/product-specs/index.md) |
 | 核心子系统技术设计（账务、可移植 DB、语音 AI、家庭隔离） | [docs/design-docs/index.md](./docs/design-docs/index.md) |
-| 数据库 49 张表、字段、外键、索引与网关 RPC 手册 | [docs/generated/db-schema.md](./docs/generated/db-schema.md) |
+| 数据库 50 张表、字段、外键、索引与网关 RPC 手册 | [docs/generated/db-schema.md](./docs/generated/db-schema.md) |
 | 暖纸墨色设计系统、排版对比度与动效曲线红线 | [docs/DESIGN.md](./docs/DESIGN.md)、[design-system-reference-llms.txt](./docs/references/design-system-reference-llms.txt) |
 | 小程序与 Next.js 静态后台前端工程规范 | [docs/FRONTEND.md](./docs/FRONTEND.md) |
 | 双域鉴权、RLS 锁死、PII 脱敏与不可篡改审计 | [docs/SECURITY.md](./docs/SECURITY.md) |

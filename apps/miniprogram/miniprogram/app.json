@@ -3,22 +3,15 @@
     "pages/console/index",
     "pages/finance/index",
     "pages/goals/index",
-    "pages/goal-calendar/index",
     "pages/more/index",
     "pages/plan/index",
-    "pages/simulator/index",
-    "pages/family/index",
-    "pages/ai-review/index",
-    "pages/career/index",
-    "pages/time-health/index",
-    "pages/notifications/index",
     "pages/login/index"
   ],
   "window": {
-    "navigationBarBackgroundColor": "#F5F4EF",
+    "navigationBarBackgroundColor": "#F4F2EC",
     "navigationBarTextStyle": "black",
     "navigationBarTitleText": "LIBERTY OS",
-    "backgroundColor": "#F5F4EF",
+    "backgroundColor": "#F4F2EC",
     "backgroundTextStyle": "dark"
   },
   "tabBar": {
@@ -51,5 +44,79 @@
   },
   "style": "v2",
   "sitemapLocation": "sitemap.json",
-  "lazyCodeLoading": "requiredComponents"
+  "lazyCodeLoading": "requiredComponents",
+  "subPackages": [
+    {
+      "root": "pages/goal-calendar",
+      "name": "goal-calendar",
+      "pages": [
+        "index"
+      ]
+    },
+    {
+      "root": "pages/simulator",
+      "name": "simulator",
+      "pages": [
+        "index"
+      ]
+    },
+    {
+      "root": "pages/family",
+      "name": "family",
+      "pages": [
+        "index"
+      ]
+    },
+    {
+      "root": "pages/ai-review",
+      "name": "ai-review",
+      "pages": [
+        "index"
+      ]
+    },
+    {
+      "root": "pages/career",
+      "name": "career",
+      "pages": [
+        "index"
+      ]
+    },
+    {
+      "root": "pages/time-health",
+      "name": "time-health",
+      "pages": [
+        "index"
+      ]
+    },
+    {
+      "root": "pages/notifications",
+      "name": "notifications",
+      "pages": [
+        "index"
+      ]
+    }
+  ],
+  "preloadRule": {
+    "pages/console/index": {
+      "network": "wifi",
+      "packages": [
+        "family",
+        "simulator",
+        "ai-review",
+        "goal-calendar",
+        "notifications"
+      ]
+    },
+    "pages/more/index": {
+      "network": "wifi",
+      "packages": [
+        "career",
+        "time-health",
+        "notifications"
+      ]
+    }
+  },
+  "usingComponents": {
+    "privacy-dialog": "/components/privacy-dialog/index"
+  }
 }

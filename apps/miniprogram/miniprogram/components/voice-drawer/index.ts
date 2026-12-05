@@ -1,3 +1,4 @@
+import { getLocalYearMonth, getLocalTodayIso } from '../../services/local-date';
 import {
   getCachedBootstrap,
   getMpToken,
@@ -304,6 +305,7 @@ Component({
     },
   },
   data: {
+    savingCard: false,
     recording: false,
     uploading: false,
     transcribing: false,
@@ -330,12 +332,7 @@ Component({
           categoryPickerLabels: choices.map((c) => c.label),
         });
         void this.probeActiveMonthLumpSum();
-        prepareRecordPermission(() => {
-          this.setData({
-            permissionDenied: true,
-            degradeNotice: '请在设置中允许使用麦克风，或直接在下方输入文字。',
-          });
-        });
+        prepareRecordPermission();
       }
     },
   },
@@ -385,6 +382,7 @@ Component({
       this.triggerEvent('close');
     },
     onStartRecord() {
+      if (this.data.savingCard) return;
       if (this.data.recording || this.data.uploading || this.data.transcribing || this.data.parsing) return;
       this.setData({ recording: true, degradeNotice: '', permissionDenied: false });
       startVoiceRecording(
@@ -447,7 +445,7 @@ Component({
       pendingRequests.set(this, requestId);
       this.setData({ uploading: true, transcribing: true, degradeNotice: '' });
 
-      const today = new Date().toISOString().slice(0, 10);
+      const today = getLocalTodayIso();
       try {
         let voiceUrl = '';
         try {
@@ -470,6 +468,7 @@ Component({
               cards: ServerVoiceCard[];
             }>({
               path: '/voice/parse',
+              timeout: 45_000,
               method: 'POST',
               data: {
                 voiceUrl,
@@ -500,6 +499,7 @@ Component({
         const result = await withTimeout(
           requestApi<{ transcript: string }>({
             path: '/ai/voice-transcribe',
+            timeout: 45_000,
             method: 'POST',
             data: { audioBase64, audioFormat: 'mp3' },
           }),
@@ -529,6 +529,7 @@ Component({
       this.setData({ transcript: e.detail.value });
     },
     onParseTranscript() {
+      if (this.data.savingCard) return;
       if (this.data.recording || this.data.uploading || this.data.transcribing) return;
       void this.parseTranscript(this.data.transcript.trim());
     },
@@ -538,7 +539,7 @@ Component({
       pendingRequests.set(this, requestId);
       this.setData({ parsing: true, degradeNotice: '' });
 
-      const today = new Date().toISOString().slice(0, 10);
+      const today = getLocalTodayIso();
       const curMonth = today.slice(0, 7);
       try {
         const apiPromise = requestApi<{
@@ -548,6 +549,7 @@ Component({
           cards: ServerVoiceCard[];
         }>({
           path: '/ai/voice-parse',
+          timeout: 25_000,
           method: 'POST',
           data: {
             transcript: text,
@@ -600,6 +602,7 @@ Component({
       }
     },
     onCardCategoryPick(e: WechatMiniprogram.PickerChange) {
+      if (this.data.savingCard) return;
       const cardIdx = Number((e.currentTarget.dataset as { index: number }).index);
       const choiceIdx = Number(e.detail.value);
       const choice = this.data.categoryChoices[choiceIdx];
@@ -619,6 +622,7 @@ Component({
       this.setData({ cards });
     },
     onCardFieldInput(e: WechatMiniprogram.Input) {
+      if (this.data.savingCard) return;
       const ds = e.currentTarget.dataset as {
         index: number;
         field: 'title' | 'amountYuan' | 'displayName' | 'roleTitle' | 'salaryEffectiveMonth';
@@ -636,6 +640,7 @@ Component({
       this.setData({ cards });
     },
     onToggleCardLumpSum(e: WechatMiniprogram.BaseEvent) {
+      if (this.data.savingCard) return;
       const idx = Number((e.currentTarget.dataset as { index: number }).index);
       const cards = [...this.data.cards];
       const target = cards[idx];
@@ -644,6 +649,7 @@ Component({
       this.setData({ cards });
     },
     onDeleteCard(e: WechatMiniprogram.BaseEvent) {
+      if (this.data.savingCard) return;
       const idx = Number((e.currentTarget.dataset as { index: number }).index);
       const cards = this.data.cards.filter((_, i) => i !== idx);
       this.setData({ cards });
@@ -660,7 +666,7 @@ Component({
         const salaryCents = yuanInputToCents(card.amountYuan);
         const effMonth = /^\d{4}-(0[1-9]|1[0-2])$/.test(card.salaryEffectiveMonth.trim())
           ? card.salaryEffectiveMonth.trim()
-          : new Date().toISOString().slice(0, 7);
+          : getLocalYearMonth();
 
         await requestApi({
           path: '/profile',
@@ -688,7 +694,7 @@ Component({
         card.recordType === 'reminder_draft'
       ) {
         if (!evaluateCardComplete(card)) {
-          wx.showToast({ title: '请补齐草稿内容与金额', icon: 'none' });
+          wx.showToast({ title: '请补齐草稿所需内容', icon: 'none' });
           return false;
         }
         const cards = [...this.data.cards];
@@ -751,36 +757,39 @@ Component({
     },
     async onConfirmSingleCard(e: WechatMiniprogram.BaseEvent) {
       const idx = Number((e.currentTarget.dataset as { index: number }).index);
-      try {
-        const ok = await this.saveCardAtIndex(idx);
-        if (ok) {
-          wx.showToast({ title: '已锁定保存', icon: 'success' });
-          this.triggerEvent('saved');
-        }
-      } catch (err) {
-        wx.showToast({ title: err instanceof Error ? err.message : '保存失败', icon: 'none' });
-      }
+      await this.saveSelectedCards([idx], false);
     },
     async onConfirmAllComplete() {
-      let savedCount = 0;
-      for (let i = 0; i < this.data.cards.length; i++) {
-        const c = this.data.cards[i];
-        if (c && !c.locked && c.isComplete) {
-          const ok = await this.saveCardAtIndex(i);
-          if (ok) savedCount++;
+      const indices = this.data.cards.flatMap((card, index) =>
+        card.isComplete && !card.locked ? [index] : []
+      );
+      await this.saveSelectedCards(indices, true);
+    },
+    async saveSelectedCards(indices: number[], batch: boolean) {
+      if (this.data.savingCard || this.data.parsing || this.data.transcribing || this.data.uploading || this.data.recording) return;
+      this.setData({ savingCard: true });
+      let saved = 0;
+      let failure = '';
+      try {
+        for (const index of indices) {
+          try {
+            if (await this.saveCardAtIndex(index)) saved++;
+          } catch (err) {
+            failure ||= err instanceof Error ? err.message : '保存失败';
+          }
         }
+        if (saved > 0) this.triggerEvent('saved');
+        if (failure) {
+          wx.showToast({ title: saved ? `已保存 ${saved} 项，剩余保存失败：${failure}` : failure, icon: 'none' });
+        } else if (batch) {
+          const remaining = this.data.cards.filter((card) => !card.locked).length;
+          wx.showToast({ title: remaining ? `已保存 ${saved} 项，余 ${remaining} 项待补齐` : `已保存 ${saved} 项`, icon: 'none' });
+        } else if (saved) {
+          wx.showToast({ title: '已锁定保存', icon: 'success' });
+        }
+      } finally {
+        this.setData({ savingCard: false });
       }
-      const remainingMissing = this.data.cards.filter((c) => !c.locked).length;
-      if (savedCount > 0) {
-        this.triggerEvent('saved');
-      }
-      wx.showToast({
-        title:
-          remainingMissing > 0
-            ? `已锁 ${savedCount} 项，余 ${remainingMissing} 项待补齐`
-            : `全部 ${savedCount} 项已保存`,
-        icon: 'none',
-      });
     },
   },
 });

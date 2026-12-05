@@ -11,6 +11,13 @@ import type { BudgetBucketCode, ProactiveAlertCandidate, TransactionKind } from 
 import type { DbAdapter } from '../db/client';
 import { getLumpSumCalibrationState, loadAccountsWithBalance, toIsoDate } from './ledger-helpers';
 
+export function getWeChatSubscriptionTemplates() {
+  return {
+    finance: process.env.WECHAT_SUB_TEMPLATE_FINANCE?.trim() || '',
+    reminder: process.env.WECHAT_SUB_TEMPLATE_REMINDER?.trim() || '',
+  };
+}
+
 async function fetchWeChatAccessToken(): Promise<string | null> {
   const appId = process.env.WECHAT_MINIAPP_APP_ID?.trim();
   const secret = process.env.WECHAT_MINIAPP_APP_SECRET?.trim();
@@ -35,10 +42,8 @@ export async function dispatchWeChatOrInAppDelivery(params: {
   candidate: ProactiveAlertCandidate;
 }): Promise<{ channel: 'in_app' | 'wechat_subscribe'; status: 'sent' | 'failed' }> {
   const { db, notificationId, userId, openid, wechatSubEnabled, candidate } = params;
-  const templateId =
-    candidate.category === 'finance_alert'
-      ? process.env.WECHAT_SUB_TEMPLATE_FINANCE?.trim()
-      : process.env.WECHAT_SUB_TEMPLATE_REMINDER?.trim();
+  const templates = getWeChatSubscriptionTemplates();
+  const templateId = candidate.category === 'finance_alert' ? templates.finance : templates.reminder;
 
   if (!wechatSubEnabled || !templateId) {
     await db.exec(

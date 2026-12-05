@@ -1,3 +1,5 @@
+import { FINANCE_TAB_STORAGE_KEY } from '../../services/route-state';
+import { getLocalTodayIso } from '../../services/local-date';
 import { requestApi } from '../../services/api';
 
 interface NotificationView {
@@ -18,6 +20,7 @@ const FILTER_TABS = [
   { code: 'finance_alert', label: '财务预警' },
   { code: 'family_collab', label: '家庭协作' },
   { code: 'system_notice', label: '系统通知' },
+  { code: 'custom_reminder', label: '自定义备忘' },
 ] as const;
 
 const TAB_ROUTES = new Set([
@@ -28,6 +31,16 @@ const TAB_ROUTES = new Set([
   '/pages/plan/index',
 ]);
 
+function resolveNotificationRoute(route: string, dedupeKey?: string): string {
+  // 兼容升级前已保存的财务预警。
+  if (route !== '/pages/finance/index') return route || '/pages/console/index';
+  const kind = dedupeKey?.split(':')[0];
+  if (kind === 'sub_renew') return `${route}?tab=import`;
+  if (kind === 'lump_calib') return `${route}?tab=accounts`;
+  if (kind === 'bucket_over' || kind === 'bucket_over_year') return `${route}?tab=budgets`;
+  return route;
+}
+
 Page({
   data: {
     filterTabs: FILTER_TABS,
@@ -36,12 +49,26 @@ Page({
     notifications: [] as NotificationView[],
 
     remTitleInput: '',
-    remTriggerDate: new Date().toISOString().slice(0, 10),
+    remTriggerDate: getLocalTodayIso(),
 
     renewalAdvanceDaysInput: '3',
     runwayWarnMonthsInput: '3.0',
     wechatSubEnabled: false,
+    subscriptionTemplateIds: [] as string[],
+    requestingSubscription: false,
     voiceVisible: false,
+  },
+
+  onLoad() {
+    this.setData({ remTriggerDate: getLocalTodayIso() });
+  },
+
+  async onPullDownRefresh() {
+    try {
+      await this.loadNotifications(this.data.activeFilter);
+    } finally {
+      wx.stopPullDownRefresh();
+    }
   },
 
   onShow() {
@@ -76,6 +103,7 @@ Page({
           renewalAdvanceDays: number;
           runwayWarnMonths: number;
           wechatSubEnabled: boolean;
+          subscriptionTemplateIds?: string[];
         };
         notifications: Array<{
           id: string;
@@ -84,16 +112,20 @@ Page({
           summary: string;
           metricLabel: string;
           targetRoute: string;
+          dedupeKey?: string;
           isRead: boolean;
           triggerAt: string;
         }>;
       }>({ path: `/notifications?category=${encodeURIComponent(filter)}` });
 
+      if (this.data.activeFilter !== filter) return;
+      const templateIds = res.settings.subscriptionTemplateIds ?? [];
       this.setData({
         unreadCount: res.unreadCount,
         renewalAdvanceDaysInput: String(res.settings.renewalAdvanceDays),
         runwayWarnMonthsInput: String(res.settings.runwayWarnMonths),
-        wechatSubEnabled: res.settings.wechatSubEnabled,
+        subscriptionTemplateIds: templateIds,
+        wechatSubEnabled: templateIds.length > 0 && res.settings.wechatSubEnabled,
         notifications: res.notifications.map((n) => ({
           id: n.id,
           category: n.category,
@@ -108,7 +140,7 @@ Page({
           title: n.title,
           summary: n.summary,
           metricLabel: n.metricLabel,
-          targetRoute: n.targetRoute || '/pages/console/index',
+          targetRoute: resolveNotificationRoute(n.targetRoute, n.dedupeKey),
           isRead: n.isRead,
           triggerDateText: String(n.triggerAt || '').slice(0, 10),
         })),
@@ -152,11 +184,23 @@ Page({
       }
     }
     const route = ds.route || '/pages/console/index';
-    if (TAB_ROUTES.has(route)) {
-      wx.switchTab({ url: route });
-    } else {
-      wx.navigateTo({ url: route });
+    const [path = '', query = ''] = route.split('?', 2);
+    if (!TAB_ROUTES.has(path)) {
+      wx.navigateTo({ url: route, fail: () => wx.showToast({ title: '无法打开通知关联页面', icon: 'none' }) });
+      return;
     }
+
+    if (path === '/pages/finance/index') {
+      const tab = /(?:^|&)tab=(entry|advances|accounts|budgets|import)(?:&|$)/.exec(query)?.[1];
+      wx.setStorageSync(FINANCE_TAB_STORAGE_KEY, tab ?? 'entry');
+    }
+    wx.switchTab({
+      url: path,
+      fail: () => {
+        if (path === '/pages/finance/index') wx.removeStorageSync(FINANCE_TAB_STORAGE_KEY);
+        wx.showToast({ title: '无法打开通知关联页面', icon: 'none' });
+      },
+    });
   },
 
   onRemTitleInput(e: WechatMiniprogram.Input) {
@@ -196,22 +240,35 @@ Page({
   },
 
   onToggleWechatSub() {
-    const nextVal = !this.data.wechatSubEnabled;
-    const reqSub = (wx as unknown as { requestSubscribeMessage?: (opts: { tmplIds: string[]; complete: () => void }) => void })
-      .requestSubscribeMessage;
-    if (nextVal && typeof reqSub === 'function') {
-      reqSub({
-        tmplIds: [],
-        complete: () => {
-          this.setData({ wechatSubEnabled: nextVal });
-        },
-      });
+    if (this.data.requestingSubscription) return;
+    if (this.data.wechatSubEnabled) {
+      this.setData({ wechatSubEnabled: false });
       return;
     }
-    this.setData({ wechatSubEnabled: nextVal });
+
+    const tmplIds = this.data.subscriptionTemplateIds;
+    if (!tmplIds.length || typeof wx.requestSubscribeMessage !== 'function') {
+      wx.showToast({ title: '当前通过站内通知提醒', icon: 'none' });
+      return;
+    }
+    this.setData({ requestingSubscription: true });
+    wx.requestSubscribeMessage({
+      tmplIds,
+      success: (res) => {
+        const accepted = tmplIds.every((id) => res[id] === 'accept');
+        this.setData({ wechatSubEnabled: accepted });
+        if (!accepted) wx.showToast({ title: '未完成微信订阅，将使用站内通知', icon: 'none' });
+      },
+      fail: () => {
+        this.setData({ wechatSubEnabled: false });
+        wx.showToast({ title: '微信订阅未开启，将使用站内通知', icon: 'none' });
+      },
+      complete: () => this.setData({ requestingSubscription: false }),
+    });
   },
 
   async onSaveSettings() {
+    if (this.data.requestingSubscription) return;
     const adv = Math.min(30, Math.max(1, Math.round(Number(this.data.renewalAdvanceDaysInput) || 3)));
     const rw = Math.min(60, Math.max(0, Number(this.data.runwayWarnMonthsInput) || 3.0));
     try {

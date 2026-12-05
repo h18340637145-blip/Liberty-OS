@@ -91,7 +91,7 @@ export function evaluateProactiveAlerts(params: {
         title: `订阅续费临期：${sub.name}`,
         summary: `将于 ${due} 续费，如无需继续使用请及时退订或更新续费日。`,
         metricLabel: formatYuanText(sub.amountCents),
-        targetRoute: '/pages/finance/index',
+        targetRoute: '/pages/finance/index?tab=import',
         dedupeKey: key,
         sourceRefId: sub.id,
       });
@@ -128,7 +128,7 @@ export function evaluateProactiveAlerts(params: {
         title: `保障与防风险全年额度超支预警`,
         summary: `${year} 年累计支出 ${formatYuanText(b.yearCumulativeSpentCents)}，已超出全年滚存额度 ${formatYuanText(b.yearRolloverBudgetCents)}。`,
         metricLabel: `超支 ${formatYuanText(overCents)}`,
-        targetRoute: '/pages/finance/index',
+        targetRoute: '/pages/finance/index?tab=budgets',
         dedupeKey: `bucket_over_year:${params.ledgerId}:${year}:protection`,
         sourceRefId: 'protection',
       });
@@ -139,7 +139,7 @@ export function evaluateProactiveAlerts(params: {
         title: `${b.name}当月预算超支预警`,
         summary: `${params.yearMonth} 已用 ${formatYuanText(b.monthSpentCents)}，超出当月额度 ${formatYuanText(b.monthBudgetCents)}。`,
         metricLabel: `超支 ${formatYuanText(overCents)}`,
-        targetRoute: '/pages/finance/index',
+        targetRoute: '/pages/finance/index?tab=budgets',
         dedupeKey: `bucket_over:${params.ledgerId}:${params.yearMonth}:${b.code}`,
         sourceRefId: b.code,
       });
@@ -166,7 +166,7 @@ export function evaluateProactiveAlerts(params: {
       title: `${params.yearMonth} 月底补录后待校准账户余额`,
       summary: '月底补录余款仅计入月报不扣减账户，请核对银行卡实际余额完成校准。',
       metricLabel: '待校准',
-      targetRoute: '/pages/finance/index',
+      targetRoute: '/pages/finance/index?tab=accounts',
       dedupeKey: `lump_calib:${params.ledgerId}:${params.yearMonth}`,
       sourceRefId: 'lump_sum_calibration',
     });

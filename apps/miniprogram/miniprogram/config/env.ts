@@ -7,7 +7,7 @@ export type MpApiTransportMode = 'auto' | 'cloudrun' | 'https' | 'local';
 export interface MiniProgramEnvConfig {
   /**
    * 通信传输模式：
-   * - 'auto'：优先使用微信云托管 callContainer，失败自动回退 httpsApiBaseUrl / localDevApiBase
+   * - 'auto'：优先使用微信云托管 callContainer，仅查询在传输失败后按剩余超时预算回退 HTTPS
    * - 'cloudrun'：强制使用微信云托管容器调用
    * - 'https'：标准公网 HTTPS 域名直连（适用于任意云厂商 / Docker 自建部署，无需微信云托管）
    * - 'local'：本地开发服务器直连

@@ -15,7 +15,7 @@
 | --- | --- | --- | --- | --- |
 | **同源纯计算与契约层** | `packages/shared` | **A** | `calculators.test.ts`（7 项）+ `stage2-calculators.test.ts`（10 项）+ `stage3-calculators.test.ts`（8 项），共 **25 项单测全绿** | — |
 | **统一双域 API 与事务层** | `apps/api` | **A** | `stage1-api.test.ts`（11 项）+ `stage2-api.test.ts`（4 项）+ `stage3-api.test.ts`（5 项），基于真实内存 PGlite **20 项全链路集成测试全绿** | 远端生产环境微信订阅消息模板 ID 待绑定真机复验 |
-| **数据库迁移与安全边界** | `cloudbase/migrations` | **A** | 8 份迁移、49 张表 100% 启用 RLS + `trg_prevent_admin_audit_mutation` + `pnpm docs:gen-schema` 零漂移校验 | 远端 CloudBase 定时任务触发 24h 对象物理清理与每日预警扫描需持续线上巡检 |
+| **数据库迁移与安全边界** | `cloudbase/migrations` | **A** | 9 份迁移、50 张表 100% 启用 RLS + `trg_prevent_admin_audit_mutation` + `pnpm docs:gen-schema` 零漂移校验 | 远端 CloudBase 定时任务触发 24h 对象物理清理与每日预警扫描需持续线上巡检 |
 | **微信小程序前端** | `apps/miniprogram` | **B+** | `tsc --noEmit` 严格类型检查通过；同步复用 `@liberty/shared` CJS 产物 | `pnpm test` 目前仅做类型校验占位，缺少小程序组件单测及多机型真机弱网自动回归 |
 | **Web 治理后台前端** | `apps/admin` | **B+** | `tsc --noEmit` + `next build` 静态导出（`apps/admin/out`）全路由编译通过 | 缺少针对 `HighRiskConfirmDialog` 与跨源 Cookie 过期的浏览器级自动化测试 |
 

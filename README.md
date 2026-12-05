@@ -19,7 +19,7 @@ liberty/
 │   ├── miniprogram/         # 原生微信小程序端（AppID: wxadb53ec0d8e81759，5 底栏 + 8 二级页 + 共享语音抽屉）
 │   └── admin/               # Next.js 15 Web 治理后台（静态导出 out/，7 大治理模块）
 ├── cloudbase/
-│   └── migrations/          # 8 份版本化 PostgreSQL 迁移脚本（49 张 RLS 保护表 + 网关事务 RPC + 防篡改审计触发器）
+│   └── migrations/          # 9 份版本化 PostgreSQL 迁移脚本（50 张 RLS 保护表 + 网关事务 RPC + 防篡改审计触发器）
 ├── scripts/                 # Schema 自动生成器与 Harness 机械门禁脚本
 ├── docs/                    # 结构化 Harness 知识库（design-docs / product-specs / exec-plans / generated / references）
 └── prototype/               # 早期双端视觉参考原型（只读归档）

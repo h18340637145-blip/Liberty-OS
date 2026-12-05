@@ -1,3 +1,4 @@
+import { getLocalTodayIso } from '../../services/local-date';
 import { centsToYuanText, requestApi } from '../../services/api';
 import type { PersonalProjectStatus } from '../../shared/index';
 
@@ -7,7 +8,7 @@ interface SkillView {
   currentLevel: number;
   targetLevel: number;
   gap: number;
-  progressPct: number;
+  progressScale: number;
 }
 
 interface LearningOutputView {
@@ -65,6 +66,9 @@ Page({
 
     statusTabs: STATUS_TABS,
     activeStatus: 'validating' as PersonalProjectStatus,
+    activeStatusLabel: STATUS_LABELS.validating,
+    updatingLearningId: '',
+    learningProgressOptions: [0, 25, 50, 75, 100],
     allProjects: [] as ProjectCardView[],
     filteredProjects: [] as ProjectCardView[],
     governanceAlerts: [] as Array<{ message: string }>,
@@ -174,7 +178,7 @@ Page({
         transitionMonths: res.transitionMonths ? String(res.transitionMonths) : '',
         skills: res.skills.map((s) => ({
           ...s,
-          progressPct: Math.min(100, Math.round((s.currentLevel / Math.max(1, s.targetLevel)) * 100)),
+          progressScale: Math.min(1, s.currentLevel / Math.max(1, s.targetLevel)),
         })),
         learningOutputs: res.learningOutputs.map((l) => ({
           id: l.id,
@@ -197,6 +201,7 @@ Page({
     const code = (e.currentTarget.dataset as { code: PersonalProjectStatus }).code;
     this.setData({
       activeStatus: code,
+      activeStatusLabel: STATUS_LABELS[code],
       filteredProjects: this.data.allProjects.filter((p) => p.status === code),
     });
   },
@@ -260,7 +265,7 @@ Page({
       await requestApi({
         path: '/career/learning-outputs',
         method: 'POST',
-        data: { title: this.data.learnTitleInput.trim(), progressPercent: pct },
+        data: { title: this.data.learnTitleInput.trim(), progressPercent: pct, lastStudiedOn: getLocalTodayIso() },
       });
       this.setData({ learnTitleInput: '' });
       wx.showToast({ title: '学习产出已记录', icon: 'success' });
@@ -276,6 +281,30 @@ Page({
   onProjHypothesisInput(e: WechatMiniprogram.Input) {
     this.setData({ projHypothesisInput: e.detail.value });
   },
+  async onLearningProgressChange(e: WechatMiniprogram.PickerChange) {
+    const id = (e.currentTarget.dataset as { id: string }).id;
+    const progressPercent = this.data.learningProgressOptions[Number(e.detail.value)];
+    if (this.data.updatingLearningId || progressPercent === undefined) return;
+
+    this.setData({ updatingLearningId: id });
+    try {
+      const lastStudiedOn = getLocalTodayIso();
+      await requestApi({
+        path: `/career/learning-outputs/${encodeURIComponent(id)}`,
+        method: 'PUT',
+        data: { progressPercent, lastStudiedOn },
+      });
+      this.setData({ learningOutputs: this.data.learningOutputs.map((item) =>
+        item.id === id ? { ...item, progressPercent, lastStudiedOn } : item
+      ) });
+      wx.showToast({ title: '已更新学习进度', icon: 'success' });
+    } catch (err) {
+      wx.showToast({ title: err instanceof Error ? err.message : '更新失败', icon: 'none' });
+    } finally {
+      this.setData({ updatingLearningId: '' });
+    }
+  },
+
   onProjNewStatusChange(e: WechatMiniprogram.PickerChange) {
     this.setData({ projNewStatusIdx: Number(e.detail.value) });
   },
@@ -297,6 +326,7 @@ Page({
         projNameInput: '',
         projHypothesisInput: '',
         activeStatus: chosenStatus,
+        activeStatusLabel: STATUS_LABELS[chosenStatus],
         wipConfirmModal: false,
         pendingWipAction: null,
       });
@@ -337,7 +367,7 @@ Page({
         method: 'PUT',
         data: { status, confirmExceedWip },
       });
-      this.setData({ activeStatus: status, wipConfirmModal: false, pendingWipAction: null });
+      this.setData({ activeStatus: status, activeStatusLabel: STATUS_LABELS[status], wipConfirmModal: false, pendingWipAction: null });
       wx.showToast({ title: `已移至「${STATUS_LABELS[status]}」`, icon: 'success' });
       await this.loadOverview();
     } catch (err) {

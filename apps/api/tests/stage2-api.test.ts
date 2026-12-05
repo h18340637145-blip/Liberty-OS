@@ -977,7 +977,7 @@ describe('LIBERTY OS Stage 2 API Integration Suite (S2-01 ~ S2-08)', () => {
       headers: authA,
       body: JSON.stringify({ toAccountId: cardAId }),
     });
-    expect(confRes.status).toBe(200);
+    expect(confRes.status, await confRes.clone().text()).toBe(200);
 
     const accAAfter = (await (await app.request('/api/v1/accounts', { headers: authA })).json()) as { totalSavingsCents: number };
     const accBAfter = (await (await app.request('/api/v1/accounts', { headers: authB })).json()) as { totalSavingsCents: number };
@@ -1017,6 +1017,35 @@ describe('LIBERTY OS Stage 2 API Integration Suite (S2-01 ~ S2-08)', () => {
       body: JSON.stringify({ decision: 'approved' }),
     });
     expect(partnerRev.status).toBe(200);
+
+    const withdrawable = await app.request('/api/v1/family/transfers', {
+      method: 'POST',
+      headers: authB,
+      body: JSON.stringify({
+        idempotencyKey: 's207_withdraw_pending',
+        fromAccountId: cardBId,
+        amountCents: 5_000,
+        occurredOn: '2026-06-15',
+      }),
+    });
+    expect(withdrawable.status).toBe(201);
+    const pending = (await withdrawable.json()) as { id: string };
+    const withdrawn = await app.request(`/api/v1/family/transfers/${pending.id}/cancel`, {
+      method: 'POST',
+      headers: authB,
+    });
+    expect(withdrawn.status).toBe(200);
+    const confirmWithdrawn = await app.request(`/api/v1/family/transfers/${pending.id}/confirm`, {
+      method: 'POST',
+      headers: authA,
+      body: JSON.stringify({ toAccountId: cardAId }),
+    });
+    expect(confirmWithdrawn.status).toBe(400);
+    const cancelConfirmed = await app.request(`/api/v1/family/transfers/${tf.id}/cancel`, {
+      method: 'POST',
+      headers: authB,
+    });
+    expect(cancelConfirmed.status).toBe(400);
 
     // 6) Exit voids pending transfers & change requests, archives read-only, and re-joining same pair restores original familyId!
     await app.request('/api/v1/family/transfers', {

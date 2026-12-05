@@ -4,7 +4,7 @@
     <view class="drawer-header">
       <view>
         <text class="drawer-title">AI 语音快记</text>
-        <text class="drawer-sub">按住说话，松开后自动识别每笔收支</text>
+        <text class="drawer-sub">{{entryModule === 'finance' ? '按住说话，松开后生成收支草稿' : '按住说话或输入文字，核对后应用草稿'}}</text>
       </view>
       <text class="drawer-close" bindtap="onClose">关闭</text>
     </view>
@@ -75,7 +75,7 @@
           <view class="draft-fields">
             <input
               class="field-input draft-input"
-              disabled="{{item.locked}}"
+              disabled="{{item.locked || savingCard}}"
               value="{{item.displayName}}"
               data-index="{{index}}"
               data-field="displayName"
@@ -84,7 +84,7 @@
             />
             <input
               class="field-input draft-input"
-              disabled="{{item.locked}}"
+              disabled="{{item.locked || savingCard}}"
               value="{{item.roleTitle}}"
               data-index="{{index}}"
               data-field="roleTitle"
@@ -94,9 +94,10 @@
           </view>
           <view class="draft-fields">
             <input
+              wx:if="{{item.recordType === 'expense' || item.recordType === 'income' || item.recordType === 'goal_draft' || item.recordType === 'simulator_draft' || (item.recordType === 'family_draft' && item.stage2Draft.familyEntryKind !== 'wish')}}"
               class="field-input draft-input tabular-num"
               type="digit"
-              disabled="{{item.locked}}"
+              disabled="{{item.locked || savingCard}}"
               value="{{item.amountYuan}}"
               data-index="{{index}}"
               data-field="amountYuan"
@@ -105,7 +106,7 @@
             />
             <input
               class="field-input draft-input tabular-num"
-              disabled="{{item.locked}}"
+              disabled="{{item.locked || savingCard}}"
               value="{{item.salaryEffectiveMonth}}"
               data-index="{{index}}"
               data-field="salaryEffectiveMonth"
@@ -119,17 +120,18 @@
           <view class="draft-fields">
             <input
               class="field-input draft-input"
-              disabled="{{item.locked}}"
+              disabled="{{item.locked || savingCard}}"
               value="{{item.title}}"
               data-index="{{index}}"
               data-field="title"
               bindinput="onCardFieldInput"
-              placeholder="收支说明"
+              placeholder="{{item.recordType === 'expense' || item.recordType === 'income' ? '收支说明' : '草稿内容'}}"
             />
             <input
+              wx:if="{{item.recordType === 'expense' || item.recordType === 'income' || item.recordType === 'goal_draft' || item.recordType === 'simulator_draft' || (item.recordType === 'family_draft' && item.stage2Draft.familyEntryKind !== 'wish')}}"
               class="field-input draft-input tabular-num"
               type="digit"
-              disabled="{{item.locked}}"
+              disabled="{{item.locked || savingCard}}"
               value="{{item.amountYuan}}"
               data-index="{{index}}"
               data-field="amountYuan"
@@ -161,7 +163,7 @@
     </scroll-view>
 
     <view wx:if="{{cards.length > 0}}" class="drawer-footer">
-      <view class="btn-primary" bindtap="onConfirmAllComplete">全部确认完整卡片（缺项卡留页补齐）</view>
+      <view class="btn-primary" bindtap="onConfirmAllComplete">{{savingCard ? '保存中…' : '全部确认完整卡片（缺项卡留页补齐）'}}</view>
     </view>
   </view>
 </view>

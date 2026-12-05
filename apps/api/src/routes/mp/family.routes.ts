@@ -903,7 +903,7 @@ mpFamilyRoutes.post(
       await tx.exec(
         `UPDATE public.family_internal_transfers
          SET to_account_id = $2, status = 'confirmed', confirmed_at = now()
-         WHERE id = $1`,
+         WHERE id = $1 AND status = 'pending_confirm'`,
         [tr.id, toAccountId]
       );
 
@@ -913,8 +913,10 @@ mpFamilyRoutes.post(
           (id, ledger_id, user_id, direction, tx_kind, linked_tx_id, reimbursement_status,
            amount_cents, category_code, sub_category_name, bucket_code, occurred_on, occurred_at,
            budget_month, account_id, title, note, source, scope, idempotency_key)
-         VALUES ($1, $2, $3, 'expense', 'family_transfer', $4, 'none', $5, 'transfer', '家庭内部转账', 'transfer',
-                 $6, $7, $8, $9, '家庭内部转账分摊支出', $10, 'manual', 'personal', $11)`,
+         SELECT $1, $2, $3, 'expense', 'family_transfer', $4, 'none', $5, 'transfer', '家庭内部转账', 'transfer',
+                $6, $7, $8, $9, '家庭内部转账分摊支出', $10, 'manual', 'personal', $11
+         WHERE EXISTS (SELECT 1 FROM public.family_internal_transfers WHERE id = $12 AND status = 'confirmed')
+         ON CONFLICT (id) DO NOTHING`,
         [
           outTxId,
           fromLedgerId,
@@ -927,6 +929,7 @@ mpFamilyRoutes.post(
           tr.from_account_id,
           tr.note ?? null,
           `ft_out:${tr.id}`,
+          tr.id,
         ]
       );
 
@@ -936,8 +939,10 @@ mpFamilyRoutes.post(
           (id, ledger_id, user_id, direction, tx_kind, linked_tx_id, reimbursement_status,
            amount_cents, category_code, sub_category_name, bucket_code, occurred_on, occurred_at,
            budget_month, account_id, title, note, source, scope, idempotency_key)
-         VALUES ($1, $2, $3, 'income', 'family_transfer', $4, 'none', $5, 'transfer', '家庭内部转账', 'transfer',
-                 $6, $7, $8, $9, '家庭内部转账分摊收款', $10, 'manual', 'personal', $11)`,
+         SELECT $1, $2, $3, 'income', 'family_transfer', $4, 'none', $5, 'transfer', '家庭内部转账', 'transfer',
+                $6, $7, $8, $9, '家庭内部转账分摊收款', $10, 'manual', 'personal', $11
+         WHERE EXISTS (SELECT 1 FROM public.family_internal_transfers WHERE id = $12 AND status = 'confirmed' AND to_account_id = $9::varchar)
+         ON CONFLICT (id) DO NOTHING`,
         [
           inTxId,
           mp.ledgerId,
@@ -950,10 +955,18 @@ mpFamilyRoutes.post(
           toAccountId,
           tr.note ?? null,
           `ft_in:${tr.id}`,
+          tr.id,
         ]
       );
     });
 
+    const [updated] = await db.query<{ status: string }>(
+      'SELECT status FROM public.family_internal_transfers WHERE id = $1',
+      [tr.id]
+    );
+    if (updated?.status !== 'confirmed') {
+      return c.json({ error: 'TRANSFER_NOT_PENDING', message: '该笔内部转账已取消或已失效' }, 400);
+    }
     return c.json({ ok: true, status: 'confirmed', outTxId, inTxId });
   }
 );
@@ -965,23 +978,16 @@ mpFamilyRoutes.post('/family/transfers/:id/cancel', async (c) => {
   const active = await getActiveFamilyMembership(db, mp.userId);
   if (!active) return c.json({ error: 'NO_ACTIVE_FAMILY', message: '未找到有效的家庭空间' }, 404);
 
-  const trRows = await db.query<{ status: string; from_user_id: string; to_user_id: string }>(
-    'SELECT status, from_user_id, to_user_id FROM public.family_internal_transfers WHERE id = $1 AND family_id = $2',
-    [transferId, active.family_id]
+  const cancelled = await db.query<{ id: string }>(
+    `UPDATE public.family_internal_transfers SET status = 'cancelled'
+     WHERE id = $1 AND family_id = $2 AND status = 'pending_confirm'
+       AND (from_user_id = $3 OR to_user_id = $3)
+     RETURNING id`,
+    [transferId, active.family_id, mp.userId]
   );
-  const tr = trRows[0];
-  if (!tr) return c.json({ error: 'TRANSFER_NOT_FOUND', message: '未找到内部转账记录' }, 404);
-  if (tr.status !== 'pending_confirm') {
-    return c.json(
-      { error: 'ALREADY_CONFIRMED_OR_VOID', message: '已确认入账的内部转账不可直接取消，请发起变更审批请求' },
-      400
-    );
+  if (!cancelled.length) {
+    return c.json({ error: 'TRANSFER_NOT_PENDING', message: '转账不存在或已处理，请刷新记录' }, 400);
   }
-
-  await db.exec(
-    "UPDATE public.family_internal_transfers SET status = 'cancelled' WHERE id = $1 AND family_id = $2",
-    [transferId, active.family_id]
-  );
   return c.json({ ok: true, status: 'cancelled' });
 });
 

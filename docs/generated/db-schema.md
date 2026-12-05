@@ -1,9 +1,9 @@
 # 数据库 Schema 参考手册（自动生成）
 
 > **DO NOT EDIT MANUALLY.** 本文件由 `scripts/generate-db-schema.mjs` 从 `cloudbase/migrations/*.sql` 自动解析生成，并由 `pnpm harness:check` 强制校验零漂移。
-> - **迁移脚本总数**：8 份
-> - **数据表总数**：49 张（100% 开启 PostgreSQL Row-Level Security，撤销 `PUBLIC`/`anon`/`authenticated` 直连权限，仅授权 `service_role`）
-> - **迁移源摘要（SHA-256 前 16 位）**：`645fe1af18843f38`
+> - **迁移脚本总数**：9 份
+> - **数据表总数**：50 张（100% 开启 PostgreSQL Row-Level Security，撤销 `PUBLIC`/`anon`/`authenticated` 直连权限，仅授权 `service_role`）
+> - **迁移源摘要（SHA-256 前 16 位）**：`8f10a0bba0996bd5`
 > - **更新命令**：修改或新增 `cloudbase/migrations/*.sql` 后，必须运行 `pnpm docs:gen-schema`。
 
 ## 1. 迁移演进台账
@@ -18,6 +18,7 @@
 | 6 | `cloudbase/migrations/20261203000100_stage_two_workflows.sql` |
 | 7 | `cloudbase/migrations/20261204000100_goal_calendar_and_finance_refactor.sql` |
 | 8 | `cloudbase/migrations/20261205000100_stage_three_enhancements.sql` |
+| 9 | `cloudbase/migrations/20261205000200_time_block_day_overrides.sql` |
 
 ## 2. 数据库存储过程与触发器
 
@@ -88,6 +89,7 @@
 | [`user_notifications`](#publicuser_notifications) | C7 · 职业项目、168h 时间与主动预警 | 三期已上线（v1.4） | 14 | `20261202000100_portable_extensible_schema.sql` |
 | [`message_delivery_logs`](#publicmessage_delivery_logs) | C7 · 职业项目、168h 时间与主动预警 | 三期已上线（v1.4） | 10 | `20261202000100_portable_extensible_schema.sql` |
 | [`goal_daily_marks`](#publicgoal_daily_marks) | C4 · 愿景与目标日历 | 二期已上线（2026-12-04） | 7 | `20261204000100_goal_calendar_and_finance_refactor.sql` |
+| [`time_block_day_overrides`](#publictime_block_day_overrides) | 未分类（需在生成脚本登记） | 待核对 | 3 | `20261205000200_time_block_day_overrides.sql` |
 
 ## 4. 逐表字段与约束明细
 
@@ -1001,3 +1003,16 @@
 - **索引**：
   - `idx_goal_daily_marks_user_date` (`(user_id, mark_date)`)
   - `idx_goal_daily_marks_goal_date` (`(goal_id, mark_date)`)
+
+### `public.time_block_day_overrides`
+
+- **领域**：未分类 ｜ **状态**：待核对 ｜ **RLS**：已启用（仅 `service_role`）
+
+| 字段 | 类型 | 可空 | 默认值 | 约束与外键 |
+| --- | --- | --- | --- | --- |
+| `user_id` | `varchar(64)` | NO | `—` | FK → master_users.id (CASCADE) |
+| `record_date` | `date` | NO | `—` | — |
+| `is_cleared` | `boolean` | NO | `—` | — |
+
+- **表级约束**：
+  - `PRIMARY KEY (user_id, record_date)`

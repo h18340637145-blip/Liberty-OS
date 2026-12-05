@@ -147,7 +147,7 @@
       </view>
 
       <view class="btn-primary" bindtap="onPreSubmitTransaction">
-        {{txKind === 'advance_out' ? '记入待报销垫付台账' : '确认记入个人账本'}}
+        {{submittingTransaction ? '保存中…' : txKind === 'advance_out' ? '记入待报销垫付台账' : '确认记入个人账本'}}
       </view>
     </view>
 
@@ -176,7 +176,7 @@
         </view>
         <view class="tx-right">
           <text class="tx-amt tabular-num {{item.direction === 'income' ? 'amt-inc' : ''}}">
-            {{item.direction === 'income' ? '+' : '-'}}¥{{item.amountYuan}}
+            {{item.direction === 'self_transfer' ? '⇄ ' : item.direction === 'income' ? '+' : '-'}}¥{{item.amountYuan}}
           </text>
           <text class="tx-del" data-id="{{item.id}}" bindtap="onDeleteTx">删除</text>
         </view>
@@ -350,7 +350,7 @@
           bindinput="onLumpInput"
           placeholder="{{lumpMode === 'full' ? '全额花销，例如：3000' : '未记差额，例如：1000'}}"
         />
-        <view class="btn-primary half" bindtap="onSaveLumpSum">保存月底补录</view>
+        <view class="btn-primary half" bindtap="onSaveLumpSum">{{submittingLumpSum ? '保存中…' : '保存月底补录'}}</view>
       </view>
     </view>
   </view>
@@ -427,7 +427,7 @@
           </view>
         </view>
 
-        <view class="btn-primary mt-12" bindtap="onConfirmImport">确认导入已勾选的 {{importSelectedCount}} 笔记录</view>
+        <view class="btn-primary mt-12" bindtap="onConfirmImport">{{submittingImport ? '导入中…' : '确认导入已勾选的 ' + importSelectedCount + ' 笔记录'}}</view>
       </view>
     </view>
 
@@ -595,3 +595,4 @@
     bind:saved="onReloadAll"
   />
 </view>
+<privacy-dialog />

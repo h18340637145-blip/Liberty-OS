@@ -204,6 +204,14 @@ Page({
     editTargetYuan: '',
   },
 
+  async onPullDownRefresh() {
+    try {
+      await this.loadGoalTree();
+    } finally {
+      wx.stopPullDownRefresh();
+    }
+  },
+
   onShow() {
     const tabBar = this.getTabBar?.() as
       | { setData?: (d: { selected: number; hidden?: boolean }) => void }

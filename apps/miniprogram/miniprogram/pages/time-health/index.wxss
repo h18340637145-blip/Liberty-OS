@@ -221,3 +221,10 @@
 .mt-16 {
   margin-top: 16rpx;
 }
+
+.block-remove {
+  margin-left: 10rpx;
+  padding: 12rpx 4rpx;
+  font-size: 24rpx;
+  color: var(--ink-secondary);
+}

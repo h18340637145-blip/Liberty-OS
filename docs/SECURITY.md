@@ -21,7 +21,7 @@ C 端小程序与 B 端管理后台实行**密钥隔离、受众（`aud`）隔�
 ## 2. 数据库零直连与 RLS 纵深防御
 
 1. **全表开启 RLS 与最小权限锁死**：
-   - 全部 **49 张 `public.*` 表**均执行 `ALTER TABLE ... ENABLE ROW LEVEL SECURITY`，并显式 `REVOKE ALL FROM PUBLIC, anon, authenticated`。
+   - 全部 **50 张 `public.*` 表**均执行 `ALTER TABLE ... ENABLE ROW LEVEL SECURITY`，并显式 `REVOKE ALL FROM PUBLIC, anon, authenticated`。
    - 前端（小程序与静态后台）**绝对禁止**持有任何数据库直连凭据或 CloudBase 客户端直查表权限；100% 数据读写必须流经 `apps/api` 服务端鉴权路由。
 2. **网关存储过程二次角色校验**：
    - `public.liberty_backend_exec` 与 `public.liberty_backend_batch_exec` 在数据库内部二次校验 `current_user = 'service_role'` 且 `request.jwt.claims->>'role' = 'service_role'`，并用正则硬性拦截一切非 `SELECT | INSERT | UPDATE | DELETE | WITH` 语句，阻断运行时 DDL 注入。

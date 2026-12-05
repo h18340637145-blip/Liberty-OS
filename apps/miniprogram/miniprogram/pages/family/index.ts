@@ -1,3 +1,5 @@
+import { FAMILY_INVITE_STORAGE_KEY } from '../../services/route-state';
+import { getLocalYearMonth, getLocalTodayIso } from '../../services/local-date';
 import { centsToYuanText, requestApi, yuanInputToCents } from '../../services/api';
 
 interface AccountOption {
@@ -7,14 +9,14 @@ interface AccountOption {
 
 Page({
   data: {
-    selectedMonth: new Date().toISOString().slice(0, 7),
+    selectedMonth: getLocalYearMonth(),
     activeSubTab: 'bills' as 'bills' | 'transfers' | 'wishes' | 'settings',
     voiceVisible: false,
 
     hasActiveSpace: false,
     spaceId: '',
     spaceName: '我们的共同空间',
-    effectiveMonth: new Date().toISOString().slice(0, 7),
+    effectiveMonth: getLocalYearMonth(),
     jointRentYuanInput: '',
     inviteCode: '',
     joinCodeInput: '',
@@ -36,7 +38,7 @@ Page({
 
     billAmountYuan: '',
     billTitle: '',
-    billDate: new Date().toISOString().slice(0, 10),
+    billDate: getLocalTodayIso(),
     billCategories: [
       { code: 'housing', name: '居住', subs: ['房租', '物业', '水电燃气'] },
       { code: 'dining', name: '餐饮', subs: ['食材', '聚餐', '日常用餐'] },
@@ -47,13 +49,15 @@ Page({
     billSubIdx: 0,
 
     tfAmountYuan: '',
-    tfDate: new Date().toISOString().slice(0, 10),
+    tfDate: getLocalTodayIso(),
     tfNote: '',
 
     wishTitle: '',
     wishContent: '',
     wishIsShared: false,
     wishEntryKind: 'wish' as 'wish' | 'monthly_consensus',
+    wishKindLabels: ['心愿', '月度共识'],
+    cancellingTransferId: '',
 
     jointTransactions: [] as Array<{
       id: string;
@@ -108,8 +112,21 @@ Page({
   },
 
   onLoad(options: { inviteCode?: string }) {
-    if (options?.inviteCode) {
-      this.setData({ joinCodeInput: options.inviteCode.trim().toUpperCase() });
+    const today = getLocalTodayIso();
+    const month = today.slice(0, 7);
+    this.setData({ selectedMonth: month, effectiveMonth: month, billDate: today, tfDate: today });
+    const code = options?.inviteCode?.trim().toUpperCase();
+    if (code) {
+      wx.setStorageSync(FAMILY_INVITE_STORAGE_KEY, code);
+      this.setData({ joinCodeInput: code });
+    }
+  },
+
+  async onPullDownRefresh() {
+    try {
+      await this.loadAll();
+    } finally {
+      wx.stopPullDownRefresh();
     }
   },
 
@@ -120,7 +137,7 @@ Page({
   onShareAppMessage() {
     return {
       title: `邀请你加入「${this.data.spaceName}」双人家庭空间（仅限2人·隐私隔离）`,
-      path: `/pages/family/index?inviteCode=${this.data.inviteCode}`,
+      path: `/pages/family/index?inviteCode=${encodeURIComponent(this.data.inviteCode)}`,
     };
   },
 
@@ -203,6 +220,10 @@ Page({
 
       const sp = famRes.activeSpace;
       const ov = famRes.overview;
+
+      if (wx.getStorageSync(FAMILY_INVITE_STORAGE_KEY) === this.data.joinCodeInput) {
+        wx.removeStorageSync(FAMILY_INVITE_STORAGE_KEY);
+      }
 
       this.setData({
         myAccounts: accRes.accounts,
@@ -397,6 +418,9 @@ Page({
   onBillDateChange(e: WechatMiniprogram.PickerChange) {
     this.setData({ billDate: String(e.detail.value) });
   },
+  onBillSubChange(e: WechatMiniprogram.PickerChange) {
+    this.setData({ billSubIdx: Number(e.detail.value) });
+  },
   onBillCatChange(e: WechatMiniprogram.PickerChange) {
     this.setData({ billCatIdx: Number(e.detail.value), billSubIdx: 0 });
   },
@@ -512,6 +536,23 @@ Page({
     }
   },
 
+  async onCancelTransfer(e: WechatMiniprogram.BaseEvent) {
+    const id = (e.currentTarget.dataset as { id: string }).id;
+    if (this.data.cancellingTransferId || !this.data.internalTransfers.some((item) => item.id === id && item.canCancel)) return;
+    this.setData({ cancellingTransferId: id });
+    try {
+      const result = await wx.showModal({ title: '撤回待确认转账', content: '撤回后，这笔待确认转账将作废。' });
+      if (!result.confirm) return;
+      await requestApi({ path: `/family/transfers/${encodeURIComponent(id)}/cancel`, method: 'POST' });
+      wx.showToast({ title: '已撤回转账', icon: 'success' });
+      await this.loadAll();
+    } catch (err) {
+      wx.showToast({ title: err instanceof Error ? err.message : '撤回失败', icon: 'none' });
+    } finally {
+      this.setData({ cancellingTransferId: '' });
+    }
+  },
+
   async onReviewChangeRequest(e: WechatMiniprogram.BaseEvent) {
     const ds = e.currentTarget.dataset as { id: string; decision: 'approved' | 'rejected' };
     try {
@@ -527,6 +568,9 @@ Page({
     }
   },
 
+  onWishKindChange(e: WechatMiniprogram.PickerChange) {
+    this.setData({ wishEntryKind: Number(e.detail.value) === 1 ? 'monthly_consensus' : 'wish' });
+  },
   onWishTitleInput(e: WechatMiniprogram.Input) {
     this.setData({ wishTitle: e.detail.value });
   },

@@ -10,6 +10,10 @@ interface ProjectionView {
   isDeficit: boolean;
 }
 
+function salarySliderMax(yuan: number): number {
+  return Math.max(40_000, Math.ceil(yuan / 500) * 500);
+}
+
 Page({
   data: {
     voiceVisible: false,
@@ -19,6 +23,7 @@ Page({
 
     years: 5,
     monthlySalaryYuan: 11000,
+    monthlySalaryMaxYuan: 40_000,
     sliderExpenseYuan: 6600,
     manualExactExpenseYuan: '',
     annualExtraYuan: '0',
@@ -54,6 +59,7 @@ Page({
         baselineSalaryCents: sal,
         baselineExpenseCents: exp,
         monthlySalaryYuan: Math.round(sal / 100),
+        monthlySalaryMaxYuan: salarySliderMax(sal / 100),
         sliderExpenseYuan: Math.round(exp / 100),
         manualExactExpenseYuan: '',
       });
@@ -114,8 +120,12 @@ Page({
     this.setData({
       voiceVisible: false,
       years: nextYears,
+      eventYearOffset: Math.min(nextYears, this.data.eventYearOffset),
       ...(nextSalCents !== undefined && nextSalCents !== null && nextSalCents >= 0
-        ? { monthlySalaryYuan: Math.round(nextSalCents / 100) }
+        ? {
+            monthlySalaryYuan: Math.round(nextSalCents / 100),
+            monthlySalaryMaxYuan: salarySliderMax(Math.max(this.data.baselineSalaryCents, nextSalCents) / 100),
+          }
         : {}),
     });
     this.recompute();
@@ -123,7 +133,8 @@ Page({
   },
 
   onYearsChange(e: WechatMiniprogram.SliderChange) {
-    this.setData({ years: Number(e.detail.value) });
+    const years = Number(e.detail.value);
+    this.setData({ years, eventYearOffset: Math.min(years, this.data.eventYearOffset) });
     this.recompute();
   },
   onSalarySliderChange(e: WechatMiniprogram.SliderChange) {
@@ -152,6 +163,8 @@ Page({
   onResetBaseline() {
     this.setData({
       years: 5,
+      eventYearOffset: Math.min(5, this.data.eventYearOffset),
+      monthlySalaryMaxYuan: salarySliderMax(this.data.baselineSalaryCents / 100),
       monthlySalaryYuan: Math.round(this.data.baselineSalaryCents / 100),
       sliderExpenseYuan: Math.round(this.data.baselineExpenseCents / 100),
       manualExactExpenseYuan: '',

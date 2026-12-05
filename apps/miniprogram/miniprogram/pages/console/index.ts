@@ -1,3 +1,5 @@
+import { FINANCE_TAB_STORAGE_KEY } from '../../services/route-state';
+import { getLocalYearMonth } from '../../services/local-date';
 import { centsToYuanText, getMpToken, loginWithWeChat, requestApi } from '../../services/api';
 
 interface ConsoleApiPayload {
@@ -52,7 +54,7 @@ interface FamilyOverviewPayload {
 
 Page({
   data: {
-    currentMonth: new Date().toISOString().slice(0, 7),
+    currentMonth: getLocalYearMonth(),
     unreadNotificationCount: 0,
     viewScope: 'personal' as 'personal' | 'family',
     hasActiveFamily: false,
@@ -85,6 +87,14 @@ Page({
     missingItems: [] as string[],
     showRunwayModal: false,
     voiceVisible: false,
+  },
+
+  async onPullDownRefresh() {
+    try {
+      await this.ensureAuthAndLoad();
+    } finally {
+      wx.stopPullDownRefresh();
+    }
   },
 
   onShow() {
@@ -207,12 +217,12 @@ Page({
   },
 
   onGoFinanceAccounts() {
-    wx.setStorageSync('liberty_finance_initial_tab', 'accounts');
+    wx.setStorageSync(FINANCE_TAB_STORAGE_KEY, 'accounts');
     wx.switchTab({ url: '/pages/finance/index' });
   },
 
   onGoFinanceImport() {
-    wx.setStorageSync('liberty_finance_initial_tab', 'import');
+    wx.setStorageSync(FINANCE_TAB_STORAGE_KEY, 'import');
     wx.switchTab({ url: '/pages/finance/index' });
   },
 });

@@ -23,7 +23,7 @@ flowchart LR
     end
 
     subgraph Infra["基础设施与外部能力"]
-        PG[("PostgreSQL 49 张 RLS 表<br/>PG Pool | CloudBase RPC | PGlite")]
+        PG[("PostgreSQL 50 张 RLS 表<br/>PG Pool | CloudBase RPC | PGlite")]
         OBJ[("私有对象存储 voice 桶<br/>1h 签名访问 + 24h 清理台账")]
         GLM["智谱 AI (glm-asr-2512 / flash / plus)<br/>+ 腾讯云一句话识别备用"]
     end
@@ -92,4 +92,4 @@ flowchart LR
 3. **API 应用工厂解耦（`createApp(db)`）**
    - `apps/api/src/app.ts` 导出纯内存可注入 `DbAdapter` 的 `createApp(db)`，使 `apps/api/tests/*.test.ts` 可直接通过 `app.request(...)` + 内存 `PGlite` 在毫秒级跑完端到端 HTTP + SQL 真实事务回归，无需启动端口监听。
 4. **跨端可移植网关（`MP_ENV_CONFIG`）**
-   - 小程序通信层集中在 `apps/miniprogram/miniprogram/config/env.ts`，支持 `auto`（优先 `wx.cloud.callContainer` 内网免域名调用，失败自动降级 HTTPS）、`cloudrun`、`https`（迁出云托管零改造）与 `local`。
+   - 小程序通信层集中在 `apps/miniprogram/miniprogram/config/env.ts`，支持 `auto`（优先 `wx.cloud.callContainer` 内网免域名调用，仅查询可在传输失败后回退 HTTPS）、`cloudrun`、`https`（迁出云托管零改造）与 `local`。

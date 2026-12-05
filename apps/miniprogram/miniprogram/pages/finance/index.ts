@@ -1,9 +1,8 @@
+import { FINANCE_TAB_STORAGE_KEY } from '../../services/route-state';
+import { getLocalYearMonth, getLocalTodayIso } from '../../services/local-date';
 import {
-  CLOUDBASE_ENV_ID,
-  LOCAL_DEV_API_BASE,
   centsToYuanText,
   getCachedBootstrap,
-  getMpToken,
   requestApi,
   syncBootstrapConfig,
   yuanInputToCents,
@@ -14,6 +13,16 @@ import {
   getWorkAdvanceCategoryByCode,
 } from '../../shared/index';
 import type { WorkAdvanceCategoryCode } from '../../shared/index';
+
+const classificationTimers = new WeakMap<object, ReturnType<typeof setTimeout>>();
+const classificationRequests = new WeakMap<object, symbol>();
+
+function bonusPeriods(date: string): string[] {
+  const year = Number(date.slice(0, 4));
+  return [year, year - 1].flatMap((value) =>
+    [`${value}-Q1`, `${value}-Q2`, `${value}-Q3`, `${value}-Q4`, String(value)]
+  );
+}
 
 interface CategoryOption {
   code: string;
@@ -153,7 +162,7 @@ function resolveDefaultExpenseSelection(expenseList: CategoryOption[]): {
 
 Page({
   data: {
-    selectedMonth: new Date().toISOString().slice(0, 7),
+    selectedMonth: getLocalYearMonth(),
     activeTab: 'entry' as 'entry' | 'advances' | 'accounts' | 'budgets' | 'import',
     voiceVisible: false,
 
@@ -161,7 +170,7 @@ Page({
     direction: 'expense' as 'expense' | 'income' | 'self_transfer',
     txKind: 'regular' as 'regular' | 'advance_out',
     amountYuan: '',
-    occurredOn: new Date().toISOString().slice(0, 10),
+    occurredOn: getLocalTodayIso(),
     titleInput: '',
 
     expenseCategories: EXPENSE_FALLBACK_CATEGORIES,
@@ -176,7 +185,10 @@ Page({
     advanceCategories: WORK_ADVANCE_CATEGORIES.map((c) => ({ code: c.code, name: c.name })),
     advanceCategoryCode: 'adv_transport' as WorkAdvanceCategoryCode,
 
-    bonusPeriodOptions: ['2026-Q1', '2026-Q2', '2026-Q3', '2026-Q4', '2026'],
+    bonusPeriodOptions: bonusPeriods(getLocalTodayIso()),
+    submittingTransaction: false,
+    submittingImport: false,
+    submittingLumpSum: false,
     selectedBonusIdx: 0,
 
     accounts: [] as AccountView[],
@@ -249,6 +261,7 @@ Page({
     importSourceIdx: 0,
     encodingOptions: ['自动探测', 'UTF-8', 'GBK'],
     encodingIdx: 0,
+    choosingBillFile: false,
     lastSelectedBase64: '',
     lastSelectedFormat: 'csv' as 'csv' | 'xlsx',
     importJobId: '',
@@ -292,17 +305,43 @@ Page({
     resetFamilyPreservedCount: 0,
   },
 
+  onLoad(options: Record<string, string | undefined>) {
+    const occurredOn = getLocalTodayIso();
+    this.setData({ occurredOn, selectedMonth: occurredOn.slice(0, 7), bonusPeriodOptions: bonusPeriods(occurredOn) });
+    if (options.tab) this.openFinanceTab(options.tab);
+  },
+
+  openFinanceTab(tab: unknown) {
+    if (tab === 'accounts' || tab === 'import' || tab === 'advances' || tab === 'budgets' || tab === 'entry') {
+      this.setData({ activeTab: tab });
+    }
+  },
+
+  async onPullDownRefresh() {
+    try {
+      await this.onReloadAll();
+    } finally {
+      wx.stopPullDownRefresh();
+    }
+  },
+
   onShow() {
     const tabBar = this.getTabBar?.() as
       | { setData?: (d: { selected: number; hidden?: boolean }) => void }
       | undefined;
     tabBar?.setData?.({ selected: 1, hidden: Boolean(this.data.voiceVisible) });
-    const jumpTab = wx.getStorageSync('liberty_finance_initial_tab');
-    if (jumpTab === 'accounts' || jumpTab === 'import' || jumpTab === 'advances') {
-      wx.removeStorageSync('liberty_finance_initial_tab');
-      this.setData({ activeTab: jumpTab });
-    }
+    const jumpTab = wx.getStorageSync(FINANCE_TAB_STORAGE_KEY);
+    wx.removeStorageSync(FINANCE_TAB_STORAGE_KEY);
+    this.openFinanceTab(jumpTab);
     void this.onReloadAll();
+  },
+
+  onHide() {
+    this.cancelClassification();
+  },
+
+  onUnload() {
+    this.cancelClassification();
   },
 
   noop() {
@@ -618,6 +657,7 @@ Page({
   },
 
   onDirectionTap(e: WechatMiniprogram.BaseEvent) {
+    this.cancelClassification();
     const dir = (e.currentTarget.dataset as { dir: 'expense' | 'income' | 'self_transfer' }).dir;
     if (dir === 'expense') {
       this.setData({ direction: 'expense', txKind: 'regular', aiAdviceReason: '' });
@@ -649,6 +689,7 @@ Page({
   },
 
   onSelectAdvanceEntry() {
+    this.cancelClassification();
     this.setData({
       txKind: 'advance_out',
       direction: 'expense',
@@ -668,17 +709,39 @@ Page({
     this.setData({ amountYuan: e.detail.value });
   },
   onDateChange(e: WechatMiniprogram.PickerChange) {
-    this.setData({ occurredOn: String(e.detail.value) });
+    const occurredOn = String(e.detail.value);
+    const options = bonusPeriods(occurredOn);
+    const selected = this.data.bonusPeriodOptions[this.data.selectedBonusIdx];
+    this.setData({
+      occurredOn, bonusPeriodOptions: options, selectedBonusIdx: Math.max(0, options.indexOf(selected ?? '')),
+    });
   },
   onTitleInput(e: WechatMiniprogram.Input) {
-    const val = e.detail.value;
-    this.setData({ titleInput: val });
-    if (val.trim().length >= 2 && this.data.direction === 'expense' && this.data.txKind === 'regular') {
-      void this.triggerAiClassify(val.trim());
-    }
+    this.setData({ titleInput: e.detail.value });
+    this.scheduleClassification();
   },
 
-  async triggerAiClassify(title: string) {
+  cancelClassification() {
+    const timer = classificationTimers.get(this);
+    if (timer !== undefined) clearTimeout(timer);
+    classificationTimers.delete(this);
+    classificationRequests.delete(this);
+  },
+
+  scheduleClassification() {
+    this.cancelClassification();
+    this.setData({ aiAdviceReason: '', aiSuggestedCat: '', aiSuggestedSub: '' });
+    const title = this.data.titleInput.trim();
+    if (title.length < 2 || this.data.direction !== 'expense' || this.data.txKind !== 'regular') return;
+    const requestId = Symbol();
+    classificationRequests.set(this, requestId);
+    classificationTimers.set(this, setTimeout(() => {
+      classificationTimers.delete(this);
+      void this.triggerAiClassify(title, requestId);
+    }, 350));
+  },
+
+  async triggerAiClassify(title: string, requestId: symbol) {
     try {
       const cat =
         this.data.selectedCatIdx >= 0 ? this.data.categoryOptions[this.data.selectedCatIdx] : undefined;
@@ -695,6 +758,8 @@ Page({
           selectedCategoryCode: cat?.code,
         },
       });
+      if (classificationRequests.get(this) !== requestId || this.data.titleInput.trim() !== title
+          || this.data.direction !== 'expense' || this.data.txKind !== 'regular') return;
       this.setData({
         aiAdviceStatus: res.status,
         aiAdviceReason: res.reason,
@@ -735,9 +800,7 @@ Page({
       userPickedCategory: true,
       diningUnavailableTip: '',
     });
-    if (this.data.titleInput.trim().length >= 2 && this.data.direction === 'expense' && this.data.txKind === 'regular') {
-      void this.triggerAiClassify(this.data.titleInput.trim());
-    }
+    this.scheduleClassification();
   },
 
   onSubCategoryChange(e: WechatMiniprogram.PickerChange) {
@@ -792,6 +855,7 @@ Page({
   },
 
   onPreSubmitTransaction() {
+    if (this.data.submittingTransaction) return;
     const cents = yuanInputToCents(this.data.amountYuan);
     if (cents <= 0 || !this.data.titleInput.trim()) {
       wx.showToast({ title: '请填写有效金额与说明', icon: 'none' });
@@ -830,6 +894,7 @@ Page({
   },
 
   async submitTransaction(deductFromLumpSum: boolean) {
+    if (this.data.submittingTransaction) return;
     const acc = this.data.accounts[this.data.selectedAccIdx];
     if (!acc) return;
 
@@ -843,6 +908,7 @@ Page({
       return;
     }
 
+    this.setData({ submittingTransaction: true });
     try {
       await requestApi({
         path: '/transactions',
@@ -878,6 +944,7 @@ Page({
         },
       });
 
+      this.cancelClassification();
       this.setData({
         amountYuan: '',
         titleInput: '',
@@ -894,6 +961,8 @@ Page({
       await this.onReloadAll();
     } catch (err) {
       wx.showToast({ title: err instanceof Error ? err.message : '保存失败', icon: 'none' });
+    } finally {
+      this.setData({ submittingTransaction: false });
     }
   },
 
@@ -967,7 +1036,7 @@ Page({
           action: 'reimburse',
           reimburseAmountCents: cents,
           receiveAccountId: this.data.accounts[this.data.reimburseAccIdx]?.id,
-          occurredOn: new Date().toISOString().slice(0, 10),
+          occurredOn: getLocalTodayIso(),
         },
       });
       this.setData({ settlingAdvanceId: '' });
@@ -1196,7 +1265,9 @@ Page({
   },
 
   async onSaveLumpSum() {
+    if (this.data.submittingLumpSum) return;
     const amountCents = yuanInputToCents(this.data.lumpTotalInputYuan);
+    this.setData({ submittingLumpSum: true });
     try {
       const res = await requestApi<{ residualCents: number }>({
         path: '/transactions/lump-sum',
@@ -1219,6 +1290,8 @@ Page({
       }
     } catch (err) {
       wx.showToast({ title: err instanceof Error ? err.message : '补录失败', icon: 'none' });
+    } finally {
+      this.setData({ submittingLumpSum: false });
     }
   },
 
@@ -1254,11 +1327,31 @@ Page({
   },
 
   onChooseBillFile() {
+    if (this.data.choosingBillFile) return;
     if (this.data.accounts.length === 0) {
       wx.showToast({ title: '请先添加一个关联入账账户', icon: 'none' });
       return;
     }
+    this.setData({ choosingBillFile: true });
+    if (typeof wx.requirePrivacyAuthorize === 'function') {
+      wx.requirePrivacyAuthorize({
+        success: () => this.openBillFilePicker(),
+        fail: () => {
+          this.setData({ choosingBillFile: false });
+          wx.showToast({ title: '同意隐私保护指引后可选择账单文件', icon: 'none' });
+        },
+      });
+    } else {
+      this.openBillFilePicker();
+    }
+  },
+
+  openBillFilePicker() {
     wx.chooseMessageFile({
+      complete: () => this.setData({ choosingBillFile: false }),
+      fail: (err) => {
+        if (!err.errMsg.includes('cancel')) wx.showToast({ title: '未能选择账单文件', icon: 'none' });
+      },
       count: 1,
       type: 'file',
       extension: ['csv', 'xlsx', 'zip'],
@@ -1285,6 +1378,7 @@ Page({
             this.setData({ lastSelectedBase64: b64, lastSelectedFormat: fmt });
             void this.previewOfflineBill(b64, fmt);
           },
+          fail: () => wx.showToast({ title: '读取账单文件失败', icon: 'none' }),
         });
       },
     });
@@ -1389,6 +1483,7 @@ Page({
   },
 
   async onConfirmImport() {
+    if (this.data.submittingImport) return;
     if (!this.data.importJobId || this.data.importReadyRowIds.length === 0) {
       wx.showToast({ title: '请至少勾选 1 笔可入账记录', icon: 'none' });
       return;
@@ -1400,6 +1495,7 @@ Page({
         paymentMethodAccountMap[m.paymentMethod] = acc.id;
       }
     }
+    this.setData({ submittingImport: true });
     try {
       const res = await requestApi<{ importedCount: number }>({
         path: `/imports/${this.data.importJobId}/confirm`,
@@ -1421,39 +1517,31 @@ Page({
       await this.onReloadAll();
     } catch (err) {
       wx.showToast({ title: err instanceof Error ? err.message : '导入失败', icon: 'none' });
+    } finally {
+      this.setData({ submittingImport: false });
     }
   },
 
-  onExportCsv() {
-    const token = getMpToken();
-    const wxCloud = (wx as unknown as { cloud?: { callContainer?: unknown } }).cloud;
-    const targetPath = `${wx.env.USER_DATA_PATH}/liberty-personal-ledger.csv`;
-
-    const writeAndShare = (csvContent: string) => {
-      const fs = wx.getFileSystemManager();
-      fs.writeFileSync(targetPath, csvContent, 'utf8');
+  async onExportCsv() {
+    const fileName = 'liberty-personal-ledger.csv';
+    const filePath = `${wx.env.USER_DATA_PATH}/${fileName}`;
+    try {
+      const csv = await requestApi<string>({ path: '/transactions/export-csv', responseType: 'text' });
+      if (typeof csv !== 'string') throw new Error('账单文件格式无效');
+      wx.getFileSystemManager().writeFileSync(filePath, csv, 'utf8');
       wx.shareFileMessage({
-        filePath: targetPath,
-        fileName: 'liberty-personal-ledger.csv',
-        fail: () => {
-          wx.showToast({ title: `已导出至 ${CLOUDBASE_ENV_ID} 本地沙盒`, icon: 'none' });
+        filePath,
+        fileName,
+        fail: (err) => {
+          wx.showToast({
+            title: err.errMsg.includes('cancel') ? '已生成账单，可再次导出并转发' : '暂时无法打开文件转发面板',
+            icon: 'none',
+          });
         },
       });
-    };
-
-    if (!wxCloud?.callContainer) {
-      wx.request({
-        url: `${LOCAL_DEV_API_BASE}/api/v1/transactions/export-csv`,
-        method: 'GET',
-        header: { Authorization: `Bearer ${token}` },
-        success: (r) => writeAndShare(String(r.data)),
-      });
-      return;
+    } catch (err) {
+      wx.showToast({ title: err instanceof Error ? err.message : '导出账单失败', icon: 'none' });
     }
-
-    void requestApi<string>({ path: '/transactions/export-csv', method: 'GET' }).then((csv) => {
-      writeAndShare(String(csv));
-    });
   },
 
   async onOpenResetPreview() {

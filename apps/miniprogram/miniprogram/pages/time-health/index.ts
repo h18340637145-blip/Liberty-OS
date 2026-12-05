@@ -1,11 +1,13 @@
+import { getLocalTodayIso } from '../../services/local-date';
 import { requestApi } from '../../services/api';
-import type { AutonomousSubType, TimeBlockCategory } from '../../shared/index';
+import { validateDailyTimeBlocks, type AutonomousSubType, type TimeBlockCategory } from '../../shared/index';
 
 interface DayBlockView {
   id: string;
   category: TimeBlockCategory;
   categoryLabel: string;
   subType: AutonomousSubType | null;
+  subTypeLabel: string;
   projectId: string | null;
   durationMinutes: number;
   hoursText: string;
@@ -37,12 +39,21 @@ const SUB_OPTIONS: ReadonlyArray<{ code: AutonomousSubType; label: string }> = [
   { code: 'rest', label: '主动休息' },
 ];
 
+function formatTotal(blocks: DayBlockView[]): string {
+  return (blocks.reduce((total, block) => total + block.durationMinutes, 0) / 60).toFixed(1);
+}
+
 Page({
   data: {
-    targetDate: new Date().toISOString().slice(0, 10),
+    targetDate: getLocalTodayIso(),
     dayTypeLabel: '工作日',
     dayIsConfirmed: false,
+    dayWasCleared: false,
+    dayBlocksEdited: false,
     dayBlocks: [] as DayBlockView[],
+    dayTotalHours: '0.0',
+    savingDayBlocks: false,
+    loadedDayDate: '',
 
     weeklyAutonomousHours: 0,
     weeklyAutonomousPct: 0,
@@ -71,6 +82,10 @@ Page({
 
     twoWeekEvidence: [] as string[],
     voiceVisible: false,
+  },
+
+  onLoad() {
+    this.setData({ targetDate: getLocalTodayIso() });
   },
 
   onShow() {
@@ -105,6 +120,7 @@ Page({
         targetDate: string;
         dayType: 'workday' | 'restday';
         dayIsConfirmed: boolean;
+        dayWasCleared?: boolean;
         dayBlocks: Array<{
           id: string;
           category: TimeBlockCategory;
@@ -138,15 +154,22 @@ Page({
       const hl = res.dayHealthLog;
       const eIdx = hl ? Math.max(0, ['energetic', 'tired', 'sick'].indexOf(hl.energyState)) : 0;
 
+      if (this.data.targetDate !== date) return;
+      const dayBlocks = res.dayBlocks.map((b) => ({
+        ...b,
+        categoryLabel: CAT_LABELS[b.category],
+        subTypeLabel: SUB_OPTIONS.find((option) => option.code === b.subType)?.label ?? '',
+        hoursText: Number((b.durationMinutes / 60).toFixed(3)).toString(),
+      }));
       this.setData({
         targetDate: res.targetDate,
+        loadedDayDate: res.targetDate,
         dayTypeLabel: res.dayType === 'restday' ? '休息日模板' : '工作日模板',
         dayIsConfirmed: res.dayIsConfirmed,
-        dayBlocks: res.dayBlocks.map((b) => ({
-          ...b,
-          categoryLabel: CAT_LABELS[b.category],
-          hoursText: (b.durationMinutes / 60).toFixed(1),
-        })),
+        dayWasCleared: Boolean(res.dayWasCleared),
+        dayBlocksEdited: false,
+        dayBlocks,
+        dayTotalHours: formatTotal(dayBlocks),
         weeklyAutonomousHours: res.weekly168.confirmedAutonomousHours,
         weeklyAutonomousPct: res.weekly168.autonomousSharePercent,
         weeklyUnrecordedHours: res.weekly168.unrecordedHours,
@@ -168,20 +191,31 @@ Page({
   },
 
   onDateChange(e: WechatMiniprogram.PickerChange) {
+    if (this.data.savingDayBlocks) return;
     const d = String(e.detail.value);
-    this.setData({ targetDate: d });
+    this.setData({ targetDate: d, loadedDayDate: '', dayBlocks: [], dayTotalHours: '0.0' });
     void this.loadOverview(d);
   },
 
   onBlockHoursInput(e: WechatMiniprogram.Input) {
     const idx = Number((e.currentTarget.dataset as { index: number }).index);
     const hrs = Number(e.detail.value);
-    const mins = Number.isFinite(hrs) && hrs > 0 ? Math.round(hrs * 60) : 30;
+    const mins = Number.isFinite(hrs) && hrs >= 0 ? Math.round(hrs * 60) : 0;
     const list = [...this.data.dayBlocks];
     const target = list[idx];
     if (!target) return;
     list[idx] = { ...target, durationMinutes: mins, hoursText: e.detail.value };
-    this.setData({ dayBlocks: list });
+    this.setDayBlocks(list);
+  },
+
+  onRemoveBlock(e: WechatMiniprogram.BaseEvent) {
+    if (this.data.savingDayBlocks) return;
+    const id = (e.currentTarget.dataset as { id: string }).id;
+    this.setDayBlocks(this.data.dayBlocks.filter((block) => block.id !== id));
+  },
+
+  setDayBlocks(blocks: DayBlockView[]) {
+    this.setData({ dayBlocks: blocks, dayTotalHours: formatTotal(blocks), dayBlocksEdited: true });
   },
 
   onNewCatChange(e: WechatMiniprogram.PickerChange) {
@@ -201,8 +235,9 @@ Page({
   },
 
   onAppendBlockToDraft() {
+    if (this.data.savingDayBlocks) return;
     const hrs = Number(this.data.newHoursInput);
-    if (!Number.isFinite(hrs) || hrs <= 0) {
+    if (!Number.isFinite(hrs) || hrs * 60 < 0.5 || hrs > 24) {
       wx.showToast({ title: '请输入有效小时数', icon: 'none' });
       return;
     }
@@ -221,29 +256,35 @@ Page({
         category: cat,
         categoryLabel: CAT_LABELS[cat],
         subType: sub,
+        subTypeLabel: SUB_OPTIONS.find((option) => option.code === sub)?.label ?? '',
         projectId: projId,
         durationMinutes: mins,
-        hoursText: hrs.toFixed(1),
+        hoursText: this.data.newHoursInput,
         isConfirmed: false,
         isOvertime: cat === 'work_commute' && this.data.newIsOvertime,
         note: '',
       },
     ];
-    this.setData({ dayBlocks: nextList });
+    this.setDayBlocks(nextList);
   },
 
   async onConfirmDayBlocks() {
-    if (this.data.dayBlocks.length === 0) {
-      wx.showToast({ title: '当日暂无可确认时段', icon: 'none' });
+    if (this.data.savingDayBlocks || this.data.loadedDayDate !== this.data.targetDate) return;
+    const blocks = this.data.dayBlocks.filter((block) => block.durationMinutes > 0);
+    const validation = validateDailyTimeBlocks(blocks);
+    if (!validation.valid) {
+      wx.showToast({ title: validation.message, icon: 'none' });
       return;
     }
+    const date = this.data.targetDate;
+    this.setData({ savingDayBlocks: true });
     try {
       await requestApi({
         path: '/time-health/day-blocks',
         method: 'PUT',
         data: {
-          recordDate: this.data.targetDate,
-          blocks: this.data.dayBlocks.map((b) => ({
+          recordDate: date,
+          blocks: blocks.map((b) => ({
             category: b.category,
             subType: b.subType,
             projectId: b.projectId,
@@ -254,10 +295,12 @@ Page({
           })),
         },
       });
-      wx.showToast({ title: '已确认计入 168h 实记', icon: 'success' });
-      await this.loadOverview(this.data.targetDate);
+      wx.showToast({ title: blocks.length ? '已确认计入 168h 实记' : '已清空当日时段', icon: 'success' });
+      if (this.data.targetDate === date) await this.loadOverview(date);
     } catch (err) {
       wx.showToast({ title: err instanceof Error ? err.message : '保存失败', icon: 'none' });
+    } finally {
+      this.setData({ savingDayBlocks: false });
     }
   },
 

@@ -1,5 +1,5 @@
 {
-  "description": "LIBERTY OS 个人规划与记账微信小程序（第一阶段）",
+  "description": "LIBERTY OS 微信小程序 · 个人规划、记账与双人家庭",
   "miniprogramRoot": "miniprogram/",
   "compileType": "miniprogram",
   "appid": "wxadb53ec0d8e81759",

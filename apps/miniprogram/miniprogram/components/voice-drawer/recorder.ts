@@ -22,31 +22,10 @@ export function removeRecording(path: string) {
   }
 }
 
-/**
- * 打开语音抽屉时前置预检/申请麦克风权限，避免首次长按被授权弹窗中断
- */
-export function prepareRecordPermission(onDenied?: () => void) {
-  if (recordScopeGranted) return;
+// 打开抽屉时仅读取状态，实际授权由录音动作触发。
+export function prepareRecordPermission() {
   wx.getSetting({
-    success: ({ authSetting }) => {
-      if (authSetting['scope.record'] === true) {
-        recordScopeGranted = true;
-        return;
-      }
-      if (authSetting['scope.record'] === false) {
-        onDenied?.();
-        return;
-      }
-      wx.authorize({
-        scope: 'scope.record',
-        success: () => {
-          recordScopeGranted = true;
-        },
-        fail: () => {
-          onDenied?.();
-        },
-      });
-    },
+    success: ({ authSetting }) => { recordScopeGranted = authSetting['scope.record'] === true; },
   });
 }
 
@@ -129,7 +108,7 @@ export function startVoiceRecording(
 
   const active: RecordingSession = {
     owner,
-    state: recordScopeGranted ? 'starting' : 'authorizing',
+    state: 'authorizing',
     released: false,
     cancelled: false,
     onStop,
@@ -137,40 +116,53 @@ export function startVoiceRecording(
   };
   session = active;
 
-  if (recordScopeGranted) {
-    beginHardwareRecord(active);
-    return;
-  }
-
-  wx.getSetting({
-    success: ({ authSetting }) => {
-      if (session !== active) return;
-      if (authSetting['scope.record']) {
-        recordScopeGranted = true;
-        beginHardwareRecord(active);
-        return;
-      }
-      wx.authorize({
-        scope: 'scope.record',
-        success: () => {
+  const requestRecordScope = () => {
+    if (session !== active) return;
+    if (recordScopeGranted) {
+      beginHardwareRecord(active);
+      return;
+    }
+    wx.getSetting({
+      success: ({ authSetting }) => {
+        if (session !== active) return;
+        if (authSetting['scope.record']) {
           recordScopeGranted = true;
-          if (session !== active) return;
-          session = undefined;
-          active.onStop(undefined, true);
-        },
-        fail: () => {
-          if (session === active) {
-            failRecording('请在设置中允许使用麦克风，或直接在下方输入文字。', true);
-          }
-        },
-      });
-    },
-    fail: () => {
-      if (session === active) {
-        failRecording('读取麦克风权限失败，请直接在下方输入文字。');
-      }
-    },
-  });
+          beginHardwareRecord(active);
+          return;
+        }
+        wx.authorize({
+          scope: 'scope.record',
+          success: () => {
+            recordScopeGranted = true;
+            if (session !== active) return;
+            session = undefined;
+            active.onStop(undefined, true);
+          },
+          fail: () => {
+            if (session === active) {
+              failRecording('请在设置中允许使用麦克风，或直接在下方输入文字。', true);
+            }
+          },
+        });
+      },
+      fail: () => {
+        if (session === active) {
+          failRecording('读取麦克风权限失败，请直接在下方输入文字。');
+        }
+      },
+    });
+  };
+
+  if (typeof wx.requirePrivacyAuthorize === 'function') {
+    wx.requirePrivacyAuthorize({
+      success: requestRecordScope,
+      fail: () => {
+        if (session === active) failRecording('同意隐私保护指引后可录音，也可以直接输入文字。');
+      },
+    });
+  } else {
+    requestRecordScope();
+  }
 }
 
 export function releaseRecording(owner: object, cancel = false) {

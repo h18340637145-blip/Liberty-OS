@@ -124,7 +124,7 @@ mpTimeHealthRoutes.get('/time-health/overview', async (c) => {
   const targetDate = c.req.query('date') ?? new Date().toISOString().slice(0, 10);
   const { weekStart, weekEnd, isRestday } = getWeekBoundsIsoUtc(targetDate);
 
-  const [tplRows, weekBlocks, recentHealth, projects, twoWeekCheck] = await Promise.all([
+  const [tplRows, weekBlocks, recentHealth, projects, twoWeekCheck, dayOverrides] = await Promise.all([
     db.query<{ day_type: 'workday' | 'restday'; blocks: unknown }>(
       'SELECT day_type, blocks FROM public.schedule_templates WHERE user_id = $1',
       [mp.userId]
@@ -164,6 +164,10 @@ mpTimeHealthRoutes.get('/time-health/overview', async (c) => {
       [mp.userId]
     ),
     loadUserTwoWeekSleepAndOvertime(db, mp.userId, targetDate),
+    db.query<{ is_cleared: boolean }>(
+      'SELECT is_cleared FROM public.time_block_day_overrides WHERE user_id = $1 AND record_date = $2',
+      [mp.userId, targetDate]
+    ),
   ]);
 
   const workdayTpl = tplRows.find((t) => t.day_type === 'workday');
@@ -189,8 +193,9 @@ mpTimeHealthRoutes.get('/time-health/overview', async (c) => {
     }));
 
   const activeTemplateBlocks = isRestday ? restdayBlocks : workdayBlocks;
+  const dayWasCleared = dayOverrides[0]?.is_cleared === true;
   const dayBlocks =
-    savedDayBlocks.length > 0
+    savedDayBlocks.length > 0 || dayWasCleared
       ? savedDayBlocks
       : (activeTemplateBlocks as Array<Record<string, unknown>>).map((tb, idx) => ({
           id: `draft_${targetDate}_${idx}`,
@@ -230,6 +235,7 @@ mpTimeHealthRoutes.get('/time-health/overview', async (c) => {
     targetDate,
     dayType: isRestday ? 'restday' : 'workday',
     dayIsConfirmed,
+    dayWasCleared,
     templates: {
       workday: workdayBlocks,
       restday: restdayBlocks,
@@ -297,6 +303,13 @@ mpTimeHealthRoutes.put('/time-health/day-blocks', zValidator('json', SaveDailyTi
   );
 
   await db.transaction(async (tx) => {
+    // 同日确认与清空通过同一行的更新串行执行。
+    await tx.exec(
+      `INSERT INTO public.time_block_day_overrides (user_id, record_date, is_cleared)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (user_id, record_date) DO UPDATE SET is_cleared = EXCLUDED.is_cleared`,
+      [mp.userId, body.recordDate, body.blocks.length === 0]
+    );
     await tx.exec('DELETE FROM public.time_blocks WHERE user_id = $1 AND record_date = $2', [
       mp.userId,
       body.recordDate,

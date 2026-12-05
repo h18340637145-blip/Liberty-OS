@@ -29,17 +29,17 @@
 
     <view class="slider-block">
       <view class="slider-label tabular-num">推演年限：{{years}} 年</view>
-      <slider min="1" max="10" step="1" value="{{years}}" activeColor="#1D6B52" bindchange="onYearsChange" />
+      <slider min="1" max="10" step="1" value="{{years}}" activeColor="#1D6B52" bindchange="onYearsChange" bindchanging="onYearsChange" />
     </view>
 
     <view class="slider-block">
       <view class="slider-label tabular-num">假设月到手工资：¥{{monthlySalaryYuan}}（设为 0 可模拟停薪压力）</view>
-      <slider min="0" max="40000" step="500" value="{{monthlySalaryYuan}}" activeColor="#1D6B52" bindchange="onSalarySliderChange" />
+      <slider min="0" max="{{monthlySalaryMaxYuan}}" step="500" value="{{monthlySalaryYuan}}" activeColor="#1D6B52" bindchange="onSalarySliderChange" bindchanging="onSalarySliderChange" />
     </view>
 
     <view class="slider-block">
       <view class="slider-label tabular-num">滑块月均开支：¥{{sliderExpenseYuan}}</view>
-      <slider min="1000" max="30000" step="500" value="{{sliderExpenseYuan}}" activeColor="#1D6B52" bindchange="onExpenseSliderChange" />
+      <slider min="1000" max="30000" step="500" value="{{sliderExpenseYuan}}" activeColor="#1D6B52" bindchange="onExpenseSliderChange" bindchanging="onExpenseSliderChange" />
     </view>
 
     <view class="row-2">
@@ -73,7 +73,7 @@
     </view>
     <view class="slider-block">
       <view class="slider-label tabular-num">发生于第 {{eventYearOffset}} 年</view>
-      <slider min="1" max="{{years}}" step="1" value="{{eventYearOffset}}" activeColor="#1D6B52" bindchange="onEventYearChange" />
+      <slider min="1" max="{{years}}" step="1" value="{{eventYearOffset}}" activeColor="#1D6B52" bindchange="onEventYearChange" bindchanging="onEventYearChange" />
     </view>
     <view class="btn-primary" bindtap="onAddEvent">加入推演事件</view>
 
@@ -104,3 +104,4 @@
     bind:draftconfirmed="onVoiceDraftConfirmed"
   />
 </view>
+<privacy-dialog />

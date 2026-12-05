@@ -12,6 +12,7 @@
 - **WIP 上限与停滞治理**：`validating` + `running` 并行项目默认上限 `2` 个（读取 `system_params.project_wip_limit`）；超出上限或连续 `30` 天（`project_stale_days`）无新增工时/产出时触发推进、暂停或归档决策提醒。
 
 ## 2. 健康与每周 168 小时时间管理（PRD §8 · 预置表：`schedule_templates`、`time_blocks`、`daily_health_logs`）
+- 作息时段可以逐行移除或将时长设为零。确认空白日后保留清空状态，重新进入时不再自动预填，也不计入实记工时。
 
 - **双作息参考模板**：配置 `workday` 与 `restday` 两套 24 小时模板，每日生成 `source = 'template_draft'`、`is_confirmed = false` 的待确认草稿。
 - **一键确认、防重叠与 7 天门控衔接**：

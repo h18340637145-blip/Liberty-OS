@@ -1,3 +1,4 @@
+import { getLocalYearMonth } from '../../services/local-date';
 import { centsToYuanText, requestApi } from '../../services/api';
 
 type AiScope = 'finance' | 'family' | 'career' | 'health';
@@ -38,7 +39,7 @@ interface ReviewVersionView {
 
 Page({
   data: {
-    reviewMonth: new Date().toISOString().slice(0, 7),
+    reviewMonth: getLocalYearMonth(),
     voiceVisible: false,
     generating: false,
     showSnapshotModal: false,
@@ -61,6 +62,10 @@ Page({
 
     versions: [] as ReviewVersionView[],
     selectedVersionIdx: 0,
+  },
+
+  onLoad() {
+    this.setData({ reviewMonth: getLocalYearMonth() });
   },
 
   onShow() {
@@ -177,6 +182,7 @@ Page({
   },
 
   async onGenerateReview() {
+    if (this.data.generating) return;
     const scopes: AiScope[] = [];
     if (this.data.scopeFinance) scopes.push('finance');
     if (this.data.scopeFamily) scopes.push('family');
@@ -191,6 +197,7 @@ Page({
     try {
       await requestApi({
         path: '/ai/reviews/generate',
+        timeout: 35_000,
         method: 'POST',
         data: {
           reviewMonth: this.data.reviewMonth,

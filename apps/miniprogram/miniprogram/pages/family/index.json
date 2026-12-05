@@ -2,5 +2,6 @@
   "navigationBarTitleText": "双人家庭空间 · 协作与分摊",
   "usingComponents": {
     "voice-drawer": "../../components/voice-drawer/index"
-  }
+  },
+  "enablePullDownRefresh": true
 }

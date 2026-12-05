@@ -98,3 +98,4 @@
     bind:draftconfirmed="onVoiceDraftConfirmed"
   />
 </view>
+<privacy-dialog />

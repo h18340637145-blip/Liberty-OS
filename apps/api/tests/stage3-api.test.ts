@@ -20,6 +20,7 @@ describe('LIBERTY OS v1.4 (M1~M4) End-to-End Integration Suite', () => {
     delete process.env.ADMIN_PASSWORD_HASH;
     delete process.env.ZHIPU_API_KEY;
     delete process.env.WECHAT_SUB_TEMPLATE_FINANCE;
+    delete process.env.WECHAT_SUB_TEMPLATE_REMINDER;
 
     db = await createPgliteAdapter('memory://');
     app = createApp(db);
@@ -526,6 +527,32 @@ describe('LIBERTY OS v1.4 (M1~M4) End-to-End Integration Suite', () => {
     };
     expect(revJson.gate.gatePassed).toBe(true);
     expect(JSON.stringify(revJson.reportPayload)).toContain('睡眠');
+
+    const clearRes = await app.request('/api/v1/time-health/day-blocks', {
+      method: 'PUT',
+      headers: auth,
+      body: JSON.stringify({ recordDate: '2026-11-25', blocks: [] }),
+    });
+    expect(clearRes.status).toBe(200);
+    const cleared = await app.request('/api/v1/time-health/overview?date=2026-11-25', { headers: auth });
+    expect(await cleared.json()).toMatchObject({ dayBlocks: [], dayIsConfirmed: false, dayWasCleared: true });
+    const untouched = await app.request('/api/v1/time-health/overview?date=2026-11-26', { headers: auth });
+    expect(await untouched.json()).toMatchObject({
+      dayBlocks: expect.arrayContaining([expect.objectContaining({ isConfirmed: false })]),
+      dayWasCleared: false,
+    });
+
+    const restoreRes = await app.request('/api/v1/time-health/day-blocks', {
+      method: 'PUT',
+      headers: auth,
+      body: JSON.stringify({ recordDate: '2026-11-25', blocks: [{ category: 'sleep', durationMinutes: 360 }] }),
+    });
+    expect(restoreRes.status).toBe(200);
+    const restored = await app.request('/api/v1/time-health/overview?date=2026-11-25', { headers: auth });
+    expect(await restored.json()).toMatchObject({
+      dayBlocks: [expect.objectContaining({ durationMinutes: 360, isConfirmed: true })],
+      dayWasCleared: false,
+    });
   });
 
   it('M4-01: evaluates cycle-accurate proactive alerts with dedupe, revokes cancelled subscription alerts, degrades WeChat subscribe cleanly, and audits admin alert jobs', async () => {
@@ -621,11 +648,18 @@ describe('LIBERTY OS v1.4 (M1~M4) End-to-End Integration Suite', () => {
     expect(n1Res.status).toBe(200);
     const n1Json = (await n1Res.json()) as {
       unreadCount: number;
-      notifications: Array<{ id: string; dedupeKey: string; category: string }>;
+      settings: { subscriptionTemplateIds: string[]; wechatSubEnabled: boolean };
+      notifications: Array<{ id: string; dedupeKey: string; category: string; targetRoute: string }>;
     };
     const n2Res = await app.request('/api/v1/notifications', { headers: auth });
     const n2Json = (await n2Res.json()) as typeof n1Json;
     expect(n2Json.notifications.length).toBe(n1Json.notifications.length);
+
+    expect(n1Json.settings).toMatchObject({ subscriptionTemplateIds: [], wechatSubEnabled: false });
+    expect(n1Json.notifications).toEqual(expect.arrayContaining([
+      expect.objectContaining({ dedupeKey: expect.stringMatching(/^sub_renew:/), targetRoute: '/pages/finance/index?tab=import' }),
+      expect.objectContaining({ dedupeKey: expect.stringMatching(/^bucket_over:/), targetRoute: '/pages/finance/index?tab=budgets' }),
+    ]));
 
     const dedupeKeys = n1Json.notifications.map((n) => n.dedupeKey);
     expect(dedupeKeys.some((k) => k.startsWith(`sub_renew:${subId}:`))).toBe(true);
@@ -655,6 +689,13 @@ describe('LIBERTY OS v1.4 (M1~M4) End-to-End Integration Suite', () => {
       }),
     });
     expect(remRes.status).toBe(201);
+
+    const reminderList = await app.request('/api/v1/notifications?category=custom_reminder', { headers: auth });
+    const reminders = (await reminderList.json()) as typeof n1Json;
+    expect(reminders.notifications.map((n) => n.category)).toEqual(['custom_reminder']);
+    const financeList = await app.request('/api/v1/notifications?category=finance_alert', { headers: auth });
+    const financeAlerts = (await financeList.json()) as typeof n1Json;
+    expect(financeAlerts.notifications.every((n) => n.category === 'finance_alert')).toBe(true);
 
     const markAllRes = await app.request('/api/v1/notifications/read', {
       method: 'POST',

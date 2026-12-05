@@ -45,10 +45,13 @@ interface WxCloudBridge {
     method: 'GET' | 'POST' | 'PUT' | 'DELETE';
     header: Record<string, string>;
     data?: Record<string, unknown> | string;
+    timeout?: number;
     success: (res: CloudContainerResponse<T>) => void;
     fail: (err: { errMsg?: string }) => void;
   }) => void;
 }
+
+let redirectingToLogin = false;
 
 export function getMpToken(): string {
   const val = wx.getStorageSync(TOKEN_STORAGE_KEY);
@@ -57,10 +60,26 @@ export function getMpToken(): string {
 
 export function setMpToken(token: string): void {
   wx.setStorageSync(TOKEN_STORAGE_KEY, token);
+  redirectingToLogin = false;
 }
 
 export function clearMpToken(): void {
   wx.removeStorageSync(TOKEN_STORAGE_KEY);
+}
+
+function handleExpiredSession(requestToken: string): Error {
+  if (requestToken === getMpToken() && !redirectingToLogin) {
+    clearMpToken();
+    const current = getCurrentPages().slice(-1)[0];
+    if (current?.route !== 'pages/login/index') {
+      redirectingToLogin = true;
+      wx.reLaunch({
+        url: '/pages/login/index',
+        fail: () => { redirectingToLogin = false; },
+      });
+    }
+  }
+  return new Error('登录状态已失效，请重新微信授权登录');
 }
 
 export function getCachedBootstrap(): BootstrapConfigPayload | null {
@@ -76,65 +95,75 @@ export async function requestApi<T>(options: {
   method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
   data?: Record<string, unknown>;
   skipAuthRedirect?: boolean;
+  timeout?: number;
+  responseType?: 'text';
 }): Promise<T> {
   const method = options.method ?? 'GET';
   const token = getMpToken();
   const useLocal = Boolean(wx.getStorageSync(DEV_MODE_STORAGE_KEY)) || MP_ENV_CONFIG.transportMode === 'local';
-  const useHttpsDirect = MP_ENV_CONFIG.transportMode === 'https';
-  const fallbackHttpBase = useLocal ? LOCAL_DEV_API_BASE : (HTTPS_API_BASE || LOCAL_DEV_API_BASE);
+  const mode = useLocal ? 'local' : MP_ENV_CONFIG.transportMode;
+  const httpBase = useLocal ? LOCAL_DEV_API_BASE : HTTPS_API_BASE;
+  const timeout = options.timeout ?? 15_000;
+  const path = `/api/v1${options.path}`;
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     'X-WX-SERVICE': CLOUDRUN_SERVICE_NAME,
   };
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
-  }
-
+  if (token) headers.Authorization = `Bearer ${token}`;
   const wxCloud = (wx as unknown as { cloud?: WxCloudBridge }).cloud;
 
-  const res = await new Promise<CloudContainerResponse<T>>((resolve, reject) => {
-    if (!useLocal && !useHttpsDirect && wxCloud && typeof wxCloud.callContainer === 'function') {
-      wxCloud.callContainer<T>({
-        config: { env: CLOUDBASE_ENV_ID },
-        path: `/api/v1${options.path}`,
-        method,
-        header: headers,
-        data: options.data,
-        success: (r) => resolve(r),
-        fail: () => {
-          wx.request({
-            url: `${fallbackHttpBase}/api/v1${options.path}`,
-            method,
-            header: headers,
-            data: options.data,
-            success: (httpRes) =>
-              resolve({ statusCode: httpRes.statusCode, data: httpRes.data as T }),
-            fail: (httpErr) => reject(new Error(httpErr.errMsg || '网络请求失败')),
-          });
-        },
-      });
+  const requestHttp = (remaining: number) => new Promise<CloudContainerResponse<T>>((resolve, reject) => {
+    if (!httpBase || remaining <= 0) {
+      reject(new Error(remaining <= 0 ? '网络请求超时' : '未配置 HTTPS 服务地址'));
       return;
     }
-
     wx.request({
-      url: `${fallbackHttpBase}/api/v1${options.path}`,
+      url: `${httpBase}${path}`,
       method,
       header: headers,
       data: options.data,
-      success: (httpRes) =>
-        resolve({ statusCode: httpRes.statusCode, data: httpRes.data as T }),
-      fail: (httpErr) => reject(new Error(httpErr.errMsg || '网络请求失败')),
+      timeout: remaining,
+      ...(options.responseType === 'text' ? { dataType: 'text', responseType: 'text' } : {}),
+      success: (res) => resolve({ statusCode: res.statusCode, data: res.data as T }),
+      fail: (err) => reject(new Error(err.errMsg || '网络请求失败')),
     });
   });
 
-  if (res.statusCode === 401 && !options.skipAuthRedirect) {
-    clearMpToken();
-    wx.reLaunch({ url: '/pages/login/index' });
-    throw new Error('登录状态已失效，请重新微信授权登录');
+  let res: CloudContainerResponse<T>;
+  if ((mode === 'auto' || mode === 'cloudrun') && wxCloud?.callContainer) {
+    const startedAt = Date.now();
+    try {
+      res = await new Promise<CloudContainerResponse<T>>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('网络请求超时')), timeout);
+        try {
+          wxCloud.callContainer!<T>({
+            config: { env: CLOUDBASE_ENV_ID },
+            path, method, header: headers, data: options.data, timeout,
+            success: (value) => { clearTimeout(timer); resolve(value); },
+            fail: (err) => { clearTimeout(timer); reject(new Error(err.errMsg || '云托管请求失败')); },
+          });
+        } catch (err) {
+          clearTimeout(timer);
+          reject(err);
+        }
+      });
+    } catch (err) {
+      // 写请求可能已经提交，不能在另一条通道重复发送。
+      if (mode !== 'auto' || method !== 'GET' || !httpBase) throw err;
+      res = await requestHttp(timeout - (Date.now() - startedAt));
+    }
+  } else {
+    if (mode === 'cloudrun') throw new Error('当前设备无法使用云托管服务');
+    res = await requestHttp(timeout);
   }
 
+  if (res.statusCode === 401 && !options.skipAuthRedirect) throw handleExpiredSession(token);
+
   if (res.statusCode >= 400) {
-    const errPayload = res.data as unknown as { message?: string };
+    let errPayload = res.data as unknown as { message?: string };
+    if (typeof res.data === 'string') {
+      try { errPayload = JSON.parse(res.data) as { message?: string }; } catch { /* 非 JSON 响应 */ }
+    }
     throw new Error(errPayload?.message || `请求异常 (${res.statusCode})`);
   }
 
@@ -216,7 +245,7 @@ export async function uploadVoiceFile(localPath: string): Promise<VoiceUploadRes
   const token = getMpToken();
   const useLocal = Boolean(wx.getStorageSync(DEV_MODE_STORAGE_KEY)) || MP_ENV_CONFIG.transportMode === 'local';
   const useHttpsDirect = MP_ENV_CONFIG.transportMode === 'https';
-  const uploadBase = useLocal ? LOCAL_DEV_API_BASE : (HTTPS_API_BASE || LOCAL_DEV_API_BASE);
+  const uploadBase = useLocal ? LOCAL_DEV_API_BASE : HTTPS_API_BASE;
   const wxCloud = (wx as unknown as { cloud?: WxCloudBridge }).cloud;
 
   if (!useLocal && !useHttpsDirect && wxCloud && typeof wxCloud.callContainer === 'function') {
@@ -226,20 +255,23 @@ export async function uploadVoiceFile(localPath: string): Promise<VoiceUploadRes
       path: '/voice/upload',
       method: 'POST',
       data: { fileName, audioBase64 },
+      timeout: 25_000,
     });
   }
+
+  if (MP_ENV_CONFIG.transportMode === 'cloudrun' && !useLocal) throw new Error('当前设备无法使用云托管服务');
+  if (!uploadBase) throw new Error('未配置录音上传服务地址');
 
   return new Promise<VoiceUploadResult>((resolve, reject) => {
     wx.uploadFile({
       url: `${uploadBase}/api/v1/voice/upload`,
       filePath: localPath,
       name: 'file',
+      timeout: 25_000,
       header: token ? { Authorization: `Bearer ${token}` } : {},
       success: (res) => {
         if (res.statusCode === 401) {
-          clearMpToken();
-          wx.reLaunch({ url: '/pages/login/index' });
-          reject(new Error('登录状态已失效，请重新微信授权登录'));
+          reject(handleExpiredSession(token));
           return;
         }
         try {

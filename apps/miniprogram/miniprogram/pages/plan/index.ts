@@ -1,3 +1,4 @@
+import { getLocalYearMonth } from '../../services/local-date';
 import { requestApi, yuanInputToCents } from '../../services/api';
 import {
   type BucketRatioInput,
@@ -40,7 +41,7 @@ Page({
     ageText: '',
     roleTitle: '',
     netSalaryYuan: '11000',
-    salaryEffectiveMonth: new Date().toISOString().slice(0, 7),
+    salaryEffectiveMonth: getLocalYearMonth(),
     budgetYear: new Date().getFullYear(),
     buckets: [] as BucketViewItem[],
     totalPercentText: '100.00',
@@ -53,7 +54,7 @@ Page({
     overwritePromptText: '',
     affectedMonthsText: '',
     showMonthlyEditor: false,
-    monthlyTargetYm: new Date().toISOString().slice(0, 7),
+    monthlyTargetYm: getLocalYearMonth(),
     monthlyHasCustom: false,
     monthlyEffectiveSalaryYuan: '11000',
     monthlyBuckets: [] as BucketViewItem[],
@@ -115,7 +116,7 @@ Page({
         annualRatios: Array<{ year: number; code: BudgetBucketCode; ratioBp: number }>;
       }>({ path: '/profile' });
 
-      const curMonth = new Date().toISOString().slice(0, 7);
+      const curMonth = getLocalYearMonth();
       const effSal = resolveEffectiveSalaryCents(curMonth, res.salaryHistory) ?? 1_100_000;
       const yearRatios = res.annualRatios.filter((r) => r.year === this.data.budgetYear);
       const inputs: BucketRatioInput[] =
@@ -359,7 +360,7 @@ Page({
         method: 'POST',
         data: {
           year: this.data.budgetYear,
-          currentMonth: new Date().toISOString().slice(0, 7),
+          currentMonth: getLocalYearMonth(),
           overwriteHistory: this.data.overwriteHistory,
           confirmedOverwrite: false,
         },
@@ -391,7 +392,7 @@ Page({
         method: 'POST',
         data: {
           year: this.data.budgetYear,
-          currentMonth: new Date().toISOString().slice(0, 7),
+          currentMonth: getLocalYearMonth(),
           overwriteHistory: true,
           confirmedOverwrite: true,
         },

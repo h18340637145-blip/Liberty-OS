@@ -200,3 +200,4 @@
     bind:saved="onVoiceSaved"
   />
 </view>
+<privacy-dialog />

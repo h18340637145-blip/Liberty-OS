@@ -1,3 +1,5 @@
+import { registerPrivacyListener } from './services/privacy';
+import { MP_ENV_CONFIG } from './config/env';
 import { syncBootstrapConfig } from './services/api';
 
 interface LibertyAppGlobalData {
@@ -7,10 +9,11 @@ interface LibertyAppGlobalData {
 
 App<{ globalData: LibertyAppGlobalData }>({
   globalData: {
-    envId: 'liberty-d7gdoydpg92d5d766',
+    envId: MP_ENV_CONFIG.cloudbaseEnvId,
     configVersion: 'v1.0',
   },
   onLaunch() {
+    registerPrivacyListener();
     const wxWithCloud = wx as unknown as {
       cloud?: {
         init: (options: { env: string; traceUser?: boolean }) => void;

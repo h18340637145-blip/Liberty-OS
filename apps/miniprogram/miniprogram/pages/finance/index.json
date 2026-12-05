@@ -2,5 +2,6 @@
   "navigationBarTitleText": "财务管理中心 · LIBERTY",
   "usingComponents": {
     "voice-drawer": "../../components/voice-drawer/index"
-  }
+  },
+  "enablePullDownRefresh": true
 }

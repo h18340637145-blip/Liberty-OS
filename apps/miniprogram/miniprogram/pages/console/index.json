@@ -2,5 +2,6 @@
   "navigationBarTitleText": "人生控制台 · LIBERTY",
   "usingComponents": {
     "voice-drawer": "../../components/voice-drawer/index"
-  }
+  },
+  "enablePullDownRefresh": true
 }

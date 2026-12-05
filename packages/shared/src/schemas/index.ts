@@ -567,7 +567,6 @@ export const SaveDailyTimeBlocksSchema = z.object({
         note: z.string().trim().max(200).optional(),
       })
     )
-    .min(1)
     .max(30),
 });
 
