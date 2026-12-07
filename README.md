@@ -16,7 +16,7 @@ liberty/
 │   └── shared/              # 5大预算桶、安全周期、垫付/原付款删除、目标日历、家庭分摊、7天门控纯函数与 Zod 契约
 ├── apps/
 │   ├── api/                 # Hono 统一后端服务（PG 连接池 / CloudBase 网关批量事务 RPC / 本地 PGlite 三模）
-│   ├── miniprogram/         # 原生微信小程序端（AppID: wxadb53ec0d8e81759，5 底栏 + 8 二级页 + 共享语音抽屉）
+│   ├── miniprogram/         # 原生微信小程序端（AppID: wxadb53ec0d8e81759，5 底栏 + 8 二级页 + 10 模块共用语音抽屉与文本快记）
 │   └── admin/               # Next.js 15 Web 治理后台（静态导出 out/，7 大治理模块）
 ├── cloudbase/
 │   └── migrations/          # 9 份版本化 PostgreSQL 迁移脚本（50 张 RLS 保护表 + 网关事务 RPC + 防篡改审计触发器）
@@ -30,7 +30,7 @@ liberty/
 ## 二、CloudBase 生产环境资源与可移植架构
 
 - **CloudBase 环境 ID**：`liberty-d7gdoydpg92d5d766`（国内站 · 上海地域 `ap-shanghai`）
-- **PostgreSQL 数据库实例**：`postgres-5g70a5j8`（`SHARED` 模式，已应用 8 份迁移、共 **49 张 RLS 保护表**，仅开放 `service_role` 调用 `liberty_backend_exec` 与 `liberty_backend_batch_exec`）
+- **PostgreSQL 数据库实例**：`postgres-5g70a5j8`（`SHARED` 模式，已应用 9 份迁移、共 **50 张 RLS 保护表**，仅开放 `service_role` 调用 `liberty_backend_exec` 与 `liberty_backend_batch_exec`）
 - **后端云托管服务（CloudRun `liberty-api`）**：
   - 基础地址：`https://liberty-api-356629-10-1317601323.sh.run.tcloudbase.com`
   - 小程序健康检查：`/api/v1/health` ｜ 字典引导：`/api/v1/config/bootstrap`
@@ -47,7 +47,7 @@ liberty/
 
 1. **C 端纯粹记账边界**：纯微信原生 `OpenID` 登录，**无手机号强制绑定、无短信验证码、零微信支付与零真实资金划扣**。
 2. **B 端分域单管理员与只增审计**：内置管理员采用独立 `ADMIN_JWT_SECRET` 与常量时间 `scrypt` 校验（连续失败 5 次锁定 15 分钟）；管理端全量掩码 `OpenID`，所有高危写操作强制填写 `reason` 并同事务写入触发器防删改的 `admin_audit_logs`。
-3. **AI 防幻觉与隐私隔离**：外发智谱模型（`glm-asr-2512` 转写、`glm-4-flash` 拆卡、`glm-4-plus` 月度复盘）前强制脱敏卡号/手机号/长单号；月度复盘执行 **7 个实记自然日硬门控**，且严禁读取或推算伴侣未授权的私人消费明细。
+3. **AI 防幻觉与隐私隔离**：外发智谱模型（`glm-asr-2512` 转写、`glm-4-flash` 全站 10 模块语音/文本快记拆卡、`glm-4-plus` 月度复盘）前强制脱敏卡号/手机号/长单号；月度复盘执行 **7 个实记自然日硬门控**，且严禁读取或推算伴侣未授权的私人消费明细。
 
 ---
 

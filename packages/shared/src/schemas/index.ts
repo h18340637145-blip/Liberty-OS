@@ -233,9 +233,10 @@ export interface ParsedVoiceLedgerItem {
 }
 
 export const VoiceParseRequestSchema = z.object({
-  transcript: z.string().trim().min(1).max(500),
+  transcript: z.string().trim().min(1).max(2000),
   categories: z.array(ClientCategoryItemSchema).max(50).optional(),
   entryModule: VoiceEntryModuleSchema.default('console'),
+  today: IsoDateSchema.optional(),
   simulateTimeout: z.boolean().optional(),
 });
 

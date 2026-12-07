@@ -106,9 +106,13 @@ Page({
   ) {
     const d = e.detail.stage2Draft ?? {};
     this.setData({
-      sleepHoursInput: d.sleepHours ? String(d.sleepHours) : this.data.sleepHoursInput,
+      sleepHoursInput:
+        d.sleepHours !== null && d.sleepHours !== undefined ? String(d.sleepHours) : this.data.sleepHoursInput,
       exerciseSummaryInput: e.detail.title || this.data.exerciseSummaryInput,
-      exerciseMinutesInput: d.exerciseMinutes ? String(d.exerciseMinutes) : this.data.exerciseMinutesInput,
+      exerciseMinutesInput:
+        d.exerciseMinutes !== null && d.exerciseMinutes !== undefined
+          ? String(d.exerciseMinutes)
+          : this.data.exerciseMinutesInput,
       voiceVisible: false,
     });
     wx.showToast({ title: '已预填健康快记，核对后点击保存', icon: 'none' });

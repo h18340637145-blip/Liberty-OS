@@ -1,39 +1,35 @@
-# 语音快记、智能归类与受门控 AI 复盘管线设计
+# 语音/文本快记、智能归类与受门控 AI 复盘管线设计
 
-> 关联源码：[apps/api/src/services/voice-transcription.ts](../../apps/api/src/services/voice-transcription.ts)、[apps/api/src/services/ai-classifier.ts](../../apps/api/src/services/ai-classifier.ts)、[apps/api/src/services/voice-storage.ts](../../apps/api/src/services/voice-storage.ts)、[packages/shared/src/calculators/ai-gate.ts](../../packages/shared/src/calculators/ai-gate.ts)。
+> 关联源码：[apps/api/src/services/voice-transcription.ts](../../apps/api/src/services/voice-transcription.ts)、[apps/api/src/services/ai-classifier.ts](../../apps/api/src/services/ai-classifier.ts)、[apps/api/src/services/voice-storage.ts](../../apps/api/src/services/voice-storage.ts)、[packages/shared/src/calculators/memo-parse.ts](../../packages/shared/src/calculators/memo-parse.ts)、[packages/shared/src/calculators/ai-gate.ts](../../packages/shared/src/calculators/ai-gate.ts)、[apps/miniprogram/miniprogram/components/text-quick-card/index.ts](../../apps/miniprogram/miniprogram/components/text-quick-card/index.ts)。
 
-## 1. 端到端语音快记与双通道降级流水线
+## 1. 端到端语音/文本快记与双通道降级流水线
 
 ```mermaid
 sequenceDiagram
-    participant MP as 小程序 voice-drawer
+    participant MP as 小程序 voice-drawer / text-quick-card
     participant API as Hono API (/api/v1)
     participant STORE as 私有语音桶 + storage_objects
     participant ASR as 智谱 glm-asr-2512 / 腾讯云备用
     participant LLM as 智谱 glm-4-flash / 确定性规则引擎
 
-    MP->>MP: 长按录音 MP3 (16kHz 单声道, 350ms~30s, <=3MB)
-    alt 主通道：私有桶签名上传成功
-        MP->>API: POST /voice/upload
-        API->>STORE: 写入对象并登记 24h 过期台账 + 返回 1h 签名引用
-        MP->>API: POST /voice/parse
+    alt 语音入口：长按录音 MP3 (16kHz 单声道, 350ms~30s, <=3MB)
+        MP->>API: POST /voice/upload -> POST /voice/parse (失败降级 /ai/voice-transcribe)
+        API->>STORE: 写入对象并登记 24h 过期台账 + 1h 签名引用
         API->>ASR: 主选智谱 ASR (M4A/AAC 自动 ffmpeg 转 WAV)，失败切腾讯云 16k_zh
-        API->>LLM: sanitizeTextForAi 脱敏 -> JSON 拆卡 (超时回退本地规则引擎)
-        API-->>MP: 一次返回转写原文 + 多张待确认草稿卡
-    else 降级通道：对象存储暂不可用但 JWT 有效
-        MP->>API: POST /ai/voice-transcribe (直传音频)
-        API->>ASR: 转写音频返回文本
-        MP->>API: POST /ai/voice-parse (提交转写文本)
-        API->>LLM: 脱敏 + 拆卡/规则兜底
-        API-->>MP: 返回待确认草稿卡
+        API->>LLM: sanitizeTextForAi 脱敏 -> 10 模块 JSON 拆卡 (超时回退本地规则引擎)
+        API-->>MP: 返回转写原文 + 待确认草稿卡
+    else 文本快记：全站 10 模块粘贴备忘录或单句 (<=2000字)
+        MP->>API: POST /ai/voice-parse (transcript + entryModule + today)
+        API->>LLM: sanitizeTextForAi 脱敏 -> 智谱 JSON 拆卡 (max_tokens=2048, <=30张) / 多行规则兜底
+        API-->>MP: 返回对应领域待确认草稿卡
     end
-    MP->>API: 用户核对/修改后点击确认 (携带语音草稿 idempotency_key 入账)
+    MP->>API: 用户核对/修改后确认 (ai_voice_* / ai_text_* 幂等入账、更新档案或预填本页表单)
 ```
 
 ## 2. 确定性中文金额与分类规则兜底设计
 
 为防止大模型幻觉把物品数量当成金额，或在外部 API 超时时导致语音不可用，`ai-classifier.ts` 内置了强确定性防线：
-1. **量词与金额词法分离**：精确识别带货币单位（`块`/`元`/`毛`/`角`/`分`）的阿拉伯数字与中文数词（如“五块钱”→ `500` 分、“三十八块五”→ `3850` 分、“八千元”→ `800000` 分），忽略跟在`根`/`个`/`杯`/`次`/`件`前的纯数量词（确保 `C-09`：“今天花 5 块钱买了两根油条”永远解析为 `¥5.00` 而非 `¥2.00` 或 `¥7.00`）。
+1. **量词与金额词法分离 + 跨天备忘多行切分**：精确识别带货币单位（`块`/`元`/`毛`/`角`/`分`）的阿拉伯数字与中文数词（如“两块钱”→ `200` 分、“五块钱”→ `500` 分、“三十八块五”→ `3850` 分、“八千元”→ `800000` 分），忽略跟在`根`/`个`/`杯`/`次`/`件`前的纯数量词（确保“今天买了一根油条花了两块钱”解析为 `¥2.00`、“今天花 5 块钱买了两根油条”解析为 `¥5.00`）；同时 `memo-parse.ts` 支持解析独立日期段标题（`12月1日`、`11.29`、`昨天`）与列表序号，对全站 10 个模块执行越界数值夹紧与非账务只读沙盒草稿隔离。
 2. **后台可配三类归类规则（`public.ai_classification_rules`）**：
    - `conflict`（冲突纠偏）：如手选“医疗”但文本含“父母百万医疗险”，提示改归「保险 → 长辈」（走保障桶全年滚存考核，避免误占月度医疗门诊额度，`C-07`）；
    - `clear`（明确直归）：如“云服务器”“GPT Plus”直接归入「个人创业 → SaaS 与工具」；

@@ -1,7 +1,8 @@
 {
   "navigationBarTitleText": "主动预警与通知中心",
   "usingComponents": {
-    "voice-drawer": "/components/voice-drawer/index"
+    "voice-drawer": "/components/voice-drawer/index",
+    "text-quick-card": "/components/text-quick-card/index"
   },
   "enablePullDownRefresh": true
 }

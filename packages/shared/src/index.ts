@@ -8,4 +8,5 @@ export * from './calculators/ai-gate';
 export * from './calculators/career-projects';
 export * from './calculators/time-health';
 export * from './calculators/alerts';
+export * from './calculators/memo-parse';
 export * from './schemas/index';

@@ -10,6 +10,8 @@
     </view>
   </view>
 
+  <text-quick-card entryModule="career" bind:draftconfirmed="onVoiceDraftConfirmed" />
+
   <view wx:for="{{governanceAlerts}}" wx:key="message" class="gov-banner">
     <text class="pill pill-warn">专注治理提醒</text>
     <view class="gov-text">{{item.message}}</view>

@@ -2,13 +2,15 @@
   <view class="plan-top-bar">
     <view>
       <view class="plan-top-title">个人详情与个人计划</view>
-      <view class="plan-top-sub">支持语音口述姓名、岗位与预计月薪草稿</view>
+      <view class="plan-top-sub">支持语音或粘贴文本预填姓名、岗位与预计月薪草稿</view>
     </view>
     <view class="voice-chip" bindtap="onOpenVoice">
       <image class="voice-btn-icon" src="/assets/voice/yuyin.png" mode="aspectFit" />
       <text>语音录入</text>
     </view>
   </view>
+
+  <text-quick-card entryModule="plan" bind:saved="onVoiceSaved" />
 
   <view class="card">
     <view class="card-title">个人档案与月薪生效期</view>

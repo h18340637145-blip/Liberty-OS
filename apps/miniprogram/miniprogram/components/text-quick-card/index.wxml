@@ -1,0 +1,220 @@
+<view class="text-quick-card {{expanded ? 'text-quick-card-open' : ''}}">
+  <view class="text-quick-head" bindtap="onToggleExpand">
+    <view class="text-quick-badge">AI</view>
+    <view class="text-quick-main">
+      <view class="text-quick-title">{{metaTitle}}</view>
+      <view class="text-quick-sub">{{metaSubtitle}}</view>
+    </view>
+    <view wx:if="{{!expanded && pendingCount > 0}}" class="pill pill-warn tabular-num">
+      待确认 {{pendingCount}} 项 ▾
+    </view>
+    <text wx:else class="text-quick-toggle">{{expanded ? '收起 ▲' : '粘贴识别 ▾'}}</text>
+  </view>
+
+  <view wx:if="{{expanded}}" class="text-quick-body">
+    <view class="tp-toolbar">
+      <picker
+        wx:if="{{(entryModule === 'finance' || entryModule === 'console') && effectiveAccounts.length > 0}}"
+        range="{{effectiveAccounts}}"
+        range-key="name"
+        value="{{defaultAccIdx}}"
+        bindchange="onDefaultAccChange"
+      >
+        <view class="tp-acc-default">
+          默认账户：{{effectiveAccounts[defaultAccIdx].name || '默认账户'}} ▾
+        </view>
+      </picker>
+      <view wx:else class="tp-acc-hint">支持单条或多行备忘录粘贴</view>
+
+      <view class="tp-tool-links">
+        <text class="tp-tool-link" bindtap="onPasteFromClipboard">读取剪贴板</text>
+        <text wx:if="{{inputLength > 0}}" class="tp-tool-clear" bindtap="onClearInput">清空</text>
+      </view>
+    </view>
+
+    <view class="tp-textarea-box">
+      <textarea
+        class="tp-textarea"
+        value="{{inputText}}"
+        maxlength="2000"
+        auto-height
+        disabled="{{parsing || saving}}"
+        bindinput="onInput"
+        placeholder="{{metaPlaceholder}}"
+      />
+      <view class="tp-textarea-foot">
+        <text class="tp-foot-tip">外发智谱前自动脱敏手机号/卡号，确认后生效</text>
+        <text class="tp-foot-count tabular-num">{{inputLength}} / 2000</text>
+      </view>
+    </view>
+
+    <view class="btn-primary tp-parse-btn" bindtap="onParseText">
+      {{parsing ? '智谱 AI 识别拆卡中…' : '智谱 AI 识别拆卡'}}
+    </view>
+
+    <view wx:if="{{notice}}" class="tp-notice-bar">
+      {{notice}}
+    </view>
+
+    <view wx:if="{{cards.length > 0}}" class="tp-cards-section">
+      <view class="tp-cards-head">
+        <text class="tp-cards-title tabular-num">拆卡核对列表（共 {{cards.length}} 项 · 待确认 {{pendingCount}} 项）</text>
+        <text wx:if="{{cards.length > pendingCount}}" class="tp-tool-clear" bindtap="onClearLockedCards">清除已确认</text>
+      </view>
+
+      <view
+        wx:for="{{cards}}"
+        wx:key="cardId"
+        class="tp-draft-card {{!item.isComplete ? 'tp-draft-missing' : ''}} {{item.locked ? 'tp-draft-locked' : ''}}"
+      >
+        <view class="tp-draft-top">
+          <text class="pill {{item.locked ? 'pill-sage' : (!item.isComplete ? 'pill-warn' : 'pill-sage')}}">
+            {{item.locked ? '已确认（锁定）' : (!item.isComplete ? '待补齐/核对' : '字段完整')}}
+          </text>
+
+          <picker
+            wx:if="{{(item.recordType === 'expense' || item.recordType === 'income') && !item.locked}}"
+            range="{{categoryPickerLabels}}"
+            value="{{item.categoryChoiceIdx}}"
+            disabled="{{saving}}"
+            data-index="{{index}}"
+            bindchange="onCardCategoryPick"
+          >
+            <text class="tp-cat-pick {{item.categoryNeedsConfirm ? 'tp-cat-warn' : ''}}">
+              {{item.recordType === 'income' ? '收入' : '支出'}} · {{categoryNames[item.categoryCode] || item.categoryCode}} · {{item.subCategory}} ▾
+            </text>
+          </picker>
+          <text wx:else class="tp-cat-static">
+            {{item.recordType === 'income' ? '收入 · ' : (item.recordType === 'expense' ? '支出 · ' : '草稿 · ')}}{{categoryNames[item.categoryCode] || item.subCategory}}{{categoryNames[item.categoryCode] ? ' · ' + item.subCategory : ''}}
+          </text>
+        </view>
+
+        <block wx:if="{{item.recordType === 'profile_draft'}}">
+          <view class="tp-field-row">
+            <input
+              class="field-input tp-input tp-input-half"
+              maxlength="40"
+              disabled="{{item.locked || saving}}"
+              value="{{item.displayName}}"
+              data-index="{{index}}"
+              data-field="displayName"
+              bindinput="onCardFieldInput"
+              placeholder="姓名/昵称"
+            />
+            <input
+              class="field-input tp-input tp-input-half"
+              maxlength="80"
+              disabled="{{item.locked || saving}}"
+              value="{{item.roleTitle}}"
+              data-index="{{index}}"
+              data-field="roleTitle"
+              bindinput="onCardFieldInput"
+              placeholder="职业岗位"
+            />
+          </view>
+          <view class="tp-field-row">
+            <input
+              class="field-input tp-input tp-input-half tabular-num"
+              type="digit"
+              disabled="{{item.locked || saving}}"
+              value="{{item.amountYuan}}"
+              data-index="{{index}}"
+              data-field="amountYuan"
+              bindinput="onCardFieldInput"
+              placeholder="预计税后月薪(元)"
+            />
+            <input
+              class="field-input tp-input tp-input-half tabular-num"
+              maxlength="7"
+              disabled="{{item.locked || saving}}"
+              value="{{item.salaryEffectiveMonth}}"
+              data-index="{{index}}"
+              data-field="salaryEffectiveMonth"
+              bindinput="onCardFieldInput"
+              placeholder="生效月 YYYY-MM"
+            />
+          </view>
+        </block>
+
+        <block wx:else>
+          <view class="tp-field-row">
+            <input
+              class="field-input tp-input tp-input-title"
+              maxlength="120"
+              disabled="{{item.locked || saving}}"
+              value="{{item.title}}"
+              data-index="{{index}}"
+              data-field="title"
+              bindinput="onCardFieldInput"
+              placeholder="{{item.recordType === 'expense' || item.recordType === 'income' ? '收支说明' : '草稿内容'}}"
+            />
+            <input
+              wx:if="{{item.showAmountInput}}"
+              class="field-input tp-input tp-input-amt tabular-num"
+              type="digit"
+              disabled="{{item.locked || saving}}"
+              value="{{item.amountYuan}}"
+              data-index="{{index}}"
+              data-field="amountYuan"
+              bindinput="onCardFieldInput"
+              placeholder="金额(元)"
+            />
+          </view>
+        </block>
+
+        <view
+          wx:if="{{item.recordType === 'expense' || item.recordType === 'income'}}"
+          class="tp-meta-row"
+        >
+          <picker
+            mode="date"
+            value="{{item.occurredOn}}"
+            disabled="{{item.locked || saving}}"
+            data-index="{{index}}"
+            bindchange="onCardDateChange"
+          >
+            <view class="tp-meta-chip tabular-num">发生日 {{item.occurredOn}} ▾</view>
+          </picker>
+          <picker
+            wx:if="{{effectiveAccounts.length > 0}}"
+            range="{{effectiveAccounts}}"
+            range-key="name"
+            value="{{item.accountIdx}}"
+            disabled="{{item.locked || saving}}"
+            data-index="{{index}}"
+            bindchange="onCardAccountChange"
+          >
+            <view class="tp-meta-chip">账户 {{effectiveAccounts[item.accountIdx].name || '默认账户'}} ▾</view>
+          </picker>
+        </view>
+
+        <view class="tp-reason">{{item.reason}}</view>
+
+        <view
+          wx:if="{{effectiveHasLumpSum && item.recordType === 'expense' && item.occurredOnMonth === effectiveMonth && !item.locked}}"
+          class="tp-lump-row"
+          data-index="{{index}}"
+          bindtap="onToggleCardLumpSum"
+        >
+          <checkbox checked="{{item.deductFromLumpSum}}" color="#175c45" />
+          <text class="tp-lump-txt tabular-num">冲减当月补录余款（可用 ¥{{effectiveLumpResidualYuan}}），不重复计入月报总额</text>
+        </view>
+
+        <view wx:if="{{!item.locked}}" class="tp-card-actions">
+          <view class="btn-outline tp-action-sm" data-index="{{index}}" bindtap="onDeleteCard">删除</view>
+          <view class="btn-primary tp-action-sm" data-index="{{index}}" bindtap="onConfirmSingleCard">
+            {{item.recordType === 'profile_draft' ? '确认更新计划' : ((item.recordType === 'expense' || item.recordType === 'income') ? '确认入账' : '填入页面草稿')}}
+          </view>
+        </view>
+      </view>
+
+      <view
+        wx:if="{{pendingCount > 0 && hasDirectSaveCards}}"
+        class="btn-primary tp-batch-btn"
+        bindtap="onConfirmAllCards"
+      >
+        {{saving ? '保存中…' : '一键确认全部完整卡片（缺项卡留列补齐）'}}
+      </view>
+    </view>
+  </view>
+</view>

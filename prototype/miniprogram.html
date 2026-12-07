@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>LIBERTY OS · 微信小程序端交互原型（2026-12-04 PRD 对齐版）</title>
+  <title>LIBERTY OS · 微信小程序端交互原型（2026-12-06 PRD 对齐版）</title>
   <link rel="stylesheet" href="./assets/tokens.css" />
   <link rel="stylesheet" href="./assets/miniprogram.css" />
 </head>
@@ -16,9 +16,10 @@
       </div>
 
       <div class="callout callout-brand" style="font-size:11.5px;">
-        <strong>2026-12-04 修订重点：</strong><br />
-        • <strong>目标树：</strong>新增「用金额量化」开关与<strong>19. 月度目标日历</strong>（季度/年度按有效日期并集去重，退出行动溯源清单）<br />
-        • <strong>财务中心：</strong>普通支出默认<strong>餐饮</strong>；工作垫付限<strong>交通/餐饮/用品/用工</strong>；下线独立退款，改按<strong>原付款删除</strong>口径<br />
+        <strong>2026-12-06 修订重点：</strong><br />
+        • <strong>全模块文本快记：</strong>10 个语音模块正下方统一新增可展开「文本快记 · 粘贴备忘录拆卡」（支持跨天多行与「一根油条两块钱」拆卡核对）<br />
+        • <strong>目标树：</strong>「用金额量化」开关与<strong>19. 月度目标日历</strong>（季度/年度按有效日期并集去重）<br />
+        • <strong>财务中心：</strong>普通支出默认<strong>餐饮</strong>；工作垫付限<strong>交通/餐饮/用品/用工</strong>；改按<strong>原付款删除</strong>口径<br />
         • <strong>语音快记：</strong>智谱 ASR 主 + 腾讯云一句话识别备（私有桶 <code>voice</code> 1h 签名），抽屉打开自动隐藏底栏
       </div>
 
@@ -31,11 +32,11 @@
       </div>
 
       <div>
-        <p class="wb-section-title">阶段范围切换（默认二期现行目标）</p>
+        <p class="wb-section-title">阶段范围切换（默认全阶段 10 模块开放）</p>
         <div class="seg-control seg-3" id="stage-switch">
           <button type="button" class="seg-btn" data-stage="1">一期基线</button>
-          <button type="button" class="seg-btn active" data-stage="2">二期现行</button>
-          <button type="button" class="seg-btn" data-stage="3">含三期预览</button>
+          <button type="button" class="seg-btn" data-stage="2">二期范围</button>
+          <button type="button" class="seg-btn active" data-stage="3">全阶段开放</button>
         </div>
       </div>
 
@@ -51,6 +52,7 @@
           <button type="button" class="btn btn-soft btn-sm" id="btn-demo-advance">🧾 验收：工作垫付 ¥100→¥60+¥40</button>
           <button type="button" class="btn btn-soft btn-sm" id="btn-demo-del-refund">↩️ 验收：11月 ¥100 原付款删除退款</button>
           <button type="button" class="btn btn-sm" id="btn-demo-voice">🎙️ 验收：语音「两根油条 5 元」拆卡</button>
+          <button type="button" class="btn btn-soft btn-sm" id="btn-demo-text-quick">📋 验收：文本粘贴「一根油条两块钱」拆卡</button>
           <button type="button" class="btn btn-sm" id="btn-demo-login">🔐 演示微信一键登录页</button>
           <a class="btn btn-sm" href="./admin.html">🖥️ 切换 Web 管理后台（实时联动）</a>
         </div>

@@ -37,6 +37,8 @@
     </view>
   </view>
 
+  <text-quick-card entryModule="console" bind:saved="onVoiceSaved" />
+
   <view wx:if="{{hasActiveFamily}}" class="scope-switch">
     <view
       class="scope-pill {{viewScope === 'personal' ? 'scope-pill-on' : ''}}"

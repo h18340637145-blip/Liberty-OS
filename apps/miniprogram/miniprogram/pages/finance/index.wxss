@@ -13,23 +13,62 @@
   font-weight: 600;
 }
 
-.voice-chip {
+.top-strip-caption {
+  font-size: 23rpx;
+  color: #78827b;
+  font-weight: 500;
+}
+
+.voice-quick-banner {
   display: flex;
   align-items: center;
-  gap: 10rpx;
+  gap: 20rpx;
   background: #e4f0eb;
-  color: #174c3c;
   border: 1rpx solid #bbdccf;
+  border-radius: 22rpx;
+  padding: 22rpx 26rpx;
+  margin-bottom: 16rpx;
+}
+
+.voice-quick-icon-wrap {
+  width: 64rpx;
+  height: 64rpx;
   border-radius: 999rpx;
-  padding: 12rpx 24rpx;
-  font-size: 24rpx;
-  font-weight: 600;
+  background: #fcfbf8;
+  border: 1rpx solid #c4dfd3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 64rpx;
 }
 
 .voice-btn-icon {
-  width: 32rpx;
-  height: 32rpx;
-  flex: 0 0 32rpx;
+  width: 34rpx;
+  height: 34rpx;
+}
+
+.voice-quick-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.voice-quick-title {
+  font-size: 28rpx;
+  font-weight: 700;
+  color: #151c17;
+}
+
+.voice-quick-sub {
+  font-size: 22rpx;
+  color: #515b54;
+  margin-top: 4rpx;
+}
+
+.voice-quick-cta {
+  font-size: 25rpx;
+  font-weight: 700;
+  color: #175c45;
+  flex: 0 0 auto;
 }
 
 .lump-remind-banner {

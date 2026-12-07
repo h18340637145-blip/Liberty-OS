@@ -99,9 +99,15 @@ Page({
   onCloseVoice() {
     this.setData({ voiceVisible: false });
   },
-  onVoiceDraftConfirmed(e: WechatMiniprogram.CustomEvent<{ title: string }>) {
+  onVoiceDraftConfirmed(
+    e: WechatMiniprogram.CustomEvent<{ title: string; stage2Draft?: { durationMinutes?: number } }>
+  ) {
+    const mins = e.detail.stage2Draft?.durationMinutes;
+    const baseTitle = e.detail.title || '';
+    const withDuration =
+      mins && mins > 0 && !/分钟|小时/.test(baseTitle) ? `${baseTitle}（${mins}分钟）` : baseTitle;
     this.setData({
-      learnTitleInput: e.detail.title || '',
+      learnTitleInput: withDuration,
       voiceVisible: false,
     });
     wx.showToast({ title: '已带入学习与投入表单', icon: 'none' });

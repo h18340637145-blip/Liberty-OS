@@ -292,6 +292,8 @@ Page({
     const detail = e.detail as {
       title?: string;
       amountCents?: number;
+      categoryCode?: string;
+      subCategory?: string;
       stage2Draft?: { familyEntryKind?: string };
     };
     const kind = detail.stage2Draft?.familyEntryKind;
@@ -310,11 +312,19 @@ Page({
         wishTitle: detail.title || '',
       });
     } else {
+      const matchedCatIdx = detail.categoryCode
+        ? this.data.billCategories.findIndex((c) => c.code === detail.categoryCode)
+        : -1;
+      const nextCatIdx = matchedCatIdx >= 0 ? matchedCatIdx : this.data.billCatIdx;
+      const subs = this.data.billCategories[nextCatIdx]?.subs ?? [];
+      const matchedSubIdx = detail.subCategory ? subs.indexOf(detail.subCategory) : -1;
       this.setData({
         voiceVisible: false,
         activeSubTab: 'bills',
         billTitle: detail.title || '',
         billAmountYuan: amtText,
+        billCatIdx: nextCatIdx,
+        billSubIdx: matchedSubIdx >= 0 ? matchedSubIdx : 0,
       });
     }
     wx.showToast({ title: '已填入家庭草稿，请核对确认', icon: 'none' });

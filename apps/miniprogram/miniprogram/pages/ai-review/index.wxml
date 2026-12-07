@@ -9,6 +9,8 @@
     </view>
   </view>
 
+  <text-quick-card entryModule="ai" bind:draftconfirmed="onVoiceDraftConfirmed" />
+
   <view class="card">
     <view class="card-title">数据授权范围与 {{minRecordedDays}} 天实记防幻觉门控</view>
     <view class="gate-note">

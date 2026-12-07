@@ -1,6 +1,11 @@
 import { getLocalYearMonth, getLocalTodayIso } from '../../services/local-date';
 import {
-  getCachedBootstrap,
+  buildClientCategoriesPayload,
+  loadCategoryChoices,
+  loadCategoryNames,
+  type ServerParsedLedgerItem,
+} from '../../services/ai-draft-cards';
+import {
   getMpToken,
   readRecordingBase64,
   requestApi,
@@ -31,82 +36,7 @@ async function withTimeout<T>(request: Promise<T>, ms: number, message: string):
   }
 }
 
-interface ClientCategoryPayloadItem {
-  code: string;
-  name: string;
-  direction: 'expense' | 'income';
-  subCategories: string[];
-}
-
-interface CategoryChoice {
-  label: string;
-  recordType: 'expense' | 'income';
-  categoryCode: string;
-  subCategory: string;
-}
-
-const FALLBACK_CLIENT_CATEGORIES: ClientCategoryPayloadItem[] = [
-  { code: 'dining', name: '餐饮', direction: 'expense', subCategories: ['日常用餐', '食材', '聚餐'] },
-  { code: 'housing', name: '居住', direction: 'expense', subCategories: ['房租', '物业', '水电燃气'] },
-  { code: 'transport', name: '交通', direction: 'expense', subCategories: ['公共交通', '打车', '用车'] },
-  {
-    code: 'lifestyle',
-    name: '生活与娱乐',
-    direction: 'expense',
-    subCategories: ['美妆', '衣鞋', '零食', '兴趣体验', '游戏', '数字内容'],
-  },
-  { code: 'travel', name: '旅行', direction: 'expense', subCategories: ['交通', '住宿', '游玩'] },
-  { code: 'homecoming', name: '回家探亲', direction: 'expense', subCategories: ['往返交通', '途中住宿'] },
-  { code: 'insurance', name: '保险', direction: 'expense', subCategories: ['本人', '长辈'] },
-  { code: 'medical', name: '医疗', direction: 'expense', subCategories: ['药品', '门诊检查', '治疗'] },
-  { code: 'startup', name: '个人创业', direction: 'expense', subCategories: ['服务器', '域名', 'SaaS 与工具'] },
-  { code: 'learning', name: '个人提升', direction: 'expense', subCategories: ['课程', '知识付费', '学习工具'] },
-  { code: 'salary', name: '工资薪金', direction: 'income', subCategories: ['工资收入'] },
-  { code: 'bonus', name: '奖金补贴', direction: 'income', subCategories: ['季度奖', '年终奖'] },
-];
-
-function buildClientCategoriesPayload(): ClientCategoryPayloadItem[] {
-  const boot = getCachedBootstrap();
-  if (!boot || !Array.isArray(boot.categories) || boot.categories.length === 0) {
-    return FALLBACK_CLIENT_CATEGORIES;
-  }
-  const expenseItems: ClientCategoryPayloadItem[] = boot.categories
-    .filter((cat) => cat.code !== 'cat')
-    .map((cat) => ({
-      code: cat.code,
-      name: cat.name,
-      direction: cat.direction === 'income' ? 'income' : 'expense',
-      subCategories:
-        Array.isArray(cat.sub_categories) && cat.sub_categories.length > 0 ? cat.sub_categories : ['默认'],
-    }));
-  const incomeExtras: ClientCategoryPayloadItem[] = [
-    { code: 'salary', name: '工资薪金', direction: 'income', subCategories: ['工资收入'] },
-    { code: 'bonus', name: '奖金补贴', direction: 'income', subCategories: ['季度奖', '年终奖'] },
-  ];
-  return expenseItems.length > 0 ? [...expenseItems, ...incomeExtras] : FALLBACK_CLIENT_CATEGORIES;
-}
-
-function loadCategoryNames() {
-  const names: Record<string, string> = {};
-  for (const category of buildClientCategoriesPayload()) names[category.code] = category.name;
-  return names;
-}
-
-function loadCategoryChoices(): CategoryChoice[] {
-  const clientCats = buildClientCategoriesPayload();
-  const list: CategoryChoice[] = [];
-  for (const cat of clientCats) {
-    for (const sub of cat.subCategories) {
-      list.push({
-        label: `${cat.name} · ${sub}`,
-        recordType: cat.direction,
-        categoryCode: cat.code,
-        subCategory: sub,
-      });
-    }
-  }
-  return list;
-}
+// Shared category builders imported from ../../services/ai-draft-cards
 
 interface UiVoiceCard {
   cardId: string;
@@ -169,16 +99,7 @@ interface ServerVoiceCard {
   reason: string;
 }
 
-interface ServerParsedLedgerItem {
-  amount: number | null;
-  amountCents: number | null;
-  title: string;
-  category: string;
-  categoryCode: string;
-  subCategory: string;
-  direction: 'expense' | 'income';
-  occurredOn: string;
-}
+// ServerParsedLedgerItem imported from ../../services/ai-draft-cards
 
 function evaluateCardComplete(card: UiVoiceCard): boolean {
   if (card.recordType === 'profile_draft') {
@@ -553,6 +474,7 @@ Component({
           method: 'POST',
           data: {
             transcript: text,
+            today,
             categories: buildClientCategoriesPayload(),
             entryModule: this.properties.entryModule,
           },

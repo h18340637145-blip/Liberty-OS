@@ -133,6 +133,7 @@
     voiceTranscript: '',
     voiceTextInput: '',
     voiceDrafts: [],
+    textQuickByPage: {},
     importRows: [],
   };
 
@@ -531,7 +532,337 @@
     navigate('goal-calendar');
   }
 
+  const TEXT_QUICK_SAMPLES = {
+    finance: {
+      sub: '粘贴积攒的多条备忘录账单或单句，智谱 AI 自动分类拆卡',
+      sample1Label: '算例：一根油条两块钱',
+      sample1: '今天买了一根油条花了两块钱',
+      sample2Label: '算例：跨天多条备忘录',
+      sample2: '12月1日\n1. 早饭豆浆包子 6.5元\n2. 地铁通勤 4元\n今天 收到月薪到账 12000元',
+    },
+    console: {
+      sub: '粘贴日常收支或个人计划文本，智谱 AI 拆卡核对后入账',
+      sample1Label: '算例：一根油条两块钱',
+      sample1: '今天买了一根油条花了两块钱',
+      sample2Label: '算例：收支双笔拆卡',
+      sample2: '午饭花了三十八块五，工资到账八千元',
+    },
+    plan: {
+      sub: '粘贴称呼、岗位与预计税后月薪文本，核对后更新个人档案',
+      sample1Label: '算例：档案与月薪预填',
+      sample1: '我叫林远，岗位智能座舱系统架构师，2026年12月起预计税后月薪 12500 元',
+      sample2Label: '',
+      sample2: '',
+    },
+    goals: {
+      sub: '粘贴单条或多行五年/年度/季度/月度目标，智谱 AI 识别预填',
+      sample1Label: '算例：多条目标备忘',
+      sample1: '1. 年度目标存下 100000 元\n2. 12月坚持每周运动三次',
+      sample2Label: '',
+      sample2: '',
+    },
+    simulator: {
+      sub: '粘贴月收入、推演年限、月均支出或停薪假设，确认后带入只读沙盒',
+      sample1Label: '算例：6年推演假设',
+      sample1: '假设未来 6 年到手月薪 15000 元，月均支出 7000 元',
+      sample2Label: '',
+      sample2: '',
+    },
+    family: {
+      sub: '粘贴共同账单或个人心愿（默认私密），智谱 AI 拆卡核对',
+      sample1Label: '算例：私密愿望 + 共同买菜',
+      sample1: '心愿：明年春天一起去云南大理旅行\n共同盒马买菜 128 元',
+      sample2Label: '',
+      sample2: '',
+    },
+    ai: {
+      sub: '粘贴你想咨询 Liberty AI 的月度复盘问题，核对后带入提问框',
+      sample1Label: '算例：月度复盘提问',
+      sample1: '结合本月餐饮与储蓄进度，分析我距离年度储蓄目标还有哪些差距？',
+      sample2Label: '',
+      sample2: '',
+    },
+    career: {
+      sub: '粘贴学习课题或项目投入时长记录，核对后带入事业看板',
+      sample1Label: '算例：学习与项目工时',
+      sample1: 'QNX 实时内核专栏精读 2 小时\n个人副业原型验证 1.5 小时',
+      sample2Label: '',
+      sample2: '',
+    },
+    time: {
+      sub: '粘贴当日睡眠时长与运动明细，确认后更新健康与作息记录',
+      sample1Label: '算例：睡眠与运动快记',
+      sample1: '昨晚睡了 7.5 小时，傍晚慢跑 35 分钟',
+      sample2Label: '',
+      sample2: '',
+    },
+    notifications: {
+      sub: '粘贴单条或多条待办提醒与触发日期，确认后加入提醒列表',
+      sample1Label: '算例：多条备忘提醒',
+      sample1: '2026-12-20 续缴父母百万医疗险\n2026-12-28 复盘四季度预算与目标',
+      sample2Label: '',
+      sample2: '',
+    },
+  };
+
+  function getTextQuickState(pageId) {
+    if (!ui.textQuickByPage[pageId]) {
+      const cfg = TEXT_QUICK_SAMPLES[pageId] || TEXT_QUICK_SAMPLES.finance;
+      ui.textQuickByPage[pageId] = {
+        open: false,
+        accountId: 'acc-1',
+        input: cfg.sample1,
+        cards: [],
+      };
+    }
+    return ui.textQuickByPage[pageId];
+  }
+
+  function parseSpokenOrDigitAmount(clause) {
+    if (clause.includes('三十八块五') || clause.includes('38块5')) return 38.5;
+    const cnUnit = clause.match(/([一二两三四五六七八九十百千万]+)\s*(?:块钱?|元)/);
+    if (cnUnit) {
+      const single = { 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
+      if (single[cnUnit[1]] !== undefined) return single[cnUnit[1]];
+      const p = parseChineseNumber(cnUnit[1]);
+      if (Number.isFinite(p)) return p;
+    }
+    const numUnit = clause.match(/(\d+(?:\.\d+)?)\s*(?:块钱?|元)/);
+    if (numUnit) return roundMoney(Number(numUnit[1]));
+    const stripped = clause.replace(/\d{4}[-/年]\d{1,2}(?:[-/月]\d{1,2}日?)?/g, ' ').replace(/\d{1,2}\s*[月日号小时分钟年]/g, ' ');
+    const bare = stripped.match(/(?:花了?|收到|到账|入账|月薪|存下|共|合计|\s)(\d+(?:\.\d+)?)(?!\d)/);
+    return bare ? roundMoney(Number(bare[1])) : NaN;
+  }
+
+  function parseModuleTextQuick(pageId, rawText, defaultAccountId) {
+    const clean = (rawText || '').trim();
+    if (!clean) return [];
+
+    if (pageId === 'plan') {
+      const amt = parseSpokenOrDigitAmount(clean);
+      const nameM = clean.match(/(?:我叫|姓名是?)([\u4e00-\u9fa5A-Za-z]{1,10})/);
+      const roleM = clean.match(/(?:岗位是?|担任)([\u4e00-\u9fa5A-Za-z0-9+#-]{2,16}?)(?:，|,|。|20\d{2}|月薪|$)/);
+      return [
+        {
+          id: 'tq:plan:' + Date.now(),
+          kind: 'plan',
+          name: nameM ? nameM[1] : state.profile.name,
+          role: roleM ? roleM[1] : state.profile.role,
+          netSalary: Number.isFinite(amt) && amt > 0 ? amt : state.profile.netSalary,
+          salaryEffectiveMonth: '2026-12',
+          complete: true,
+          saved: false,
+        },
+      ];
+    }
+
+    if (pageId === 'finance' || pageId === 'console') {
+      const rawLines = clean.split(/\r?\n/).map((s) => s.replace(/^(?:\d+[.)、]\s+|[-*•]\s*)/, '').trim()).filter(Boolean);
+      let rollingDate = state.today;
+      const clauses = [];
+      rawLines.forEach((line) => {
+        const mdOnly = line.match(/^(1[0-2]|0?[1-9])月([12]\d|3[01]|0?[1-9])[日号]?$/);
+        if (mdOnly) {
+          rollingDate = `2026-${String(mdOnly[1]).padStart(2, '0')}-${String(mdOnly[2]).padStart(2, '0')}`;
+          return;
+        }
+        let lineDate = rollingDate;
+        let rest = line;
+        const mdPre = rest.match(/^(1[0-2]|0?[1-9])月([12]\d|3[01]|0?[1-9])[日号]?\s+(.*)$/);
+        if (mdPre) {
+          lineDate = `2026-${String(mdPre[1]).padStart(2, '0')}-${String(mdPre[2]).padStart(2, '0')}`;
+          rest = mdPre[3];
+        } else if (/^今天/.test(rest)) {
+          lineDate = state.today;
+          rest = rest.replace(/^今天\s*/, '') || rest;
+        }
+        rest.split(/[；;。]+|，(?=.*(?:\d|块|元|到账|工资))/).map((s) => s.trim()).filter(Boolean).forEach((c) => {
+          clauses.push({ clause: c, date: lineDate });
+        });
+      });
+
+      return clauses.slice(0, 30).map((item, idx) => {
+        if (pageId === 'console' && /我叫|岗位/.test(item.clause)) {
+          return parseModuleTextQuick('plan', item.clause, defaultAccountId)[0];
+        }
+        const amt = parseSpokenOrDigitAmount(item.clause);
+        const isInc = !/花了|买|消费/.test(item.clause) && /工资|奖金|到账|入账|收到/.test(item.clause);
+        if (isInc) {
+          return {
+            id: 'tq:inc:' + Date.now() + ':' + idx,
+            kind: 'tx',
+            direction: 'income',
+            category: 'salary',
+            sub: '工资收入',
+            amount: Number.isFinite(amt) && amt > 0 ? amt : '',
+            date: item.date,
+            accountId: defaultAccountId || 'acc-1',
+            title: item.clause,
+            complete: Number.isFinite(amt) && amt > 0,
+            saved: false,
+          };
+        }
+        const ai = classifyExpenseText(item.clause, '', '');
+        const cat = item.clause.includes('油条') || item.clause.includes('豆浆') || item.clause.includes('早饭') || item.clause.includes('午饭')
+          ? 'dining'
+          : (ai?.cat || 'dining');
+        const sub = getCategoryInfo(cat).subs[0] || '日常用餐';
+        return {
+          id: 'tq:exp:' + Date.now() + ':' + idx,
+          kind: 'tx',
+          direction: 'expense',
+          category: cat,
+          sub,
+          amount: Number.isFinite(amt) && amt > 0 ? amt : '',
+          date: item.date,
+          accountId: defaultAccountId || 'acc-1',
+          title: item.clause,
+          complete: Number.isFinite(amt) && amt > 0,
+          saved: false,
+        };
+      });
+    }
+
+    const lines = clean.split(/\r?\n/).map((s) => s.replace(/^(?:\d+[.)、]\s+|[-*•]\s*)/, '').trim()).filter(Boolean).slice(0, 30);
+    return lines.map((line, idx) => {
+      const amt = parseSpokenOrDigitAmount(line);
+      const dateM = line.match(/(\d{4}-\d{2}-\d{2})/);
+      const badgeMap = {
+        goals: /月/.test(line) ? '月度目标草稿' : '年度目标草稿',
+        simulator: '沙盒推演假设',
+        family: /心愿|旅行|想去/.test(line) ? '私密心愿草稿' : '共同账单草稿',
+        ai: '复盘提问草稿',
+        career: '学习与项目工时草稿',
+        time: '睡眠与运动草稿',
+        notifications: '自定义备忘提醒',
+      };
+      return {
+        id: `tq:${pageId}:${Date.now()}:${idx}`,
+        kind: 'module_draft',
+        pageId,
+        badge: badgeMap[pageId] || 'AI 草稿卡',
+        title: line.replace(/^\d{4}-\d{2}-\d{2}\s*/, ''),
+        amount: Number.isFinite(amt) && amt > 0 ? amt : '',
+        date: dateM ? dateM[1] : state.today,
+        complete: line.length > 0,
+        saved: false,
+      };
+    });
+  }
+
+  function commitInlineTextCard(pageId, card) {
+    if (!card.complete || card.saved) return false;
+    if (card.kind === 'plan' || card.kind === 'tx') {
+      if (card.kind === 'tx') {
+        const amt = roundMoney(Number(card.amount));
+        if (!Number.isFinite(amt) || amt <= 0) return false;
+        const ok = recordTransaction({
+          date: card.date || state.today,
+          type: card.direction,
+          amount: amt,
+          category: card.category,
+          sub: card.sub || getCategoryInfo(card.category).subs[0] || '',
+          accountId: card.accountId || 'acc-1',
+          title: card.title,
+          source: '文本快记',
+          tags: ['智谱文本拆卡'],
+        });
+        if (!ok) return false;
+        card.saved = true;
+        return true;
+      }
+      return commitVoiceCard(card);
+    }
+
+    // Non-ledger module draft application
+    if (pageId === 'goals') {
+      ui.newGoalFormOpen = true;
+      ui.newGoalDraft.title = card.title;
+      ui.newGoalDraft.level = card.badge.includes('月度') ? '月度目标' : '年度目标';
+      if (card.amount) {
+        ui.newGoalDraft.quantifyByAmount = true;
+        ui.newGoalDraft.targetAmount = Number(card.amount);
+      }
+    } else if (pageId === 'simulator') {
+      const yrsM = card.title.match(/(\d+)\s*年/);
+      if (yrsM) ui.sim.years = Math.min(10, Math.max(1, Number(yrsM[1])));
+      const expM = card.title.match(/(?:月均支出|月开支|月支出)\s*(\d+(?:\.\d+)?)/);
+      if (expM) ui.sim.monthlyExpense = Math.max(0, roundMoney(Number(expM[1])));
+      const salM = card.title.match(/(?:月薪|工资)\D{0,6}?(\d+(?:\.\d+)?)/);
+      if (/停薪|失业/.test(card.title) && !salM && !card.amount) {
+        ui.sim.salary = 0;
+      } else if (salM) {
+        ui.sim.salary = Math.min(40000, Math.round(Number(salM[1])));
+      } else if (card.amount) {
+        ui.sim.salary = Math.min(40000, Math.round(Number(card.amount)));
+      }
+    } else if (pageId === 'family') {
+      if (card.badge.includes('心愿')) {
+        state.family.wishes.unshift({
+          id: 'W-' + Date.now(),
+          owner: state.profile.name,
+          title: card.title,
+          shared: false,
+          est: card.amount ? roundMoney(Number(card.amount)) : 0,
+        });
+      } else {
+        const famAmt = roundMoney(Number(card.amount));
+        if (!Number.isFinite(famAmt) || famAmt <= 0) {
+          U.showToast('请先补充共同账单金额', 'warning');
+          return false;
+        }
+        state.family.jointBills.unshift({
+          id: 'JB-' + Date.now(),
+          month: (card.date || state.today).slice(0, 7),
+          category: '餐饮 → 食材',
+          payer: state.profile.name,
+          amount: famAmt,
+          note: card.title,
+        });
+      }
+    } else if (pageId === 'ai') {
+      ui.aiQuestionDraft = card.title;
+    } else if (pageId === 'career') {
+      state.career.outputs.unshift({
+        title: card.title,
+        skill: 'AI',
+        progress: '20%',
+        date: state.today,
+        link: 'memo://text-quick',
+      });
+    } else if (pageId === 'time') {
+      state.timeHealth.records.unshift({
+        id: 'TH-' + Date.now(),
+        date: card.date || state.today,
+        summary: card.title,
+        energy: '充沛',
+        note: '文本快记录入',
+      });
+    } else if (pageId === 'notifications') {
+      const trigDate = card.date || state.today;
+      state.notifications.unshift({
+        id: 'N-TQ-' + Date.now(),
+        type: '系统通知',
+        title: card.title,
+        detail: `自定义备忘提醒 · 触发日 ${trigDate}`,
+        date: trigDate,
+        time: trigDate,
+        read: false,
+        targetPage: 'notifications',
+      });
+    }
+    card.saved = true;
+    return true;
+  }
+
   function voiceEntryHtml(moduleLabel, presetKey) {
+    const pageKey = ui.page || 'finance';
+    const cfg = TEXT_QUICK_SAMPLES[pageKey] || TEXT_QUICK_SAMPLES.finance;
+    const tq = getTextQuickState(pageKey);
+    const pendingCount = tq.cards.filter((c) => !c.saved).length;
+    const readyTxOrPlanCount = tq.cards.filter((c) => !c.saved && c.complete && (c.kind === 'tx' || c.kind === 'plan')).length;
+    const enabledCats = getEnabledCategories();
+
     return `<button type="button" class="voice-bar" data-open-voice="${presetKey || 'youtiao'}">
       <div class="voice-bar-main">
         <span class="voice-icon-wrap">${U.micIconSvg(17)}</span>
@@ -541,7 +872,129 @@
         </div>
       </div>
       <span class="badge badge-brand">按住说</span>
-    </button>`;
+    </button>
+    <div class="text-quick-panel ${tq.open ? 'open' : ''}">
+      <button type="button" class="text-quick-head" id="btn-toggle-tq">
+        <div class="voice-bar-main">
+          <span class="text-quick-ai-badge">AI</span>
+          <div>
+            <strong style="font-size:13px;">文本快记 · 粘贴备忘录拆卡</strong>
+            <small style="display:block;color:var(--ink-secondary);font-size:11px;">${U.escapeHtml(cfg.sub)}</small>
+          </div>
+        </div>
+        <span class="badge ${!tq.open && pendingCount > 0 ? 'badge-amber' : 'badge-brand'}">
+          ${tq.open ? '收起 ▲' : pendingCount > 0 ? `待确认 ${pendingCount} 项 ▾` : '粘贴识别 ▾'}
+        </span>
+      </button>
+      ${
+        tq.open
+          ? `<div class="text-quick-body">
+               <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+                 <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                   <button type="button" class="btn btn-xs btn-soft" data-tq-sample="1">${U.escapeHtml(cfg.sample1Label)}</button>
+                   ${cfg.sample2 ? `<button type="button" class="btn btn-xs btn-soft" data-tq-sample="2">${U.escapeHtml(cfg.sample2Label)}</button>` : ''}
+                 </div>
+                 <button type="button" class="btn btn-xs" id="btn-tq-clear">清空</button>
+               </div>
+               <textarea id="tq-textarea" class="text-quick-textarea" maxlength="2000" placeholder="粘贴备忘录多条记录或单句，智谱 AI 识别分类拆卡…">${U.escapeHtml(tq.input)}</textarea>
+               <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--ink-tertiary);">
+                 <span>外发前自动脱敏手机号/卡号 · 支持多行粘贴</span>
+                 <span class="num" id="tq-char-count">${tq.input.length} / 2000</span>
+               </div>
+               <button type="button" class="btn btn-primary btn-sm" id="btn-tq-parse">智谱 AI 识别拆卡</button>
+               ${
+                 tq.cards.length > 0
+                   ? `<div style="display:flex;flex-direction:column;gap:7px;padding-top:6px;border-top:1px solid var(--border-subtle);">
+                        <div style="display:flex;justify-content:space-between;align-items:center;font-size:11.5px;">
+                          <strong>拆卡核对列表（共 ${tq.cards.length} 项 · 待确认 ${pendingCount} 项）</strong>
+                        </div>
+                        ${tq.cards
+                          .map((c, idx) => {
+                            if (c.kind === 'plan') {
+                              return `<div class="voice-card ${c.saved ? 'saved' : ''}">
+                                <div style="display:flex;justify-content:space-between;align-items:center;">
+                                  <span class="badge badge-blue">个人计划卡</span>
+                                  <span class="badge ${c.saved ? 'badge-brand' : 'badge-muted'}">${c.saved ? '已更新锁定' : '待核对确认'}</span>
+                                </div>
+                                <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+                                  <input class="input" data-tq-plan="name" data-idx="${idx}" value="${U.escapeHtml(c.name)}" ${c.saved ? 'disabled' : ''} />
+                                  <input class="input" data-tq-plan="role" data-idx="${idx}" value="${U.escapeHtml(c.role)}" ${c.saved ? 'disabled' : ''} />
+                                  <input type="number" class="input num" data-tq-plan="netSalary" data-idx="${idx}" value="${c.netSalary}" ${c.saved ? 'disabled' : ''} />
+                                  <input type="month" class="input num" data-tq-plan="salaryEffectiveMonth" data-idx="${idx}" value="${U.escapeHtml(c.salaryEffectiveMonth || '')}" ${c.saved ? 'disabled' : ''} />
+                                </div>
+                                ${!c.saved ? `<button type="button" class="btn btn-primary btn-xs" data-tq-save="${idx}">确认更新个人档案</button>` : ''}
+                              </div>`;
+                            }
+                            if (c.kind === 'tx') {
+                              return `<div class="voice-card ${c.saved ? 'saved' : c.complete ? '' : 'incomplete'}">
+                                <div style="display:flex;justify-content:space-between;align-items:center;">
+                                  <span class="badge ${c.direction === 'income' ? 'badge-brand' : 'badge-blue'}">
+                                    ${c.direction === 'income' ? '收入' : '支出'} · ${getCategoryInfo(c.category).name} · ${U.escapeHtml(c.sub)}
+                                  </span>
+                                  <div style="display:flex;align-items:center;gap:4px;">
+                                    <span class="badge num ${c.saved ? 'badge-brand' : c.complete ? 'badge-muted' : 'badge-amber'}" data-tq-status="${idx}">
+                                      ${c.saved ? '已入账锁定' : c.complete ? U.fmtYuan(c.amount, 2) : '待补金额'}
+                                    </span>
+                                    ${!c.saved ? `<button type="button" class="btn btn-xs" data-tq-del="${idx}">删</button>` : ''}
+                                  </div>
+                                </div>
+                                <div style="display:grid;grid-template-columns:1.3fr 0.8fr;gap:6px;">
+                                  <input class="input" data-tq-field="title" data-idx="${idx}" value="${U.escapeHtml(c.title)}" ${c.saved ? 'disabled' : ''} placeholder="说明" />
+                                  <input type="number" step="0.01" min="0.01" class="input num" data-tq-field="amount" data-idx="${idx}" value="${c.amount}" ${c.saved ? 'disabled' : ''} placeholder="金额(元)" />
+                                </div>
+                                <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+                                  <input type="date" class="input num" data-tq-field="date" data-idx="${idx}" value="${U.escapeHtml(c.date || '')}" ${c.saved ? 'disabled' : ''} />
+                                  <select class="select" data-tq-field="accountId" data-idx="${idx}" ${c.saved ? 'disabled' : ''}>
+                                    ${state.accounts.map((a) => `<option value="${a.id}" ${c.accountId === a.id ? 'selected' : ''}>${U.escapeHtml(a.name)}</option>`).join('')}
+                                  </select>
+                                </div>
+                                ${
+                                  c.direction === 'expense' && !c.saved
+                                    ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+                                         <select class="select" data-tq-cat="${idx}">
+                                           ${enabledCats.map((cat) => `<option value="${cat.code}" ${c.category === cat.code ? 'selected' : ''}>${cat.name}</option>`).join('')}
+                                         </select>
+                                         <select class="select" data-tq-sub="${idx}">
+                                           ${getCategoryInfo(c.category).subs.map((s) => `<option value="${s}" ${c.sub === s ? 'selected' : ''}>${s}</option>`).join('')}
+                                         </select>
+                                       </div>`
+                                    : ''
+                                }
+                                ${!c.saved ? `<button type="button" class="btn btn-primary btn-xs" data-tq-save="${idx}" ${c.complete ? '' : 'disabled'}>确认入账</button>` : ''}
+                              </div>`;
+                            }
+                            return `<div class="voice-card ${c.saved ? 'saved' : ''}">
+                              <div style="display:flex;justify-content:space-between;align-items:center;">
+                                <span class="badge badge-blue">${U.escapeHtml(c.badge)}</span>
+                                <div style="display:flex;align-items:center;gap:4px;">
+                                  <span class="badge ${c.saved ? 'badge-brand' : 'badge-muted'}">${c.saved ? '已应用' : U.escapeHtml(c.date || '')}</span>
+                                  ${!c.saved ? `<button type="button" class="btn btn-xs" data-tq-del="${idx}">删</button>` : ''}
+                                </div>
+                              </div>
+                              ${
+                                pageKey === 'family' || pageKey === 'goals' || pageKey === 'simulator'
+                                  ? `<div style="display:grid;grid-template-columns:1.35fr 0.75fr;gap:6px;">
+                                       <input class="input" data-tq-field="title" data-idx="${idx}" value="${U.escapeHtml(c.title)}" ${c.saved ? 'disabled' : ''} />
+                                       <input type="number" step="0.01" min="0" class="input num" data-tq-field="amount" data-idx="${idx}" value="${c.amount}" ${c.saved ? 'disabled' : ''} placeholder="金额(元)" />
+                                     </div>`
+                                  : `<input class="input" data-tq-field="title" data-idx="${idx}" value="${U.escapeHtml(c.title)}" ${c.saved ? 'disabled' : ''} />`
+                              }
+                              ${!c.saved ? `<button type="button" class="btn btn-primary btn-xs" data-tq-save="${idx}" ${c.complete ? '' : 'disabled'}>确认应用到本页</button>` : ''}
+                            </div>`;
+                          })
+                          .join('')}
+                        ${
+                          readyTxOrPlanCount > 1
+                            ? `<button type="button" class="btn btn-primary btn-sm" id="btn-tq-save-all">一键确认全部完整卡片 (${readyTxOrPlanCount})</button>`
+                            : ''
+                        }
+                      </div>`
+                   : ''
+               }
+             </div>`
+          : ''
+      }
+    </div>`;
   }
 
   // =========================================================================
@@ -3400,7 +3853,7 @@
 
         <div class="field">
           <label for="ai-prompt-input">口述转写核对 / 手输复盘问题</label>
-          <textarea id="ai-prompt-input" class="textarea" rows="2" placeholder="分析我本月的生活状态是否正在接近人生目标"></textarea>
+          <textarea id="ai-prompt-input" class="textarea" rows="2" placeholder="分析我本月的生活状态是否正在接近人生目标">${U.escapeHtml(ui.aiQuestionDraft || '')}</textarea>
         </div>
         <button type="button" class="btn btn-primary btn-sm" id="btn-ask-ai">在当前授权范围内提交高阶推理 (glm-4-plus)</button>
       </div>
@@ -3501,6 +3954,9 @@
       });
     });
     const askInp = document.getElementById('ai-prompt-input');
+    askInp?.addEventListener('input', () => {
+      ui.aiQuestionDraft = askInp.value;
+    });
     const submitAsk = () => {
       const q = (askInp.value || '').trim() || '分析本月生活状态是否接近目标';
       if (state.aiReview.mode === 'insufficient') {
@@ -3509,6 +3965,7 @@
       }
       U.showToast(`glm-4-plus 已在勾选授权范围内完成推理：「${q.slice(0, 14)}…」`, 'success');
       askInp.value = '';
+      ui.aiQuestionDraft = '';
     };
     U.bindImeSafeEnter(askInp, submitAsk, { multiline: true });
     document.getElementById('btn-ask-ai')?.addEventListener('click', submitAsk);
@@ -3563,10 +4020,10 @@
       <div class="mp-card">
         <div class="mp-card-head">
           <div>
-            <h2 class="mp-card-title">后续模块规划预览（三期规划）</h2>
-            <p class="mp-card-sub">点击提示当前阶段，支持一键开启三期完整目标原型交互</p>
+            <h2 class="mp-card-title">事业、时间健康与主动预警（三期模块）</h2>
+            <p class="mp-card-sub">全阶段模块已开放，点击直达项目看板、168h 时间分布与预警通知中心</p>
           </div>
-          <span class="badge badge-muted">${state.stage >= 3 ? '预览已开启' : '三期规划'}</span>
+          <span class="badge badge-brand">${state.stage >= 3 ? '已开放' : '点击开启'}</span>
         </div>
 
         <div style="display:flex;flex-direction:column;gap:8px;">
@@ -3613,7 +4070,7 @@
     const activeParallel = state.career.projects.filter((p) => p.status === '验证中' || p.status === '运行中').length;
 
     return `
-      <div class="callout callout-amber" style="font-size:11.5px;"><strong>三期规划目标原型预览（PRD §7）：</strong>引用个人详情岗位，自动联动财务账本收支与时间管理已确认工时。</div>
+      <div class="callout callout-brand" style="font-size:11.5px;"><strong>三期模块（PRD §7）：</strong>引用个人详情岗位，自动联动财务账本已确认收支与时间管理已确认工时。</div>
       ${voiceEntryHtml('口述学习主题或项目投入工时', 'career')}
 
       <div class="mp-card">
@@ -3735,7 +4192,7 @@
     const autoPct = ((w.auto / 168) * 100).toFixed(1);
 
     return `
-      <div class="callout callout-amber" style="font-size:11.5px;"><strong>三期规划目标原型预览（PRD §8）：</strong>未确认模板预填归为「待记录」，绝不计入 AI 复盘 7 天实记门槛。</div>
+      <div class="callout callout-brand" style="font-size:11.5px;"><strong>三期模块（PRD §8）：</strong>未确认模板预填归为「待记录」，绝不计入 AI 复盘 7 天实记门槛。</div>
       ${voiceEntryHtml('口述睡眠时长与运动明细', 'time')}
 
       <div class="mp-card">
@@ -3839,7 +4296,7 @@
     });
 
     return `
-      <div class="callout callout-amber" style="font-size:11.5px;"><strong>三期规划目标原型预览（PRD §10）：</strong>唯一防重键去重，保障与探亲对照全年滚存额度预警。</div>
+      <div class="callout callout-brand" style="font-size:11.5px;"><strong>三期模块（PRD §10）：</strong>唯一防重键去重，保障与探亲对照全年滚存额度预警，未配订阅模板自动降级站内通知。</div>
       ${voiceEntryHtml('口述自定义提醒与触发日期', 'notifications')}
 
       <div class="mp-card">
@@ -3940,8 +4397,8 @@
     if (!clean) return [];
     // Exact PRD §AI与语音分工规则 #5 acceptance case 1: 今天花 5 块钱买了两根油条 -> 支出 · 餐饮 · 日常用餐 · ¥5.00
     if (clean.includes('油条')) {
-      const amtMatch = clean.match(/(\d+(?:\.\d+)?)\s*(?:块|元)/);
-      const amt = amtMatch ? roundMoney(Number(amtMatch[1])) : 5;
+      const parsedSpoken = parseSpokenOrDigitAmount(clean);
+      const amt = Number.isFinite(parsedSpoken) && parsedSpoken > 0 ? parsedSpoken : 5;
       return [
         {
           id: 'vc:' + Date.now() + ':0',
@@ -4423,10 +4880,148 @@
     vp.querySelectorAll('[data-open-voice]').forEach((b) =>
       b.addEventListener('click', () => openVoiceSheet(b.dataset.openVoice))
     );
+    bindInlineTextQuickEvents(vp);
 
     renderSidebar();
     renderTabbar();
     U.syncRangeFallback(vp);
+  }
+
+  function bindInlineTextQuickEvents(vp) {
+    const pageKey = ui.page || 'finance';
+    const tq = getTextQuickState(pageKey);
+    const cfg = TEXT_QUICK_SAMPLES[pageKey] || TEXT_QUICK_SAMPLES.finance;
+
+    vp.querySelector('#btn-toggle-tq')?.addEventListener('click', () => {
+      tq.open = !tq.open;
+      renderAll();
+    });
+
+    const ta = vp.querySelector('#tq-textarea');
+    const taCount = vp.querySelector('#tq-char-count');
+    if (ta) {
+      ta.addEventListener('input', () => {
+        tq.input = ta.value.slice(0, 2000);
+        if (taCount) taCount.textContent = `${tq.input.length} / 2000`;
+      });
+    }
+
+    vp.querySelectorAll('[data-tq-sample]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        tq.input = btn.dataset.tqSample === '2' ? cfg.sample2 : cfg.sample1;
+        tq.cards = parseModuleTextQuick(pageKey, tq.input, tq.accountId);
+        renderAll();
+      });
+    });
+
+    vp.querySelector('#btn-tq-clear')?.addEventListener('click', () => {
+      tq.input = '';
+      tq.cards = [];
+      renderAll();
+    });
+
+    vp.querySelector('#btn-tq-parse')?.addEventListener('click', () => {
+      if (!tq.input.trim()) {
+        U.showToast('请先粘贴或输入记账/规划文本', 'warning');
+        return;
+      }
+      tq.cards = parseModuleTextQuick(pageKey, tq.input, tq.accountId);
+      U.showToast(`智谱 AI 已完成识别拆卡（共 ${tq.cards.length} 项）`, 'success');
+      renderAll();
+    });
+
+    vp.querySelectorAll('[data-tq-field]').forEach((el) => {
+      const f = el.dataset.tqField;
+      if (f === 'title' || f === 'amount') {
+        el.addEventListener('input', () => {
+          const idx = Number(el.dataset.idx);
+          const card = tq.cards[idx];
+          if (!card) return;
+          card[f] = f === 'amount' ? (el.value === '' ? '' : roundMoney(Number(el.value))) : el.value;
+          if (card.kind === 'tx') {
+            card.complete = Boolean(String(card.title || '').trim()) && Number.isFinite(Number(card.amount)) && Number(card.amount) > 0;
+          } else {
+            card.complete = Boolean(String(card.title || '').trim());
+          }
+          const cardWrap = el.closest('.voice-card');
+          if (cardWrap && card.kind === 'tx') {
+            cardWrap.classList.toggle('incomplete', !card.complete);
+          }
+          const statusBadge = vp.querySelector(`[data-tq-status="${idx}"]`);
+          if (statusBadge && card.kind === 'tx') {
+            statusBadge.textContent = card.complete ? U.fmtYuan(card.amount, 2) : '待补金额';
+            statusBadge.className = `badge num ${card.complete ? 'badge-muted' : 'badge-amber'}`;
+          }
+          const saveBtn = vp.querySelector(`[data-tq-save="${idx}"]`);
+          if (saveBtn) {
+            saveBtn.disabled = !card.complete;
+          }
+        });
+      } else {
+        el.addEventListener('change', () => {
+          const card = tq.cards[Number(el.dataset.idx)];
+          if (!card) return;
+          card[f] = el.value;
+          renderAll();
+        });
+      }
+    });
+
+    vp.querySelectorAll('[data-tq-cat]').forEach((sel) => {
+      sel.addEventListener('change', () => {
+        const card = tq.cards[Number(sel.dataset.tqCat)];
+        if (!card) return;
+        card.category = sel.value;
+        card.sub = getCategoryInfo(card.category).subs[0] || '';
+        renderAll();
+      });
+    });
+
+    vp.querySelectorAll('[data-tq-sub]').forEach((sel) => {
+      sel.addEventListener('change', () => {
+        const card = tq.cards[Number(sel.dataset.tqSub)];
+        if (!card) return;
+        card.sub = sel.value;
+        renderAll();
+      });
+    });
+
+    vp.querySelectorAll('[data-tq-plan]').forEach((inp) => {
+      inp.addEventListener('change', () => {
+        const card = tq.cards[Number(inp.dataset.idx)];
+        const f = inp.dataset.tqPlan;
+        if (!card) return;
+        card[f] = f === 'netSalary' ? roundMoney(Number(inp.value)) : inp.value;
+      });
+    });
+
+    vp.querySelectorAll('[data-tq-del]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        tq.cards.splice(Number(btn.dataset.tqDel), 1);
+        renderAll();
+      });
+    });
+
+    vp.querySelectorAll('[data-tq-save]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const card = tq.cards[Number(btn.dataset.tqSave)];
+        if (card && commitInlineTextCard(pageKey, card)) {
+          U.showToast(card.kind === 'tx' ? '文本拆卡已确认入账并锁定' : '草稿已确认应用到当前模块', 'success');
+          renderAll();
+        }
+      });
+    });
+
+    vp.querySelector('#btn-tq-save-all')?.addEventListener('click', () => {
+      let count = 0;
+      tq.cards.forEach((c) => {
+        if ((c.kind === 'tx' || c.kind === 'plan') && commitInlineTextCard(pageKey, c)) count++;
+      });
+      if (count > 0) {
+        U.showToast(`已批量确认入账 ${count} 张完整草稿卡`, 'success');
+        renderAll();
+      }
+    });
   }
 
   function init() {
@@ -4467,6 +5062,16 @@
     });
     document.getElementById('btn-demo-voice')?.addEventListener('click', () => {
       openVoiceSheet('youtiao');
+    });
+    document.getElementById('btn-demo-text-quick')?.addEventListener('click', () => {
+      ui.page = 'finance';
+      ui.financeTab = 'records';
+      const tq = getTextQuickState('finance');
+      tq.open = true;
+      tq.input = '今天买了一根油条花了两块钱\n12月3日 早饭豆浆 4.5元；地铁通勤 6元';
+      tq.cards = parseModuleTextQuick('finance', tq.input, tq.accountId);
+      renderAll();
+      U.showToast('已展开文本快记并拆出 3 张待确认卡片（含「一根油条两块钱 → ¥2.00」）', 'success');
     });
     document.getElementById('btn-demo-login')?.addEventListener('click', () => {
       document.getElementById('mp-login-dialog').showModal();

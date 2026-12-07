@@ -1,6 +1,7 @@
 {
   "navigationBarTitleText": "个人详情与预算规划 · LIBERTY",
   "usingComponents": {
-    "voice-drawer": "../../components/voice-drawer/index"
+    "voice-drawer": "../../components/voice-drawer/index",
+    "text-quick-card": "/components/text-quick-card/index"
   }
 }

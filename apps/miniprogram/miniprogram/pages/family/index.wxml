@@ -9,6 +9,12 @@
     </view>
   </view>
 
+  <text-quick-card
+    wx:if="{{hasActiveSpace}}"
+    entryModule="family"
+    bind:draftconfirmed="onVoiceDraftConfirmed"
+  />
+
   <!-- Not in active family: Create or Join via 6-char WeChat invite code -->
   <block wx:if="{{!hasActiveSpace}}">
     <view class="card">

@@ -113,10 +113,17 @@ Page({
       stage2Draft?: {
         simulatorYears?: number;
         simulatorMonthlySalaryCents?: number | null;
+        simulatorUnemployedMonths?: number;
       };
     };
     const nextYears = detail.stage2Draft?.simulatorYears ?? this.data.years;
-    const nextSalCents = detail.stage2Draft?.simulatorMonthlySalaryCents ?? detail.amountCents;
+    const unemployedMonths = detail.stage2Draft?.simulatorUnemployedMonths ?? 0;
+    const rawSalCents =
+      detail.stage2Draft && 'simulatorMonthlySalaryCents' in detail.stage2Draft
+        ? detail.stage2Draft.simulatorMonthlySalaryCents
+        : detail.amountCents;
+    const nextSalCents =
+      (rawSalCents === null || rawSalCents === undefined) && unemployedMonths > 0 ? 0 : rawSalCents;
     this.setData({
       voiceVisible: false,
       years: nextYears,
@@ -129,7 +136,10 @@ Page({
         : {}),
     });
     this.recompute();
-    wx.showToast({ title: '已应用语音假设参数', icon: 'none' });
+    wx.showToast({
+      title: unemployedMonths > 0 ? `已应用推演假设（含停薪 ${unemployedMonths} 个月冲击）` : '已应用推演假设参数',
+      icon: 'none',
+    });
   },
 
   onYearsChange(e: WechatMiniprogram.SliderChange) {

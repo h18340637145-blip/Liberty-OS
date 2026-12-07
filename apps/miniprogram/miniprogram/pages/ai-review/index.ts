@@ -169,8 +169,9 @@ Page({
     const detail = e.detail as { title?: string; stage2Draft?: { aiQuestion?: string } };
     this.setData({
       voiceVisible: false,
-      questionInput: detail.stage2Draft?.aiQuestion || detail.title || '',
+      questionInput: detail.title || detail.stage2Draft?.aiQuestion || '',
     });
+    wx.showToast({ title: '已填入复盘提问框', icon: 'none' });
   },
 
   onVersionChange(e: WechatMiniprogram.PickerChange) {

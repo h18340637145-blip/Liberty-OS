@@ -102,13 +102,13 @@
 
   const INITIAL_MP_STATE = {
     loggedIn: true,
-    stage: 2, // Default Stage 2 (current active delivery target); switchable 1 / 2 / 3 in workbench
+    stage: 3, // Default Stage 3 (all 10 modules open out of the box); switchable 1 / 2 / 3 in workbench
     scope: 'personal', // 'personal' | 'family'
     today: '2026-12-04',
     activeAnnouncement: {
-      id: 'ANN-20261204',
+      id: 'ANN-20261206',
       type: '版本更新',
-      title: '12月更新：支持月度目标达成日历、金额量化开关、工作垫付四分类及原付款删除退款口径',
+      title: '12月更新：全站 10 模块新增「文本快记 · 粘贴备忘录智谱 AI 拆卡」，并同步开放月度目标日历、4类垫付与原付款删除口径',
     },
     profile: {
       name: '林远',
@@ -726,10 +726,12 @@
       sleepAlertHours: 6.5,
     },
     configVersions: [
-      { version: 'v1.6', publishedAt: '2026-12-04 09:30', diff: '同步 12-04 修订：默认普通支出选餐饮、工作垫付四分类独立台账、原付款删除与月度目标日历', active: true },
+      { version: 'v1.7', publishedAt: '2026-12-06 10:00', diff: '同步 12-06 修订：全站 10 模块上线文本快记拆卡、单月与游戏子预算闭环、三期事业/168h时间/主动预警全开放', active: true },
+      { version: 'v1.6', publishedAt: '2026-12-04 09:30', diff: '同步 12-04 修订：默认普通支出选餐饮、工作垫付四分类独立台账、原付款删除与月度目标日历', active: false },
       { version: 'v1.5', publishedAt: '2026-12-01 10:00', diff: '5 大预算桶默认比例（36/17/4/3.5/39.5）与 10 项支出分类基线', active: false },
     ],
     aiLogs: [
+      { reqId: 'TQ-9218', userId: 'U-10081', task: '文本快记拆卡', model: 'glm-4-flash', latencyMs: 620, redactHits: 1, status: '成功', note: '备忘录多行粘贴脱敏命中 1 处手机号；「今天买了一根油条花了两块钱」→ 支出 · 餐饮 · 日常用餐 · ¥2.00', time: '2026-12-06 10:12' },
       { reqId: 'ASR-9204', userId: 'U-10081', task: '语音转写+拆卡合并', model: 'glm-asr + glm-4-flash', latencyMs: 910, redactHits: 0, status: '成功', note: '私有语音桶 voice 签名链接（1h有效）解析：「两根油条 5 元」→ 餐饮·日常用餐·¥5.00', time: '2026-12-04 09:52' },
       { reqId: 'ASR-9198', userId: 'U-10082', task: '语音转写主备切换', model: 'tencent-asr-sentence (备)', latencyMs: 1420, redactHits: 0, status: '主备降级成功', note: '主智谱 ASR 瞬时波动，自动切换腾讯云一句话识别成功并完成拆卡', time: '2026-12-04 09:18' },
       { reqId: 'AI-9185', userId: 'U-10081', task: '实时分类/冲突纠错', model: 'glm-4-flash', latencyMs: 580, redactHits: 1, status: '成功', note: '规则脱敏命中 1 处单号；「父母百万医疗险续费 380」手选医疗 → 纠错建议「保险 · 长辈」', time: '2026-12-03 21:40' },
@@ -761,7 +763,7 @@
       { id: 'MSG-602', type: '续费临期提醒', channel: '微信订阅消息（三期预览）', dedupeKey: 'renew:U-10081:2027-01-02', status: '待三期投递', errCode: 'preview', time: '2026-12-04 08:00' },
     ],
     announcements: [
-      { id: 'ANN-20261204', title: '12月更新：支持月度目标达成日历、金额量化开关、工作垫付四分类及原付款删除退款口径', type: '版本更新', window: '2026-12-04 ~ 2026-12-31', status: '展示中' },
+      { id: 'ANN-20261206', title: '12月更新：全站 10 模块新增「文本快记 · 粘贴备忘录智谱 AI 拆卡」，并同步开放月度目标日历、4类垫付与原付款删除口径', type: '版本更新', window: '2026-12-06 ~ 2026-12-31', status: '展示中' },
       { id: 'ANN-20261125', title: '微信离线账单解析模板已更新至 v2.4，支持 UTF-8/GBK 自动探测重试', type: '导入提示', window: '2026-11-25 ~ 2026-12-03', status: '已撤回' },
     ],
     auditLogs: [

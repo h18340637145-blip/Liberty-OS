@@ -3,11 +3,30 @@
     <picker mode="date" fields="month" value="{{selectedMonth}}" bindchange="onMonthChange">
       <view class="month-pill tabular-num">{{selectedMonth}} ▾</view>
     </picker>
-    <view class="voice-chip" bindtap="onOpenVoice">
-      <image class="voice-btn-icon" src="/assets/voice/yuyin.png" mode="aspectFit" />
-      <text>语音记账</text>
-    </view>
+    <text class="top-strip-caption">个人账本 · 智能快记与五桶预算</text>
   </view>
+
+  <!-- 语音快记横幅（对齐原型首屏层级，点击拉起共用底部语音抽屉） -->
+  <view class="voice-quick-banner tap-card" bindtap="onOpenVoice">
+    <view class="voice-quick-icon-wrap">
+      <image class="voice-btn-icon" src="/assets/voice/yuyin.png" mode="aspectFit" />
+    </view>
+    <view class="voice-quick-main">
+      <view class="voice-quick-title">语音快记 · 语音收支拆卡</view>
+      <view class="voice-quick-sub">智谱 ASR 优先 / 腾讯云热备 → AI 拆卡核对入账</view>
+    </view>
+    <text class="voice-quick-cta">按住说</text>
+  </view>
+
+  <!-- 语音快记正下方：共用文本快记组件 · 备忘录多条粘贴 AI 拆卡 -->
+  <text-quick-card
+    entryModule="finance"
+    accounts="{{accounts}}"
+    selectedMonth="{{selectedMonth}}"
+    hasActiveLumpSum="{{hasActiveLumpSum}}"
+    lumpResidualYuan="{{lumpResidualYuan}}"
+    bind:saved="onReloadAll"
+  />
 
   <view wx:if="{{lumpSumCalibrationPending}}" class="lump-remind-banner" bindtap="onJumpToCalibrateFromLump">
     <text class="pill pill-warn">待校准</text>

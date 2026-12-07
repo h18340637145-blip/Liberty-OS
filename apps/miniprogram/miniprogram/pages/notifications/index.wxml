@@ -10,6 +10,8 @@
     </view>
   </view>
 
+  <text-quick-card entryModule="notifications" bind:draftconfirmed="onVoiceDraftConfirmed" />
+
   <!-- 1. Custom Reminder Quick Input -->
   <view class="card">
     <view class="card-title">新增自定义备忘提醒</view>

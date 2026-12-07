@@ -10,6 +10,8 @@
     </view>
   </view>
 
+  <text-quick-card entryModule="goals" bind:draftconfirmed="onVoiceDraftConfirmed" />
+
   <view class="sub-tabs">
     <view class="sub-tab {{activeSubTab === 'tree' ? 'sub-tab-on' : ''}}" data-tab="tree" bindtap="onSwitchSubTab">目标进度树</view>
     <view class="sub-tab {{activeSubTab === 'visions' ? 'sub-tab-on' : ''}}" data-tab="visions" bindtap="onSwitchSubTab">四大人生愿景</view>

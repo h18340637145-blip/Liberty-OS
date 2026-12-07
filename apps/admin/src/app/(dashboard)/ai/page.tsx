@@ -187,9 +187,9 @@ export default function AiGovernancePage() {
   return (
     <div className="space-y-6">
       <header>
-        <h1 className="text-2xl font-bold text-[#18201b]">AI 服务、语音转写与归类规则管理</h1>
+        <h1 className="text-2xl font-bold text-[#18201b]">AI 服务、语音/文本快记与归类规则管理</h1>
         <p className="mt-1 text-sm text-[#5b645e]">
-          小程序录音存入私有 <code>voice</code> 桶，优先调用智谱语音识别（<code>glm-asr-2512</code>，支持 MP3 直传与 M4A/AAC 自动转码）并在异常时回退腾讯云一句话识别，随后由智谱文本模型按字典输出多笔草稿卡。
+          小程序录音存入私有 <code>voice</code> 桶，优先调用智谱语音识别（<code>glm-asr-2512</code>，支持 MP3 直传与 M4A/AAC 自动转码）并在异常时回退腾讯云一句话识别；全站 10 个模块的语音转写与备忘录粘贴「文本快记」共用脱敏管道（<code>sanitizeTextForAi</code>）与智谱文本快模型输出多笔待确认草稿卡。
         </p>
       </header>
 
@@ -325,7 +325,7 @@ export default function AiGovernancePage() {
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <label className="block text-xs font-medium text-[#5b645e]">
-            实时拆卡/分类快模型
+            实时语音/文本快记拆卡与分类快模型
             <input
               type="text"
               value={fastModel}
@@ -375,7 +375,7 @@ export default function AiGovernancePage() {
             onChange={(e) => setEmergencyFallback(e.target.checked)}
             className="visually-hidden h-4 w-4"
           />
-          <span>开启全局 AI 紧急降级保护总开关（开启后小程序立即切换纯手填模式，不阻断记账）</span>
+          <span>开启全局 AI 紧急降级保护总开关（开启后语音转写提示暂不可用，语音/文本快记自动切换本地确定性规则与手填模式，不阻断记账与规划）</span>
         </label>
 
         <div>

@@ -206,7 +206,7 @@ mpVoiceAiRoutes.post('/ai/voice-parse', zValidator('json', VoiceParseRequestSche
   const res = await parseVoiceTranscriptToCards(db, {
     userId: mp.userId,
     transcript: body.transcript,
-    today: new Date().toISOString().slice(0, 10),
+    today: body.today ?? new Date().toISOString().slice(0, 10),
     entryModule: body.entryModule,
     clientCategories: body.categories,
     simulateTimeout: body.simulateTimeout,

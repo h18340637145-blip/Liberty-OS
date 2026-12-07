@@ -25,8 +25,8 @@ LIBERTY OS 现网运行在腾讯云开发 CloudBase PostgreSQL（`SHARED` 实例
 
 ## 3. 全表 RLS 与网关存储过程安全模型
 
-1. **49 张表 100% 开启 RLS**：
-   - 迁移 1（`20261130000100`）、迁移 5（`20261202000100`）与迁移 7（`20261204000100`）对全部业务表与治理表执行 `ENABLE ROW LEVEL SECURITY`，并撤销 `PUBLIC`、`anon`、`authenticated` 的全部表权限。
+1. **50 张表 100% 开启 RLS**：
+   - 迁移 1（`20261130000100`）至迁移 9（`20261205000200`）对全部 50 张业务表与治理表执行 `ENABLE ROW LEVEL SECURITY`，并撤销 `PUBLIC`、`anon`、`authenticated` 的全部表权限。
    - 由于 PGlite 与纯净自建 PostgreSQL 默认不存在 `anon`/`authenticated`/`service_role` 角色，所有授权块必须包裹在 `DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '...') THEN ... END IF; END $$;` 中。
 2. **网关函数防越权与防 DDL**：
    - `public.liberty_backend_exec` 与 `public.liberty_backend_batch_exec` 均校验 `current_user = 'service_role'` 与 JWT Claim `role = 'service_role'`，并通过正则 `^\s*(SELECT|INSERT|UPDATE|DELETE|WITH)\s+` 拒绝一切运行时 `DROP`、`ALTER`、`TRUNCATE`、`GRANT` 语句。

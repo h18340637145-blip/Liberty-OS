@@ -32,21 +32,21 @@ interface OverviewResponse {
 const STAGE_ROADMAP_ROWS = [
   {
     stage: '一期 · 个人记账与基础运维',
-    mpModules: '控制台、个人计划、财务中心、离线导入、语音快记',
-    adminModules: '总览、用户账本、对账导入、字典参数、AI 热词、清理公告、只读审计',
+    mpModules: '控制台、个人计划（含单月/游戏子预算）、财务中心、离线导入、语音与文本快记',
+    adminModules: '总览、用户账本、对账导入、字典参数、AI 热词与拆卡、清理公告、只增审计',
     dbStatus: '已上线并运行',
   },
   {
     stage: '二期 · 人生与家庭规划',
-    mpModules: '四层目标树、双人家庭共同空间、未来人生模拟器、跨月退款与垫付、7天门控月度复盘',
-    adminModules: '双人家庭归档诊断、6项账务对账、AI 月度复盘门控监控',
-    dbStatus: '已上线并运行（v1.2.0 · 6份迁移全部生效）',
+    mpModules: '四层目标树与月度日历、双人家庭共同空间、未来人生模拟器、原付款删除与4类工作垫付、7天门控月度复盘',
+    adminModules: '双人家庭归档诊断、7项账务一致性对账、AI 月度复盘门控监控',
+    dbStatus: '已上线并运行',
   },
   {
     stage: '三期 · 事业、健康与主动预警',
-    mpModules: '职业技能树与项目看板、每周 168h 作息实记、主动预警与微信订阅消息',
-    adminModules: '项目工时对账、预警补偿调度、消息投递日志、备份巡检',
-    dbStatus: '前瞻表结构与 RLS 已就绪（personal_projects / time_blocks / user_notifications）',
+    mpModules: '职业技能树与五态项目看板、每周 168h 作息实记、主动预警与微信订阅消息（全站10模块共用语音/文本快记）',
+    adminModules: '项目工时对账、预警补偿调度、消息投递日志、临时对象巡检',
+    dbStatus: '已上线并运行（v1.4+ · 9份迁移50张RLS表全部生效）',
   },
 ] as const;
 
@@ -109,7 +109,7 @@ export default function OverviewPage() {
             {m?.totalTransactions ?? '--'}
           </div>
           <div className="mt-1.5 text-[13px] text-[var(--ink-muted)]">
-            含手动录入、语音拆卡、跨月退款与离线导入
+            含手动录入、语音与文本快记拆卡、工作垫付及离线导入
           </div>
         </Link>
 

@@ -6,10 +6,10 @@
   - Injects active hotwords from `public.asr_hotwords` (e.g., `LIBERTY`, `百万医疗险`, `医保个账`, `GPT Plus`).
   - Timeout floor: >= 20,000 ms.
 - Backup ASR (`voice-transcription.ts`): Tencent Cloud One-Sentence ASR (`16k_zh`) when `TENCENT_SECRET_ID` & `TENCENT_SECRET_KEY` are configured and primary ASR fails or is unset. Timeout floor: >= 10,000 ms.
-- Fast Text Classification & Multi-Card Draft Extraction (`ai-classifier.ts`): Default `glm-4-flash` (overridable in `public.ai_runtime_configs.fast_model`, initial timeout `6000 ms`).
-  - Splits compound utterances into multiple draft cards (e.g., `"午饭花了三十八块五，工资到账八千元"` -> Dining Expense `3850` cents + Salary Income `800000` cents).
-  - Distinguishes item quantities from monetary amounts (`"今天花 5 块钱买了两根油条"` -> `500` cents, `"两根"` ignored as quantity).
-  - Deterministic Rule Fallback: If LLM times out, errors, or `emergency_fallback = true`, deterministic regex/keyword rules + `public.ai_classification_rules` (`conflict`, `clear`, `ambiguous`) produce valid draft cards so user input is never lost.
+- Fast Text Classification & 10-Module Multi-Card Draft Extraction (`ai-classifier.ts` + `@liberty/shared` `memo-parse.ts`): Default `glm-4-flash` (`public.ai_runtime_configs.fast_model`, `max_tokens: 2048`, `<= 30` cards per `<= 2000` char transcript).
+  - Shared by both `voice-drawer` (post-ASR) and `text-quick-card` (direct memo/text paste across all 10 `entryModule`s: `console`, `finance`, `plan`, `goals`, `simulator`, `family`, `ai`, `career`, `health`, `notifications`).
+  - Splits compound utterances and multi-line cross-day memos (inheriting standalone date headers like `12月1日`, `11.29`, `昨天`), distinguishing item quantities from monetary amounts (`"今天买了一根油条花了两块钱"` -> `200` cents, `"今天花 5 块钱买了两根油条"` -> `500` cents).
+  - Clamps out-of-range LLM numbers/dates (`isValidIsoDate`) and enforces read-only sandbox isolation on `simulator` & non-ledger modules even under `emergency_fallback` or timeout degradation.
 - High-Reasoning Monthly Review (`routes/mp/ai-reviews.routes.ts`): Default `glm-4-plus` (`public.ai_runtime_configs.pro_model`).
 
 ## 2. Hard Safety, Privacy & Anti-Hallucination Gates

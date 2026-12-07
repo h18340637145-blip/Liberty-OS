@@ -67,7 +67,7 @@ flowchart LR
 | **C4 · 人生愿景、目标树与月度日历** | 二期已上线（`2026-12-04` 重构） | `goals.ts` (`computeGoalTreeWithCalendar`, `validateGoalHierarchyAndBounds`) | `goals.routes.ts` | `pages/goals`、`pages/goal-calendar` | `life_visions`、`life_goals`、`goal_daily_marks`（`goal_actions` 仅历史保留） |
 | **C5 · 未来资产情景模拟器** | 二期已上线 | `simulator.ts` | 纯前端/沙盒计算（零写库接口） | `pages/simulator` | 无写库（只读引用已确认储备与计划基线） |
 | **C6 · 双人家庭共同规划** | 二期已上线 | `family.ts` (`computeFamilyMonthlyOverview`, `buildPairFingerprint`) | `family.routes.ts` | `pages/family`、`pages/more` | `family_spaces`、`family_members`、`family_internal_transfers`、`family_change_requests`、`family_wishes_notes` |
-| **C7 · 语音快记与 AI 月度复盘** | 一/二期已上线 | `ai-gate.ts` (`evaluateAiReviewGate`) | `voice-ai.routes.ts`、`ai-reviews.routes.ts` | `components/voice-drawer`、`pages/ai-review` | `storage_objects`、`ai_usage_logs`、`ai_monthly_reviews` |
+| **C7 · 语音/文本快记与 AI 月度复盘** | 一/二期已上线 | `ai-gate.ts` (`evaluateAiReviewGate`)、`memo-parse.ts` (`splitMemoTranscriptLines`) | `voice-ai.routes.ts`、`ai-reviews.routes.ts` | `components/voice-drawer`、`components/text-quick-card`、`pages/ai-review` | `storage_objects`、`ai_usage_logs`、`ai_monthly_reviews` |
 | **C8 · 职业项目、168h 时间与主动预警** | **三期已上线（v1.4）** | `career-projects.ts`、`time-health.ts`、`alerts.ts` | `career.routes.ts`、`time-health.routes.ts`、`notifications.routes.ts` | `pages/career`、`pages/time-health`、`pages/notifications` | `career_skills`、`learning_outputs`、`personal_projects`、`schedule_templates`、`time_blocks`、`daily_health_logs`、`user_alert_settings`、`user_notifications`、`message_delivery_logs` |
 
 ### 3.2 Web 管理后台 B 端领域（`/api/admin/v1`）

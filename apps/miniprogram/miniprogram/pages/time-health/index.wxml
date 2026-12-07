@@ -10,6 +10,8 @@
     </view>
   </view>
 
+  <text-quick-card entryModule="health" bind:draftconfirmed="onVoiceDraftConfirmed" />
+
   <!-- 1. Weekly 168h Panorama Card -->
   <view class="card hero-168 tabular-num">
     <view class="hero-top">

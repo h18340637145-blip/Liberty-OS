@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>LIBERTY OS 产品交互原型总览（2026-12-04 PRD 修订版）</title>
+  <title>LIBERTY OS 产品交互原型总览（2026-12-06 PRD 修订版）</title>
   <link rel="stylesheet" href="./assets/tokens.css" />
   <style>
     .hub-shell {
@@ -302,11 +302,12 @@
             <path d="M9.5 8.5V18.5H18.5" stroke="#fcfbf8" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
             <circle cx="18" cy="10" r="2.6" fill="#7fd6b3" />
           </svg>
-          <span>LIBERTY OS · 2026-12-04 最新 PRD 全量对齐版</span>
+          <span>LIBERTY OS · 2026-12-06 最新 PRD 全量对齐版</span>
         </div>
         <h1>Design Your Life, Own Your Time.</h1>
-        <p>规划人生 · 管理资源 · 建立安全感 · 获得自由。本交互原型严格对齐 <strong>2026-12-04 修订版《LIBERTY OS 产品需求文档》</strong>，覆盖微信小程序端（第 1–10、18、19 节）与独立 Web 管理后台（第 11–17 节）全部 19 节业务场景及双端实时联动。</p>
+        <p>规划人生 · 管理资源 · 建立安全感 · 获得自由。本交互原型严格对齐 <strong>2026-12-06 修订版《LIBERTY OS 产品需求文档》</strong>，覆盖微信小程序端（第 1–10、18、19 节）与独立 Web 管理后台（第 11–17 节）全部 19 节业务场景及双端实时联动。</p>
         <div class="hero-pillars">
+          <span class="hero-pill">全模块「文本快记」粘贴备忘录 AI 拆卡</span>
           <span class="hero-pill">19. 月度目标日历 + 并集自然日去重</span>
           <span class="hero-pill">「用金额量化」独立开关（默认关）</span>
           <span class="hero-pill">普通支出默认餐饮 · 工作垫付专用四分类</span>
@@ -326,7 +327,7 @@
       </div>
     </section>
 
-    <section class="highlights-strip" aria-label="2026-12-04 四大核心修订">
+    <section class="highlights-strip" aria-label="2026-12-06 四大核心修订">
       <div class="highlight-box">
         <strong>📅 月度目标日历与并集汇总</strong>
         <p>退出原「行动溯源清单」；月度节点记录每日 <code>✓ / × / 未标记</code>（仅过去与今天可改），季度与年度按月度有效日期并集汇总达成天数，无计划时标「待拆解月度目标」。</p>
@@ -340,8 +341,8 @@
         <p>手动记账保留「支出 / 收入 / 互转 / 工作垫付」：普通支出始终默认选「餐饮」；工作垫付限选「交通 / 餐饮 / 用品 / 用工」，余款转本人消费不重复扣卡。</p>
       </div>
       <div class="highlight-box">
-        <strong>↩️ 原付款删除与主备语音拆卡</strong>
-        <p>跨月全额退款切回原付款月删除原支出（不新增退款月收入）；语音采用智谱 ASR 优先 + 腾讯云热备，支持「两根油条 5 元」与双笔收支拆卡。</p>
+        <strong>↩️ 原付款删除与语音/文本双快记拆卡</strong>
+        <p>跨月全额退款切回原付款月删除原支出；全站 10 个模块同时支持语音快记与正下方「文本快记」（粘贴备忘录多条账单或「一根油条两块钱」经智谱 AI 拆卡核对生效）。</p>
       </div>
     </section>
 
@@ -350,7 +351,7 @@
         <div class="surface-head">
           <span class="badge badge-brand">微信小程序端 · PRD §1–10, §18–19</span>
           <h2>小程序 C 端交互原型</h2>
-          <p>自定义 5 栏底导（控制台 / 财务中心 / 人生规划 / 更多模块 / 个人计划）+ 共用语音抽屉（打开自动隐藏底栏），内置全部验收算例。</p>
+          <p>自定义 5 栏底导（控制台 / 财务中心 / 人生规划 / 更多模块 / 个人计划）+ 全站 10 模块共用语音抽屉与正下方「文本快记」面板，内置全部验收算例。</p>
         </div>
         <ul class="module-list">
           <li><a class="module-link" href="./miniprogram.html#plan"><span><span class="module-num">01</span>首次登录与个人计划</span><span>→</span></a></li>
@@ -358,7 +359,7 @@
           <li><a class="module-link" href="./miniprogram.html#goals"><span><span class="module-num">03</span>人生规划中心（金额开关）</span><span>→</span></a></li>
           <li><a class="module-link" href="./miniprogram.html#goal-calendar"><span><span class="module-num">19</span>月度目标日历（新增）</span><span>→</span></a></li>
           <li><a class="module-link" href="./miniprogram.html#finance"><span><span class="module-num">04</span>财务管理中心（4入口/垫付）</span><span>→</span></a></li>
-          <li><a class="module-link" href="./miniprogram.html#more"><span><span class="module-num">18</span>更多模块（二期+三期预览）</span><span>→</span></a></li>
+          <li><a class="module-link" href="./miniprogram.html#more"><span><span class="module-num">18</span>更多模块（6大模块全开放）</span><span>→</span></a></li>
           <li><a class="module-link" href="./miniprogram.html#simulator"><span><span class="module-num">05</span>未来资产情景模拟器</span><span>→</span></a></li>
           <li><a class="module-link" href="./miniprogram.html#family"><span><span class="module-num">06</span>家庭共同规划</span><span>→</span></a></li>
           <li><a class="module-link" href="./miniprogram.html#ai"><span><span class="module-num">09</span>Liberty AI 人生助手</span><span>→</span></a></li>
@@ -394,10 +395,10 @@
     </section>
 
     <section class="stages-card" aria-labelledby="verify-heading">
-      <h3 id="verify-heading">2026-12-04《本次变更验收》场景一键对照表</h3>
+      <h3 id="verify-heading">2026-12-06《本次变更验收》场景一键对照表</h3>
       <div class="table-wrapper" tabindex="0" role="region" aria-labelledby="verify-heading">
         <table class="stage-table">
-          <caption class="visually-hidden">2026-12-04 PRD 本次变更验收对照表</caption>
+          <caption class="visually-hidden">2026-12-06 PRD 本次变更验收对照表</caption>
           <thead>
             <tr>
               <th>验收场景</th>
@@ -435,6 +436,11 @@
               <th>用金额量化开关</th>
               <td>新目标默认关闭可无金额保存；开启后校验金额 &gt; 0，目标 ¥1,000、实绩 ¥400 显示完成率 40%，日历进度独立不变；再关闭隐藏金额但保留日历标记。</td>
               <td><a class="btn btn-xs btn-soft" href="./miniprogram.html#goals">03. 人生规划进度树</a></td>
+            </tr>
+            <tr>
+              <th>全模块文本快记与备忘录拆卡</th>
+              <td>全部 10 个具备语音快记的模块在语音入口下方均可展开文本快记面板；粘贴「今天买了一根油条花了两块钱」产出单张「支出 · 餐饮 · 日常用餐 · ¥2.00」草稿卡；支持跨天多行备忘录继承日期与非账务模块表单预填。</td>
+              <td><a class="btn btn-xs btn-primary" href="./miniprogram.html#finance">财务中心 → 文本快记</a></td>
             </tr>
             <tr>
               <th>语音油条与后台冲突测试</th>

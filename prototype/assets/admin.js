@@ -1,5 +1,5 @@
 /* ==========================================================================
-   LIBERTY OS — Web Admin Management System Prototype (2026-12-04 PRD §11–17)
+   LIBERTY OS — Web Admin Management System Prototype (2026-12-06 PRD §11–17)
    - Fixed env admin + scrypt verification + 5-strike 15m lockout
    - Live syncs announcements, category status & AI emergency fallback to Mini Program
    ========================================================================== */
@@ -38,7 +38,7 @@
     { id: 'users', num: '12', title: '用户、账本与家庭管理' },
     { id: 'reconcile', num: '13', title: '账务核对与账单导入' },
     { id: 'configs', num: '14', title: '预算桶、字典与参数' },
-    { id: 'ai', num: '15', title: 'AI、语音与归类规则' },
+    { id: 'ai', num: '15', title: 'AI、语音/文本快记与规则' },
     { id: 'jobs', num: '16', title: '预警任务、投递与公告' },
     { id: 'audit', num: '17', title: '操作审计日志' },
   ];
@@ -957,7 +957,7 @@
         <section class="panel">
           <div>
             <h2 class="panel-title">主备 ASR 路由状态、模型参数与紧急降级</h2>
-            <p class="panel-sub">实时展示服务端主备语音识别路由与私有语音桶策略；紧急降级实时同步小程序语音抽屉</p>
+            <p class="panel-sub">实时展示服务端主备语音识别路由与私有语音桶策略；快模型与紧急降级开关实时同步小程序全站 10 模块语音与文本快记</p>
           </div>
 
           <div class="callout callout-brand" style="font-size:12px;">
@@ -967,8 +967,8 @@
           </div>
 
           <div class="grid-2">
-            <div class="field"><label for="ai-fast-model">文本快模型（分类/拆卡）</label><input id="ai-fast-model" class="input mono" value="${U.escapeHtml(state.aiConfig.fastModel)}" /></div>
-            <div class="field"><label for="ai-pro-model">高阶复盘模型（预留/复盘）</label><input id="ai-pro-model" class="input mono" value="${U.escapeHtml(state.aiConfig.proModel)}" /></div>
+            <div class="field"><label for="ai-fast-model">语音/文本快记拆卡快模型</label><input id="ai-fast-model" class="input mono" value="${U.escapeHtml(state.aiConfig.fastModel)}" /></div>
+            <div class="field"><label for="ai-pro-model">高阶月度复盘模型（7天门控）</label><input id="ai-pro-model" class="input mono" value="${U.escapeHtml(state.aiConfig.proModel)}" /></div>
             <div class="field"><label for="ai-timeout">超时阈值（秒）</label><input id="ai-timeout" type="number" class="input num" value="${state.aiConfig.timeoutSec}" /></div>
             <div class="field"><label for="ai-quota">单用户日配额</label><input id="ai-quota" type="number" class="input num" value="${state.aiConfig.dailyUserQuota}" /></div>
           </div>
@@ -991,7 +991,7 @@
           <div class="switch-row" style="padding:10px 12px;background:var(--bg-canvas);border:1px solid var(--border-subtle);border-radius:8px;">
             <label for="ai-emg-fallback" style="font-size:12.5px;font-weight:600;cursor:pointer;">
               开启紧急降级开关
-              <small style="display:block;font-weight:400;color:var(--ink-tertiary);">开启后小程序语音转写提示暂不可用，文字仍可手填（实时联动）</small>
+              <small style="display:block;font-weight:400;color:var(--ink-tertiary);">开启后小程序语音转写提示暂不可用，语音与文本快记自动切换本地确定性规则与手填模式（实时联动）</small>
             </label>
             <input id="ai-emg-fallback" type="checkbox" switch ${state.aiConfig.emergencyFallback ? 'checked' : ''} />
           </div>
@@ -1008,6 +1008,7 @@
           </div>
           <select id="ai-task-filter" class="select" style="width:auto;" aria-label="按任务筛选日志">
             <option value="全部" ${ui.aiTaskFilter === '全部' ? 'selected' : ''}>全部任务</option>
+            <option value="文本快记拆卡" ${ui.aiTaskFilter === '文本快记拆卡' ? 'selected' : ''}>文本快记拆卡</option>
             <option value="语音转写+拆卡合并" ${ui.aiTaskFilter === '语音转写+拆卡合并' ? 'selected' : ''}>语音转写+拆卡合并</option>
             <option value="语音转写主备切换" ${ui.aiTaskFilter === '语音转写主备切换' ? 'selected' : ''}>语音转写主备切换</option>
             <option value="实时分类/冲突纠错" ${ui.aiTaskFilter === '实时分类/冲突纠错' ? 'selected' : ''}>实时分类/冲突纠错</option>

@@ -1,7 +1,7 @@
 <view wx:if="{{visible}}" class="privacy-mask" catchtouchmove="noop">
   <view class="privacy-sheet">
     <view class="privacy-title">用户隐私保护提示</view>
-    <view>使用录音或选择账单文件前，请阅读并同意<text class="privacy-link" bindtap="onOpenContract">《小程序用户隐私保护指引》</text>。</view>
+    <view>使用录音、读取剪贴板或选择账单文件前，请阅读并同意<text class="privacy-link" bindtap="onOpenContract">《小程序用户隐私保护指引》</text>。</view>
     <view class="privacy-actions">
       <button bindtap="onDecline">暂不同意</button>
       <button id="liberty-privacy-agree" class="privacy-agree" open-type="agreePrivacyAuthorization" bindagreeprivacyauthorization="onAgree">同意并继续</button>

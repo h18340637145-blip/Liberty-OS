@@ -1,6 +1,7 @@
 {
   "navigationBarTitleText": "168h 时间与健康管理",
   "usingComponents": {
-    "voice-drawer": "/components/voice-drawer/index"
+    "voice-drawer": "/components/voice-drawer/index",
+    "text-quick-card": "/components/text-quick-card/index"
   }
 }
