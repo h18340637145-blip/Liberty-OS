@@ -94,9 +94,9 @@
             <text wx:if="{{categoryNames[item.categoryCode]}}" class="tp-cat-sub">{{item.subCategory}}</text>
           </view>
 
-          <text class="pill tp-status-pill {{item.locked ? 'pill-sage' : (!item.isComplete ? 'pill-warn' : 'pill-sage')}}">
-            {{item.locked ? '已确认' : (!item.isComplete ? (item.categoryNeedsConfirm ? '待确认分类' : ((item.showAmountInput && !item.amountYuan) ? '待补金额' : '待补齐')) : '待入账')}}
-          </text>
+          <view class="pill tp-status-pill {{item.locked ? 'pill-sage' : (!item.isComplete ? 'pill-warn' : 'pill-sage')}}">
+            <text>{{item.locked ? '已确认' : (!item.isComplete ? (item.categoryNeedsConfirm ? '待确认分类' : ((item.showAmountInput && !item.amountYuan) ? '待补金额' : '待补齐')) : '待入账')}}</text>
+          </view>
         </view>
 
         <block wx:if="{{item.recordType === 'profile_draft'}}">
@@ -147,7 +147,7 @@
         </block>
 
         <block wx:else>
-          <view class="tp-field-row">
+          <view class="tp-field-row tp-entry-fields">
             <input
               class="field-input tp-input tp-input-title"
               maxlength="120"
@@ -160,7 +160,7 @@
             />
             <view
               wx:if="{{item.showAmountInput}}"
-              class="tp-amt-box {{!item.locked && !item.amountYuan ? 'tp-amt-missing' : ''}} {{item.recordType === 'income' ? 'tp-amt-income' : ''}}"
+              class="tp-amt-box {{item.amountYuan.length > 8 ? 'tp-amt-wide' : ''}} {{!item.locked && !item.amountYuan ? 'tp-amt-missing' : ''}} {{item.recordType === 'income' ? 'tp-amt-income' : ''}}"
             >
               <text class="tp-amt-prefix">{{item.recordType === 'income' ? '+¥' : '¥'}}</text>
               <input
@@ -183,6 +183,7 @@
           class="tp-meta-row"
         >
           <picker
+            class="tp-meta-picker"
             mode="date"
             value="{{item.occurredOn}}"
             disabled="{{item.locked || saving}}"
@@ -193,6 +194,7 @@
           </picker>
           <picker
             wx:if="{{effectiveAccounts.length > 0}}"
+            class="tp-meta-picker"
             range="{{effectiveAccounts}}"
             range-key="name"
             value="{{item.accountIdx}}"

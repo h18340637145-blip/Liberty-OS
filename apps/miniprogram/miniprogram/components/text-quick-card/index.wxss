@@ -254,10 +254,11 @@
 }
 
 .tp-cat-name {
-  flex: 0 0 auto;
+  min-width: 0;
   font-size: 25rpx;
   font-weight: 700;
   color: #151c17;
+  overflow-wrap: break-word;
 }
 
 .tp-cat-sub {
@@ -265,9 +266,7 @@
   min-width: 0;
   font-size: 23rpx;
   color: #515b54;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  overflow-wrap: break-word;
 }
 
 .tp-cat-sub::before {
@@ -288,7 +287,9 @@
 }
 
 .tp-status-pill {
+  display: block;
   flex: 0 0 auto;
+  line-height: 1.4;
   white-space: nowrap;
 }
 
@@ -308,22 +309,36 @@
 }
 
 .tp-input-title {
-  flex: 1;
+  flex: 1 1 200rpx;
   min-width: 0;
 }
 
+.tp-entry-fields {
+  flex-wrap: wrap;
+}
+
 .tp-amt-box {
-  flex: 0 0 220rpx;
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   gap: 4rpx;
   box-sizing: border-box;
+  width: 220rpx;
+  /* 为八字符金额、货币符号和边距预留空间，随字号放大。 */
+  min-width: min(100%, calc(11ch + 36rpx));
   min-height: 74rpx;
   padding: 0 16rpx;
+  font-size: 30rpx;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
   background: #fcfbf8;
   border: 1rpx solid #dfdcd2;
   border-radius: 14rpx;
   transition: border-color 140ms cubic-bezier(0.23, 1, 0.32, 1), background-color 140ms ease;
+}
+
+.tp-amt-wide {
+  width: 100%;
 }
 
 .tp-amt-missing {
@@ -344,10 +359,11 @@
 
 .tp-amt-input {
   flex: 1;
+  width: 0;
   min-width: 0;
   height: 72rpx;
-  font-size: 30rpx;
-  font-weight: 700;
+  font-size: inherit;
+  font-weight: inherit;
   text-align: right;
   color: #151c17;
 }
@@ -360,6 +376,7 @@
 
 .tp-input-half {
   flex: 1;
+  min-width: 0;
 }
 
 .tp-meta-row {
@@ -369,6 +386,11 @@
   margin-bottom: 10rpx;
 }
 
+.tp-meta-picker {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .tp-meta-chip {
   font-size: 22rpx;
   color: #515b54;
@@ -376,12 +398,14 @@
   border: 1rpx solid #dfdcd2;
   border-radius: 999rpx;
   padding: 6rpx 18rpx;
+  overflow-wrap: break-word;
 }
 
 .tp-reason {
   font-size: 22rpx;
   color: #78827b;
   line-height: 1.45;
+  overflow-wrap: break-word;
 }
 
 .tp-lump-row {
