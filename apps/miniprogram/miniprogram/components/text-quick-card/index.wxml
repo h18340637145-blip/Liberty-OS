@@ -68,24 +68,34 @@
         class="tp-draft-card {{!item.isComplete ? 'tp-draft-missing' : ''}} {{item.locked ? 'tp-draft-locked' : ''}}"
       >
         <view class="tp-draft-top">
-          <text class="pill {{item.locked ? 'pill-sage' : (!item.isComplete ? 'pill-warn' : 'pill-sage')}}">
-            {{item.locked ? '已确认（锁定）' : (!item.isComplete ? '待补齐/核对' : '字段完整')}}
-          </text>
-
           <picker
             wx:if="{{(item.recordType === 'expense' || item.recordType === 'income') && !item.locked}}"
+            class="tp-cat-picker"
             range="{{categoryPickerLabels}}"
             value="{{item.categoryChoiceIdx}}"
             disabled="{{saving}}"
             data-index="{{index}}"
             bindchange="onCardCategoryPick"
           >
-            <text class="tp-cat-pick {{item.categoryNeedsConfirm ? 'tp-cat-warn' : ''}}">
-              {{item.recordType === 'income' ? '收入' : '支出'}} · {{categoryNames[item.categoryCode] || item.categoryCode}} · {{item.subCategory}} ▾
-            </text>
+            <view class="tp-cat-chip {{item.categoryNeedsConfirm ? 'tp-cat-chip-warn' : ''}}">
+              <text class="tp-dir-tag {{item.recordType === 'income' ? 'tp-dir-income' : 'tp-dir-expense'}}">{{item.recordType === 'income' ? '收' : '支'}}</text>
+              <text class="tp-cat-name">{{categoryNames[item.categoryCode] || item.categoryCode}}</text>
+              <text class="tp-cat-sub">{{item.subCategory}}</text>
+              <text class="tp-cat-caret">▾</text>
+            </view>
           </picker>
-          <text wx:else class="tp-cat-static">
-            {{item.recordType === 'income' ? '收入 · ' : (item.recordType === 'expense' ? '支出 · ' : '草稿 · ')}}{{categoryNames[item.categoryCode] || item.subCategory}}{{categoryNames[item.categoryCode] ? ' · ' + item.subCategory : ''}}
+          <view wx:else class="tp-cat-chip tp-cat-chip-static">
+            <text
+              wx:if="{{item.recordType === 'expense' || item.recordType === 'income'}}"
+              class="tp-dir-tag {{item.recordType === 'income' ? 'tp-dir-income' : 'tp-dir-expense'}}"
+            >{{item.recordType === 'income' ? '收' : '支'}}</text>
+            <text wx:else class="tp-dir-tag">草稿</text>
+            <text class="tp-cat-name">{{categoryNames[item.categoryCode] || item.subCategory}}</text>
+            <text wx:if="{{categoryNames[item.categoryCode]}}" class="tp-cat-sub">{{item.subCategory}}</text>
+          </view>
+
+          <text class="pill tp-status-pill {{item.locked ? 'pill-sage' : (!item.isComplete ? 'pill-warn' : 'pill-sage')}}">
+            {{item.locked ? '已确认' : (!item.isComplete ? (item.categoryNeedsConfirm ? '待确认分类' : ((item.showAmountInput && !item.amountYuan) ? '待补金额' : '待补齐')) : '待入账')}}
           </text>
         </view>
 
@@ -148,17 +158,23 @@
               bindinput="onCardFieldInput"
               placeholder="{{item.recordType === 'expense' || item.recordType === 'income' ? '收支说明' : '草稿内容'}}"
             />
-            <input
+            <view
               wx:if="{{item.showAmountInput}}"
-              class="field-input tp-input tp-input-amt tabular-num"
-              type="digit"
-              disabled="{{item.locked || saving}}"
-              value="{{item.amountYuan}}"
-              data-index="{{index}}"
-              data-field="amountYuan"
-              bindinput="onCardFieldInput"
-              placeholder="金额(元)"
-            />
+              class="tp-amt-box {{!item.locked && !item.amountYuan ? 'tp-amt-missing' : ''}} {{item.recordType === 'income' ? 'tp-amt-income' : ''}}"
+            >
+              <text class="tp-amt-prefix">{{item.recordType === 'income' ? '+¥' : '¥'}}</text>
+              <input
+                class="tp-amt-input tabular-num"
+                type="digit"
+                disabled="{{item.locked || saving}}"
+                value="{{item.amountYuan}}"
+                data-index="{{index}}"
+                data-field="amountYuan"
+                bindinput="onCardFieldInput"
+                placeholder="金额"
+                placeholder-class="tp-amt-placeholder"
+              />
+            </view>
           </view>
         </block>
 

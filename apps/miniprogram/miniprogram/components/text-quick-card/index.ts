@@ -554,7 +554,7 @@ Component({
       }
 
       if (card.categoryNeedsConfirm) {
-        wx.showToast({ title: '请先点击右上角标签确认分类', icon: 'none' });
+        wx.showToast({ title: '请先点击卡片左上角分类确认', icon: 'none' });
         return false;
       }
 

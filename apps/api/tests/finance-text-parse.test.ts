@@ -676,4 +676,64 @@ describe('Finance memo text paste AI & deterministic split-card pipeline', () =>
       vi.unstubAllEnvs();
     }
   });
+
+  it('extracts memo-style "事项-金额 / 事项：金额 / 事项金额 / ¥金额" amounts and strips them from card titles', async () => {
+    const memo = ['猫保险-20', '猫粮：59.9', '午饭25', '¥18 咖啡', '打车 - 32.5', '地铁通勤 4元', 'GPT4 订阅'].join('\n');
+    const res = await app.request('/api/v1/ai/voice-parse', {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({ transcript: memo, entryModule: 'finance', today: '2026-12-10' }),
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      cards: Array<{ title: string; amountCents: number | null; categoryCode: string; isComplete: boolean }>;
+    };
+    expect(body.cards.map((c) => [c.title, c.amountCents])).toEqual([
+      ['猫保险', 2000],
+      ['猫粮', 5990],
+      ['午饭', 2500],
+      ['咖啡', 1800],
+      ['打车', 3250],
+      ['地铁通勤', 400],
+      ['GPT4 订阅', null],
+    ]);
+    expect(body.cards[0]).toMatchObject({ categoryCode: 'insurance', isComplete: true });
+    expect(body.cards[6]?.isComplete).toBe(false);
+  });
+
+  it('recovers amount from LLM titles like "猫保险-20" when the model returns amountYuan null', async () => {
+    vi.stubEnv('ZHIPU_API_KEY', 'zhipu_test_key_title_amount');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      Response.json({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                cards: [
+                  { recordType: 'expense', title: '猫保险-20', amountYuan: null, categoryCode: 'insurance', subCategory: '本人' },
+                  { recordType: 'expense', title: '打车 26元', amountYuan: 26, categoryCode: 'transport', subCategory: '打车' },
+                ],
+              }),
+            },
+          },
+        ],
+        usage: { prompt_tokens: 50, completion_tokens: 60 },
+      })
+    );
+    try {
+      const res = await app.request('/api/v1/ai/voice-parse', {
+        method: 'POST',
+        headers: authHeader,
+        body: JSON.stringify({ transcript: '猫保险-20\n打车 26元', entryModule: 'finance', today: '2026-12-10' }),
+      });
+      const body = (await res.json()) as {
+        cards: Array<{ title: string; amountCents: number | null; isComplete: boolean }>;
+      };
+      expect(body.cards[0]).toMatchObject({ title: '猫保险', amountCents: 2000, isComplete: true });
+      expect(body.cards[1]).toMatchObject({ title: '打车', amountCents: 2600 });
+    } finally {
+      fetchSpy.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
 });

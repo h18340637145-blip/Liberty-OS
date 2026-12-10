@@ -268,7 +268,7 @@ function heuristicClassify(sanitizedText: string): {
       reason: '识别为技能进阶投入，归入「个人提升」',
     };
   }
-  if (/保费|医疗险|重疾险|意外险/.test(sanitizedText)) {
+  if (/保险|保费|医疗险|重疾险|意外险|宠物险|车险/.test(sanitizedText) && !/保险柜|保险箱/.test(sanitizedText)) {
     return {
       status: 'clear',
       cat: 'insurance',
@@ -313,6 +313,50 @@ function spokenNumber(value: string): number {
   return total + section + current;
 }
 
+// 备忘录常见“事项-金额 / 事项：金额 / 事项 金额 / 事项金额”尾随写法；字母紧贴数字（如 GPT4、Q4）不视为金额。
+const TRAILING_AMOUNT_RE =
+  /(?<![A-Za-z0-9._])(?:[-－—–~～:：=＝|/，,]\s*)?[¥￥]?\s*[+\-−]?\s*(\d+(?:\.\d{1,2})?)\s*(?:rmb|RMB|CNY)?\s*$/;
+
+function matchTrailingAmount(text: string): { cents: number; index: number } | null {
+  const m = TRAILING_AMOUNT_RE.exec(text);
+  if (!m?.[1]) return null;
+  const val = Number(m[1]);
+  if (!Number.isFinite(val) || val <= 0) return null;
+  return { cents: Math.round(val * 100), index: m.index };
+}
+
+const AMOUNT_PREDICATE_TAIL_RE = /(?:花了?|花费了?|共计|一共|合计|总计|共|付了?|支付了?|消费了?|用了?)$/;
+const TITLE_EDGE_SEPARATOR_RE = /^[\s\-－—–~～:：=＝|/，,、]+|[\s\-－—–~～:：=＝|/，,、]+$/g;
+
+/**
+ * 从卡片标题中剥离已被识别为金额的尾随/前置金额片段，例如：
+ * "猫保险-20" → "猫保险"、"地铁通勤 4元" → "地铁通勤"、"￥20 猫砂" → "猫砂"。
+ * 仅当剥离片段数值与 amountCents 一致时才剥离，避免误删事项名称中的数字。
+ */
+export function stripAmountFromTitle(title: string, amountCents: number | null): string {
+  const original = title.trim();
+  if (!original || amountCents === null || amountCents <= 0) return original;
+  let next = original;
+
+  const unitTail = next.match(/[¥￥]?\s*(\d+(?:\.\d{1,2})?)\s*(?:元|块钱|块)\s*$/);
+  const trailing = unitTail ? null : matchTrailingAmount(next);
+  if (unitTail?.[1] && unitTail.index !== undefined && Math.round(Number(unitTail[1]) * 100) === amountCents) {
+    next = next.slice(0, unitTail.index);
+  } else if (trailing && trailing.cents === amountCents) {
+    next = next.slice(0, trailing.index);
+  } else {
+    const lead = next.match(/^[¥￥]\s*(\d+(?:\.\d{1,2})?)\s*(?:元|块钱|块)?/);
+    if (lead?.[1] && Math.round(Number(lead[1]) * 100) === amountCents) {
+      next = next.slice(lead[0].length);
+    }
+  }
+
+  next = next.replace(TITLE_EDGE_SEPARATOR_RE, '');
+  const withoutPredicate = next.replace(AMOUNT_PREDICATE_TAIL_RE, '').replace(TITLE_EDGE_SEPARATOR_RE, '');
+  if (withoutPredicate) next = withoutPredicate;
+  return next || original;
+}
+
 export function extractAmountCentsFromClause(clause: string): number | null {
   clause = clause
     .replace(/([零一二两三四五六七八九十百千万]+)(?:点([零一二三四五六七八九]{1,2}))?(?=元|块|角|毛|分)/g,
@@ -334,10 +378,19 @@ export function extractAmountCentsFromClause(clause: string): number | null {
   if (unitMatch?.[1]) {
     return Math.round(Number(unitMatch[1]) * 100);
   }
-  // Trailing standalone amount e.g. "父母百万医疗险续费 380" or "买药 60" (exclude dates/months/hours)
+  // Currency-symbol amount anywhere e.g. "猫粮 ¥59.9" / "￥20 猫砂"
+  const symbolMatch = clause.match(/[¥￥]\s*(\d+(?:\.\d{1,2})?)(?![\d.])/);
+  if (symbolMatch?.[1]) {
+    const val = Number(symbolMatch[1]);
+    if (Number.isFinite(val) && val > 0) return Math.round(val * 100);
+  }
+  // Exclude dates/months/hours before bare-number matching
   const stripped = clause
     .replace(/\d{4}[-/年]\d{1,2}(?:[-/月]\d{1,2}日?)?/g, ' ')
     .replace(/\d{1,2}\s*(?:月|日|号|小时|分钟|周|年|季度)/g, ' ');
+  // Trailing amount after memo separators e.g. "猫保险-20" / "猫保险：20" / "午饭25" / "买药 60"
+  const trailing = matchTrailingAmount(stripped);
+  if (trailing) return trailing.cents;
   const bareMatch = stripped.match(
     /(?:花了?|支出|收入|收到|发了|工资|月薪|续费|消费|一共|共|合计|共计|总计|付了?|消费了?|用了?|\s)(\d+(?:\.\d{1,2})?)(?!\d)/
   );
@@ -630,7 +683,7 @@ function buildHeuristicCards(params: {
         cardId: `vc_${randomUUID().slice(0, 8)}`,
         targetModule: 'family',
         recordType: 'family_draft',
-        title: line.slice(0, 120),
+        title: stripAmountFromTitle(line, amtCents).slice(0, 120),
         amountCents: amtCents,
         categoryCode: h.cat,
         subCategory: h.sub,
@@ -838,7 +891,7 @@ function buildHeuristicCards(params: {
         cardId: `vc_${randomUUID().slice(0, 8)}`,
         targetModule: 'finance',
         recordType: 'income',
-        title: clause.slice(0, 120),
+        title: stripAmountFromTitle(clause, amountCents).slice(0, 120),
         amountCents,
         categoryCode: isSideIncome
           ? 'side_income'
@@ -888,7 +941,7 @@ function buildHeuristicCards(params: {
       cardId: `vc_${randomUUID().slice(0, 8)}`,
       targetModule: 'finance',
       recordType: 'expense',
-      title: clause.slice(0, 120),
+      title: stripAmountFromTitle(clause, amountCents).slice(0, 120),
       amountCents,
       categoryCode: matchedCat,
       subCategory: matchedSub,
@@ -1100,7 +1153,7 @@ export async function parseVoiceTranscriptToCards(
         model: cfg.fast_model,
         timeoutMs: Math.max(Number(cfg.timeout_ms || 6000), 10_000),
         maxTokens: 2048,
-        systemPrompt: `今天是 ${params.today}，入口为 ${entryModule}。${recordTypeRule}每笔收支单独拆卡（最多 ${MAX_MEMO_CLAUSES} 条），物品数量词（如一根、两碗、3个）绝不计入金额。从分类字典选择对应方向的分类和子类：${dictDesc}。只返回紧凑 JSON，例如 {"cards":[{"recordType":"expense","title":"午饭","amountYuan":38.5,"categoryCode":"dining","subCategory":"日常用餐","occurredOn":"${params.today}"}]}。无法确定金额填 null，分类不明确加 categoryNeedsConfirm:true。奖金有归属期时加 bonusPeriod（YYYY-Q1 或 YYYY）。省略其他字段。`,
+        systemPrompt: `今天是 ${params.today}，入口为 ${entryModule}。${recordTypeRule}每笔收支单独拆卡（最多 ${MAX_MEMO_CLAUSES} 条），title 只保留事项名称、绝不包含金额；「事项-金额」「事项：金额」「事项 金额」「事项金额」「¥金额」等写法中的数字即为 amountYuan（如 猫保险-20 → title 猫保险、amountYuan 20），物品数量词（如一根、两碗、3个）绝不计入金额。从分类字典选择对应方向的分类和子类：${dictDesc}。只返回紧凑 JSON，例如 {"cards":[{"recordType":"expense","title":"午饭","amountYuan":38.5,"categoryCode":"dining","subCategory":"日常用餐","occurredOn":"${params.today}"}]}。无法确定金额填 null，分类不明确加 categoryNeedsConfirm:true。奖金有归属期时加 bonusPeriod（YYYY-Q1 或 YYYY）。省略其他字段。`,
         userPrompt: sanitizedText,
       });
 
@@ -1127,7 +1180,13 @@ export async function parseVoiceTranscriptToCards(
                 : 'expense';
           const rawAmt = item.amountYuan ?? item.amount;
           const amtNum = typeof rawAmt === 'number' ? rawAmt : Number(rawAmt);
-          const amountCents = Number.isFinite(amtNum) && amtNum > 0 ? Math.round(amtNum * 100) : null;
+          const rawTitle = String(item.title || sanitizedText).trim();
+          // LLM 偶发把“猫保险-20”整体当作标题且金额为 null：用本地规则从标题兜底提取并剥离金额
+          const amountCents =
+            rawAmt !== null && rawAmt !== undefined && rawAmt !== '' && Number.isFinite(amtNum) && amtNum > 0
+              ? Math.round(amtNum * 100)
+              : extractAmountCentsFromClause(rawTitle);
+          const cleanTitle = stripAmountFromTitle(rawTitle, amountCents);
           const occurredOn =
             typeof item.occurredOn === 'string' && isValidIsoDate(item.occurredOn)
               ? item.occurredOn
@@ -1146,7 +1205,7 @@ export async function parseVoiceTranscriptToCards(
               cardId: `vc_${randomUUID().slice(0, 8)}`,
               targetModule: 'plan',
               recordType: 'profile_draft',
-              title: String(item.title || sanitizedText).slice(0, 50),
+              title: cleanTitle.slice(0, 50),
               amountCents,
               categoryCode: 'profile',
               subCategory: '个人计划',
@@ -1184,7 +1243,7 @@ export async function parseVoiceTranscriptToCards(
             cardId: `vc_${randomUUID().slice(0, 8)}`,
             targetModule: 'finance',
             recordType: recType,
-            title: String(item.title || sanitizedText).slice(0, 60),
+            title: cleanTitle.slice(0, 60),
             amountCents,
             categoryCode: finalCatCode,
             subCategory: finalSub,
