@@ -736,4 +736,54 @@ describe('Finance memo text paste AI & deterministic split-card pipeline', () =>
       vi.unstubAllEnvs();
     }
   });
+
+  it.each(['rules', 'model without amounts'])('preserves hyphenated identifiers in %s', async (mode) => {
+    const lines = ['猫保险-20', '订阅GPT-4', '型号A-123', '订阅GPT-4 20元', '午饭25'];
+    const fetchSpy = mode === 'model without amounts'
+      ? vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({
+          choices: [{ message: { content: JSON.stringify({
+            cards: lines.map((title) => ({
+              recordType: 'expense',
+              title,
+              amountYuan: null,
+              categoryCode: 'dining',
+              subCategory: '日常用餐',
+            })),
+          }) } }],
+          usage: { prompt_tokens: 50, completion_tokens: 60 },
+        }))
+      : null;
+    if (fetchSpy) vi.stubEnv('ZHIPU_API_KEY', 'zhipu_test_key_identifier');
+    try {
+      const res = await app.request('/api/v1/ai/voice-parse', {
+        method: 'POST',
+        headers: authHeader,
+        body: JSON.stringify({ transcript: lines.join('\n'), entryModule: 'finance', today: '2026-12-10' }),
+      });
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as {
+        degraded: boolean;
+        cards: Array<{ title: string; amountCents: number | null; isComplete: boolean; missingFields: string[] }>;
+      };
+      if (fetchSpy) {
+        expect(fetchSpy).toHaveBeenCalledTimes(1);
+        expect(body.degraded).toBe(false);
+      }
+      expect(body.cards.map((c) => [c.title, c.amountCents])).toEqual([
+        ['猫保险', 2000],
+        ['订阅GPT-4', null],
+        ['型号A-123', null],
+        ['订阅GPT-4', 2000],
+        ['午饭', 2500],
+      ]);
+      for (const c of body.cards.slice(1, 3)) {
+        expect(c.isComplete).toBe(false);
+        expect(c.missingFields).toContain('amountCents');
+      }
+    } finally {
+      fetchSpy?.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
+
 });

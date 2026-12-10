@@ -317,7 +317,11 @@ function spokenNumber(value: string): number {
 const TRAILING_AMOUNT_RE =
   /(?<![A-Za-z0-9._])(?:[-－—–~～:：=＝|/，,]\s*)?[¥￥]?\s*[+\-−]?\s*(\d+(?:\.\d{1,2})?)\s*(?:rmb|RMB|CNY)?\s*$/;
 
+// 紧连的字母型号或版本号（如 GPT-4、A-123）无显式金额时留给用户确认。
+const TRAILING_IDENTIFIER_RE = /\b[A-Za-z][A-Za-z0-9._-]*[-‐‑]\d+(?:\.\d+)?\s*$/;
+
 function matchTrailingAmount(text: string): { cents: number; index: number } | null {
+  if (TRAILING_IDENTIFIER_RE.test(text)) return null;
   const m = TRAILING_AMOUNT_RE.exec(text);
   if (!m?.[1]) return null;
   const val = Number(m[1]);
@@ -384,6 +388,8 @@ export function extractAmountCentsFromClause(clause: string): number | null {
     const val = Number(symbolMatch[1]);
     if (Number.isFinite(val) && val > 0) return Math.round(val * 100);
   }
+  // Check the original clause before date removal or the legacy bare-number fallback.
+  if (TRAILING_IDENTIFIER_RE.test(clause)) return null;
   // Exclude dates/months/hours before bare-number matching
   const stripped = clause
     .replace(/\d{4}[-/年]\d{1,2}(?:[-/月]\d{1,2}日?)?/g, ' ')
@@ -1153,7 +1159,7 @@ export async function parseVoiceTranscriptToCards(
         model: cfg.fast_model,
         timeoutMs: Math.max(Number(cfg.timeout_ms || 6000), 10_000),
         maxTokens: 2048,
-        systemPrompt: `今天是 ${params.today}，入口为 ${entryModule}。${recordTypeRule}每笔收支单独拆卡（最多 ${MAX_MEMO_CLAUSES} 条），title 只保留事项名称、绝不包含金额；「事项-金额」「事项：金额」「事项 金额」「事项金额」「¥金额」等写法中的数字即为 amountYuan（如 猫保险-20 → title 猫保险、amountYuan 20），物品数量词（如一根、两碗、3个）绝不计入金额。从分类字典选择对应方向的分类和子类：${dictDesc}。只返回紧凑 JSON，例如 {"cards":[{"recordType":"expense","title":"午饭","amountYuan":38.5,"categoryCode":"dining","subCategory":"日常用餐","occurredOn":"${params.today}"}]}。无法确定金额填 null，分类不明确加 categoryNeedsConfirm:true。奖金有归属期时加 bonusPeriod（YYYY-Q1 或 YYYY）。省略其他字段。`,
+        systemPrompt: `今天是 ${params.today}，入口为 ${entryModule}。${recordTypeRule}每笔收支单独拆卡（最多 ${MAX_MEMO_CLAUSES} 条），title 只保留事项名称、绝不包含金额；「事项-金额」「事项：金额」「事项 金额」「事项金额」「¥金额」等写法中的数字即为 amountYuan（如 猫保险-20 → title 猫保险、amountYuan 20），物品数量词（如一根、两碗、3个）绝不计入金额。GPT-4、A-123 这类紧连的版本号或型号要完整保留在标题中，无额外金额时填 null。从分类字典选择对应方向的分类和子类：${dictDesc}。只返回紧凑 JSON，例如 {"cards":[{"recordType":"expense","title":"午饭","amountYuan":38.5,"categoryCode":"dining","subCategory":"日常用餐","occurredOn":"${params.today}"}]}。无法确定金额填 null，分类不明确加 categoryNeedsConfirm:true。奖金有归属期时加 bonusPeriod（YYYY-Q1 或 YYYY）。省略其他字段。`,
         userPrompt: sanitizedText,
       });
 
